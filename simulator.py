@@ -1,6 +1,9 @@
 
 
 
+from time import sleep
+
+
 class Simulator():
     def __init__(self,data):
         self.data = data
@@ -21,13 +24,12 @@ class Simulator():
             
             #Outputs
             if component.get("type") == "lamp":
-                if component.get("inputs") != []:
+                if component.get("inputs") != [] and component.get("inputs") != [None]:
                     component["activated"] = self.data.get("components")[component.get("inputs")[0]].get("activated")
                     
             #Gates
             if component.get("type") == "and":
                 inputs = self.Gates_2_Inputs(component)
-                print(inputs)
                 if inputs[0] and inputs[1]:
                     component["activated"] = True
                 else:
@@ -64,7 +66,11 @@ class Simulator():
         
     def Main(self):
         while self.data.get("run"):
+            self.data["update"] = []
+            for i in range(0,len(self.data.get("components"))):
+                self.data["update"].append(i)
             self.Update()
+            sleep(0.1)
             
             
             
@@ -72,7 +78,7 @@ class Simulator():
         inputs = component.get("inputs")
         new_inputs = []
         for input in inputs:
-            if input == None:
+            if input == None or input == "None":
                 new_inputs.append(False)
             else:
                 new_inputs.append(bool(self.data.get("components")[input].get("activated")))
@@ -82,7 +88,7 @@ class Simulator():
         inputs = component.get("inputs")
         new_inputs = []
         for input in inputs:
-            if input == None:
+            if input == None or input == "None":
                 new_inputs.append(False)
             else:
                 new_inputs.append(bool(self.data.get("components")[input].get("activated")))

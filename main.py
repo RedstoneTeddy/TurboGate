@@ -7,6 +7,7 @@ import button_framework_RT
 import functions
 import renderer
 import simulator
+import builder
 import pygame
 from pygame.locals import *
 from pygame import mixer
@@ -40,18 +41,21 @@ data = {
 }
 
 
-data["components"].append({"type":"one","pos":[5,5],"activated":True,"inputs":[]})
-data["components"].append({"type":"one","pos":[5,7],"activated":True,"inputs":[]})
-data["components"].append({"type":"and","pos":[7,6],"activated":False,"inputs":[0,1]})
-data["components"].append({"type":"lamp","pos":[9,6],"activated":False,"inputs":[2]})
+# data["components"].append({"type":"one","pos":[5,5],"activated":True,"inputs":[]})
+# data["components"].append({"type":"one","pos":[5,7],"activated":True,"inputs":[]})
+# data["components"].append({"type":"and","pos":[7,6],"activated":False,"inputs":[0,1]})
+# data["components"].append({"type":"lamp","pos":[9,6],"activated":False,"inputs":[2]})
 
 
 SCREEN = pygame.display.set_mode(size=(data.get("width"),data.get("height")),flags=pygame.RESIZABLE+pygame.SHOWN)
 pygame.display.set_caption('Logic Gates Simulator')
 RENDERER = renderer.Renderer(data)
 SIMULATOR = simulator.Simulator(data)
+BUILDER = builder.Builder(data)
 SIMULATOR.First_Update()
 
+_thread.start_new_thread(SIMULATOR.Main,())
+_thread.start_new_thread(BUILDER.Main,())
 
 try:
     while data.get("run"):
@@ -69,8 +73,17 @@ try:
         RENDERER.Inputs(SCREEN)
         RENDERER.Outputs(SCREEN)
         RENDERER.Cables(SCREEN)
+        
+        if pygame.key.get_pressed()[K_KP_DIVIDE] == True:
+            for x in range(0,data.get("width")//64+1):
+                for y in range(0,data.get("height")//64+1):
+                    pygame.draw.rect(SCREEN,(0,0,0),(x*16*data.get("zoom"),y*16*data.get("zoom"),64,64),1)
+                
 
-
+        component_index = -1
+        for component in data["components"]:
+            component_index += 1
+            functions.Draw_text(str(component_index),data.get("fonts").get("20"),(0,0,0),component.get("pos")[0]*16*data.get("zoom")+25,component.get("pos")[1]*16*data.get("zoom")-15,SCREEN)
 
 
         pygame.display.update()
