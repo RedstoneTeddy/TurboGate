@@ -1,0 +1,266 @@
+#include "circuit_builder.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+// "Library-private" functions
+namespace {
+    void Check_width(int bit_width) {
+        if (bit_width < 1 || bit_width > dSim::MAX_BIT_WIDTH) {
+            throw std::invalid_argument("Invalid bit width: " + std::to_string(bit_width));
+        }
+    }
+
+    void Check_input_width(const sim::Signal& signal, int expected_width) {
+        if (signal.Get_width() != expected_width) {
+            throw std::invalid_argument("Input has " + std::to_string(signal.Get_width()) + " bits, expected " + std::to_string(expected_width));
+        }
+    }
+
+    // Converts the cable of one input pin into as few InputParts as possible
+    std::vector<dSim::InputPart> Convert_pin(const sim::Signal& signal) {
+        // Join neighbouring bits: bit 3 and bit 4 of the same node are just one part with 2 bits
+        std::vector<sim::SignalPart> joined;
+        for (const sim::SignalPart& part : signal.parts) {
+            if (!joined.empty() && joined.back().node == part.node && joined.back().first_bit + joined.back().bit_width == part.first_bit) {
+                joined.back().bit_width += part.bit_width;
+            } else {
+                joined.push_back(part);
+            }
+        }
+
+        std::vector<dSim::InputPart> result;
+        int target_bit = 0;
+        for (const sim::SignalPart& part : joined) {
+            const std::uint64_t mask = dSim::Get_bit_mask(part.bit_width);
+            const std::uint64_t multiplier = std::uint64_t{1} << target_bit;
+            target_bit += part.bit_width;
+
+            // The same bits again, just at another place: one part can do both
+            const auto same_bits = std::find_if(result.begin(), result.end(), [&](const dSim::InputPart& other) {
+                return other.node == part.node && other.source_shift == part.first_bit && other.mask == mask;
+            });
+            if (same_bits != result.end()) {
+                same_bits->multiplier += multiplier;
+                continue;
+            }
+            result.push_back(dSim::InputPart{
+                .mask = mask,
+                .multiplier = multiplier,
+                .node = part.node,
+                .source_shift = static_cast<std::uint8_t>(part.first_bit),
+                .ends_pin = false
+            });
+        }
+        result.back().ends_pin = true;
+        return result;
+    }
+}
+
+
+namespace sim {
+
+    int Signal::Get_width() const {
+        int width = 0;
+        for (const SignalPart& part : this->parts) {
+            width += part.bit_width;
+        }
+        return width;
+    }
+
+    std::uint64_t Signal::Read(const std::uint64_t* values) const {
+        std::uint64_t result = 0;
+        int target_bit = 0;
+        for (const SignalPart& part : this->parts) {
+            result |= ((values[part.node] >> part.first_bit) & dSim::Get_bit_mask(part.bit_width)) << target_bit;
+            target_bit += part.bit_width;
+        }
+        return result;
+    }
+
+    Signal Split(const Signal& signal, int first_bit, int bit_width) {
+        if (first_bit < 0 || bit_width < 1 || first_bit + bit_width > signal.Get_width()) {
+            throw std::invalid_argument("Split: these bits do not exist");
+        }
+        Signal result;
+        const int end_bit = first_bit + bit_width;
+        int part_start = 0;
+        for (const SignalPart& part : signal.parts) {
+            const int start = std::max(first_bit, part_start);
+            const int end = std::min(end_bit, part_start + part.bit_width);
+            if (start < end) {
+                result.parts.push_back(SignalPart{part.node, part.first_bit + start - part_start, end - start});
+            }
+            part_start += part.bit_width;
+        }
+        return result;
+    }
+
+    Signal Merge(const std::vector<Signal>& signals) {
+        Signal result;
+        for (const Signal& signal : signals) {
+            result.parts.insert(result.parts.end(), signal.parts.begin(), signal.parts.end());
+        }
+        Check_width(result.Get_width());
+        return result;
+    }
+
+    Signal Repeat(const Signal& signal, int count) {
+        return Merge(std::vector<Signal>(static_cast<std::size_t>(count), signal));
+    }
+
+
+
+    CircuitBuilder::CircuitBuilder() {
+        this->Add_node(dSim::NodeKind::SOURCE, false, dSim::MAX_BIT_WIDTH, 0); // ZERO_NODE
+    }
+
+    dSim::NodeIndex CircuitBuilder::Add_node(dSim::NodeKind kind, bool inverted, int bit_width, std::uint64_t start_value) {
+        Check_width(bit_width);
+        const std::uint64_t mask = dSim::Get_bit_mask(bit_width);
+        dSim::Node node;
+        node.kind = kind;
+        node.output_mask = mask;
+        node.invert_mask = inverted ? mask : 0;
+
+        this->circuit.nodes.push_back(node);
+        this->circuit.start_values.push_back(start_value & mask);
+        this->node_inputs.emplace_back();
+        return static_cast<dSim::NodeIndex>(this->circuit.nodes.size() - 1);
+    }
+
+    Signal CircuitBuilder::Add_source(int bit_width, std::uint64_t start_value) {
+        const dSim::NodeIndex node = this->Add_node(dSim::NodeKind::SOURCE, false, bit_width, start_value);
+        return Signal{{SignalPart{node, 0, bit_width}}};
+    }
+
+    Signal CircuitBuilder::Add_clock(std::uint64_t half_period) {
+        if (half_period == 0) {
+            throw std::invalid_argument("The half period of a clock has to be at least 1 tick");
+        }
+        const Signal output = this->Add_source(1);
+        this->circuit.clocks.push_back(dSim::Clock{output.parts[0].node, half_period, half_period});
+        return output;
+    }
+
+    Signal CircuitBuilder::Add_gate(dSim::NodeKind kind, bool inverted, int bit_width, const std::vector<Signal>& inputs) {
+        if (kind != dSim::NodeKind::AND && kind != dSim::NodeKind::OR && kind != dSim::NodeKind::XOR) {
+            throw std::invalid_argument("Add_gate only works for AND, OR and XOR");
+        }
+        const dSim::NodeIndex node = this->Add_node(kind, inverted, bit_width, 0);
+        const Signal output{{SignalPart{node, 0, bit_width}}};
+        if (!inputs.empty()) {
+            this->Connect(output, inputs);
+        }
+        return output;
+    }
+
+    Signal CircuitBuilder::Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words) {
+        dSim::MemoryBlock memory;
+        memory.address_bits = address_bits;
+        memory.data_bits = data_bits;
+        memory.words = std::move(words);
+        return this->Add_memory(std::move(memory), {address});
+    }
+
+    Signal CircuitBuilder::Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable, const Signal& clock) {
+        Check_input_width(data_in, data_bits);
+        Check_input_width(write_enable, 1);
+        Check_input_width(clock, 1);
+        dSim::MemoryBlock memory;
+        memory.address_bits = address_bits;
+        memory.data_bits = data_bits;
+        memory.writable = true;
+        return this->Add_memory(std::move(memory), {address, data_in, write_enable, clock});
+    }
+
+    Signal CircuitBuilder::Add_memory(dSim::MemoryBlock memory, const std::vector<Signal>& inputs) {
+        if (memory.address_bits < 1 || memory.address_bits > dSim::MAX_ADDRESS_BITS) {
+            throw std::invalid_argument("Invalid number of address bits: " + std::to_string(memory.address_bits));
+        }
+        Check_input_width(inputs[0], memory.address_bits);
+
+        const std::size_t word_count = std::size_t{1} << memory.address_bits;
+        if (memory.words.size() > word_count) {
+            throw std::invalid_argument("The content is too big for this memory");
+        }
+        memory.node = this->Add_node(dSim::NodeKind::MEMORY, false, memory.data_bits, 0);
+        memory.words.resize(word_count, 0);
+        for (std::uint64_t& word : memory.words) {
+            word &= dSim::Get_bit_mask(memory.data_bits);
+        }
+
+        this->node_inputs[memory.node] = inputs;
+        const Signal output{{SignalPart{memory.node, 0, memory.data_bits}}};
+        this->circuit.memories.push_back(std::move(memory));
+        return output;
+    }
+
+    void CircuitBuilder::Connect(const Signal& gate, const std::vector<Signal>& inputs) {
+        const dSim::NodeKind kind = this->circuit.nodes[gate.parts.at(0).node].kind;
+        if (gate.parts.size() != 1 || kind == dSim::NodeKind::SOURCE || kind == dSim::NodeKind::MEMORY) {
+            throw std::invalid_argument("Connect: this is not the output of a gate");
+        }
+        if (inputs.empty()) {
+            throw std::invalid_argument("Connect: a gate needs at least one input");
+        }
+        for (const Signal& input : inputs) {
+            Check_input_width(input, gate.Get_width());
+        }
+        this->node_inputs[gate.parts[0].node] = inputs;
+    }
+
+    int CircuitBuilder::Get_gate_count() const {
+        return static_cast<int>(std::count_if(this->circuit.nodes.begin(), this->circuit.nodes.end(), [](const dSim::Node& node) {
+            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY;
+        }));
+    }
+
+    dSim::CompiledCircuit CircuitBuilder::Build() const {
+        dSim::CompiledCircuit result = this->circuit;
+        std::vector<std::vector<dSim::Reader>> node_readers(result.nodes.size());
+
+        // Inputs
+        for (std::size_t i = 0; i < result.nodes.size(); i++) {
+            dSim::Node& node = result.nodes[i];
+            if (node.kind != dSim::NodeKind::SOURCE && this->node_inputs[i].empty()) {
+                throw std::runtime_error("Node " + std::to_string(i) + " has no inputs");
+            }
+
+            node.first_input = static_cast<std::uint32_t>(result.inputs.size());
+            for (const Signal& pin : this->node_inputs[i]) {
+                for (const dSim::InputPart& part : Convert_pin(pin)) {
+                    result.inputs.push_back(part);
+                    if (part.node == dSim::ZERO_NODE) {
+                        continue; // Never changes, so nobody has to listen to it
+                    }
+
+                    // A node that reads several bits of the same node should only be in its list once
+                    const std::uint64_t read_bits = part.mask << part.source_shift;
+                    std::vector<dSim::Reader>& readers = node_readers[part.node];
+                    if (!readers.empty() && readers.back().node == i) {
+                        readers.back().mask |= read_bits;
+                    } else {
+                        readers.push_back(dSim::Reader{read_bits, static_cast<dSim::NodeIndex>(i)});
+                    }
+                }
+            }
+            const std::size_t input_count = result.inputs.size() - node.first_input;
+            if (input_count > std::numeric_limits<std::uint16_t>::max()) {
+                throw std::runtime_error("Node " + std::to_string(i) + " has too many inputs");
+            }
+            node.input_count = static_cast<std::uint16_t>(input_count);
+        }
+
+        // Readers
+        for (std::size_t i = 0; i < result.nodes.size(); i++) {
+            result.nodes[i].first_reader = static_cast<std::uint32_t>(result.readers.size());
+            result.nodes[i].reader_count = static_cast<std::uint32_t>(node_readers[i].size());
+            result.readers.insert(result.readers.end(), node_readers[i].begin(), node_readers[i].end());
+        }
+        return result;
+    }
+}

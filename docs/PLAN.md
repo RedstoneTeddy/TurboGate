@@ -44,8 +44,9 @@ renderer/           Shader, camera, shapes, text, canvas
 editor/             Selection, tools, undo, clipboard
 ui/                 ImGui panels: library, properties, toolbar, problems
 utilities/          Log, files, JSON save/load
-benchmark/          Own program: measures simulation speed
-tests/              Own program: checks that circuits behave correctly
+benchmark/          Own program: measures simulation speed (make benchmark)
+tests/              Own program: checks that circuits behave correctly (make tests)
+test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
 assets/             Shaders, fonts
 ```
 
@@ -287,12 +288,13 @@ namespace dSim {
         COUNT
     };
 
-    struct InputPart { // "Take these bits of that node"
-        std::uint64_t mask = 1;        // Which bits are left after shifting
+    // Reads ((value >> source_shift) & mask) * multiplier
+    struct InputPart {
+        std::uint64_t mask = 1;
+        std::uint64_t multiplier = 1;
         NodeIndex node = ZERO_NODE;
-        std::uint8_t source_shift = 0; // First bit to read
-        std::uint8_t target_shift = 0; // Where these bits go in the input pin
-        bool ends_pin = true;          // false = the next part belongs to the same pin (Merger)
+        std::uint8_t source_shift = 0;
+        bool ends_pin = true; // false = the next part belongs to the same pin (Merger)
     };
 
     struct Reader { // "If one of these bits changes, evaluate that node"
@@ -301,19 +303,29 @@ namespace dSim {
     };
 ```
 
-Example: an input connected through a Splitter to bit 5 of an 8-bit register is `{mask = 1, node = register, source_shift = 5}`. A Merger with 8 cables becomes 8 parts. This is why cables are free, no matter how many Splitters you chain.
+Example: an input connected through a Splitter to bit 5 of an 8-bit register is `{mask = 1, node = register, source_shift = 5}`. A Merger with 8 cables becomes 8 parts, and the multiplier moves each one to its place. The multiplier can also copy a bit: if one enable signal goes to all 32 bits of a register, that is still only one part. This is why cables are free, no matter how many Splitters you chain.
 
 `NOT`, `NAND`, `NOR` and `XNOR` need no own kind. They are `OR`, `AND`, `OR` and `XOR` with an inverted output, and `BUFFER` is an `OR` with one input.
 
 ### 5.2 The compiled circuit
 
 ```cpp
-    struct MemoryBlock {
+    struct Node {
+        std::uint64_t output_mask = 1;  // Which bits exist, 8-bit node = 0xFF
+        std::uint64_t invert_mask = 0;  // 0 = normal, output_mask = inverted (NAND, NOR, XNOR, NOT)
+        std::uint32_t first_input = 0;  // Index in CompiledCircuit::inputs
+        std::uint32_t first_reader = 0; // Index in CompiledCircuit::readers
+        std::uint32_t reader_count = 0;
+        std::uint16_t input_count = 0;  // Number of InputParts, not of pins
+        NodeKind kind = NodeKind::SOURCE;
+    };
+
+    struct MemoryBlock { // Input pins: address, and for a RAM also data_in, write_enable, clock
         NodeIndex node = ZERO_NODE;
         int address_bits = 8;
         int data_bits = 8;
-        bool writable = false;      // true = RAM, false = ROM
-        bool last_clock = false;    // To detect the rising edge
+        bool writable = false;   // true = RAM, false = ROM
+        bool last_clock = false; // To detect the rising edge
         std::vector<std::uint64_t> words;
     };
 
@@ -324,27 +336,17 @@ Example: an input connected through a Splitter to bit 5 of an 8-bit register is 
     };
 
     struct CompiledCircuit {
-        // One entry per node
-        std::vector<NodeKind> kinds;
-        std::vector<std::uint64_t> output_masks; // 8-bit node = 0xFF
-        std::vector<std::uint64_t> invert_masks; // 0 = normal, output_mask = inverted
-        std::vector<std::uint64_t> start_values;
-
-        // The inputs of node n are inputs[first_input[n]] up to inputs[first_input[n + 1] - 1]
-        std::vector<std::uint32_t> first_input;
+        std::vector<Node> nodes;
+        std::vector<std::uint64_t> start_values; // One per node
         std::vector<InputPart> inputs;
-
-        // Same idea: who reads node n?
-        std::vector<std::uint32_t> first_reader;
         std::vector<Reader> readers;
-
         std::vector<MemoryBlock> memories;
         std::vector<Clock> clocks;
     };
 }
 ```
 
-There is one big `inputs` array instead of one `std::vector` per node. With a vector per node, the inputs would be scattered all over the memory, and waiting for memory is what makes simulators slow.
+The inputs of a node are `inputs[first_input]` and the `input_count - 1` entries after it. The readers work the same way. There is one big `inputs` array instead of one `std::vector` per node. With a vector per node, the inputs would be scattered all over the memory, and waiting for memory is what makes simulators slow.
 
 ### 5.3 One tick
 
@@ -384,24 +386,25 @@ If everything starts at 0, a latch made of two NOR gates blinks forever, because
 - The phase has a limit, because some circuits (a NOT connected to itself) never settle.
 - It only helps at the start. If you release Set and Reset in the same tick later, the latch still blinks. In real hardware this is a forbidden input too.
 
-### 5.6 How fast will it be?
+### 5.6 How fast is it?
 
-**I have to correct myself here.** Earlier I said "millions of ticks per second" for a CPU with 10k to 50k gates. That was too optimistic. A more honest estimate:
+Measured with `make benchmark` in milestone 1, on your PC. The circuit is a small test CPU that executes one instruction per clock cycle:
 
-```
-event-driven:  about 50 to 100 million gate evaluations per second (estimate, to be measured)
-50 000 gates, 1 % active per tick  =  500 evaluations per tick
-                                   =  about 100 000 to 200 000 ticks per second
-```
+| Circuit | Gates | Active per tick | Ticks/s | CPU cycles/s |
+|---|---|---|---|---|
+| 8 registers, 16 bit | 1 919 | 2.2 % | 5 400 000 | 87 000 |
+| 16 registers, 32 bit | 6 826 | 1.3 % | 2 900 000 | 30 000 |
+| 256 registers, 32 bit | 100 198 | 0.9 % | 220 000 | 2 300 |
+| 16 registers, 32 bit, **bus-wide gates** | 505 | 2.3 % | 11 500 000 | 123 000 |
+| 256 registers, 32 bit, **bus-wide gates** | 4 585 | 1.4 % | 1 600 000 | 17 000 |
 
-Small circuits will reach millions of ticks per second, a whole CPU probably will not. My bit-parallel numbers were also too good, because I ignored the time needed to collect the input bits.
+The simulator does about 100 to 250 million gate evaluations per second. Use bus-wide gates where you can: the same CPU then runs 3 to 7 times faster.
 
-What really counts is **CPU clock cycles per second**, so the benchmark shows that number too. Possible improvements, in the order I would try them:
+What really counts is **CPU clock cycles per second**. Possible improvements, in the order I would try them:
 
-1. **Bus-wide gates:** one 32-bit AND is 1 evaluation instead of 32. This is already part of the design.
-2. **Better memory layout:** number the nodes so that connected gates are close together.
-3. **Bit-parallel simulator** for circuits with a lot of activity.
-4. **Fast mode:** evaluate the logic between flip-flops once per clock cycle in the right order. This is probably the biggest win, but it gives up the exact 1-tick delay, so it would be an option and not the default.
+1. **Better memory layout:** number the nodes so that connected gates are close together.
+2. **Bit-parallel simulator** for circuits with a lot of activity.
+3. **Fast mode:** evaluate the logic between flip-flops once per clock cycle in the right order. This is probably the biggest win, but it gives up the exact 1-tick delay, so it would be an option and not the default.
 
 ### 5.7 The simulator interface
 
@@ -421,6 +424,7 @@ namespace sim {
         virtual void Set_source(dSim::NodeIndex node, std::uint64_t value) = 0; // Switches and buttons
 
         virtual std::span<const std::uint64_t> Get_values() const = 0;
+        virtual const dSim::MemoryBlock& Get_memory(dSim::NodeIndex node) const = 0;
         virtual std::uint64_t Get_tick() const = 0;
         virtual std::uint64_t Get_evaluation_count() const = 0; // For the benchmark
     };
@@ -590,8 +594,8 @@ This is what makes it fast:
 The gates use the curved American shapes, drawn as pixel art in `assets/gates/`. Everything else (wires, pins, lamps, switches, modules, RAM) is drawn by code.
 
 - One PNG per gate: `and`, `or`, `xor`, `nand`, `nor`, `xnor`, `not`, `buffer`.
-- 64x64 pixels = 4x4 grid units, so 1 grid unit = 16 pixels. The gate faces right.
-- Inputs are on the left edge at y = 16 and y = 48 (one input: y = 32). The output is on the right edge at y = 32.
+- 32x32 pixels = 4x4 grid units, so 1 grid unit = 8 pixels. The gate faces right.
+- Inputs are on the left edge at y = 8 and y = 24 (one input: y = 16). The output is on the right edge at y = 16.
 - The pin lines are drawn by code *below* the sprite, so they end correctly at the curved back of an OR.
 - With more than 3 inputs the sprite stays the same size, and code extends the back of the gate with a vertical line.
 - All sprites are packed into one texture at startup, so all gates are one draw call. They use the same layout as `GlyphInstance`.
@@ -660,15 +664,13 @@ Every milestone ends with something you can try out.
 
 | # | Content | Done when |
 |---|---|---|
-| **1** | **Simulator core.** Compiled circuit, event-driven simulator, RAM/ROM, tests and benchmark. No window. Circuits are built in C++ code. | Adder, SR latch, flip-flop, counter and RAM pass their tests. We have real speed numbers for 1k, 10k and 100k gates. |
+| **1** (done) | **Simulator core.** Compiled circuit, event-driven simulator, RAM/ROM, tests and benchmark. No window. Circuits are built in C++ code. | Adder, SR latch, flip-flop, counter and RAM pass their tests. We have real speed numbers for 1k, 10k and 100k gates. |
 | **2** | **Circuit and compiler.** Circuit data, pins, validation, modules, Splitter/Merger, save and load. | A counter built from nested modules is loaded from a file and runs correctly. |
 | **3** | **Window and canvas.** Window, ImGui layout, camera, shapes, lines, text. | A loaded circuit is visible, and 100k gates can be moved and zoomed at 60 fps. |
 | **4** | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances. | You flip a switch and see the signal travel through the circuit. |
 | **6** | **Modules in the editor.** Library, tabs, module from selection, Problems panel. | You can build a 16-bit ALU from your own modules. |
 | **7** | **Comfort and speed.** Tests per module, memory viewer, optimizations from 5.6. | You build your computer, and we improve what is actually slow. |
-
-The Makefile needs two new targets for milestone 1, `make benchmark` and `make tests`. At the moment it links all `.cpp` files into one program, and that does not work with more than one `main()`.
 
 
 ## 11. Open questions

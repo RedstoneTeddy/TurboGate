@@ -1,0 +1,250 @@
+#include "event_simulator.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+// "Library-private" functions
+namespace {
+    const std::uint64_t NEVER = std::numeric_limits<std::uint64_t>::max();
+    const std::uint64_t SETTLE_ROUNDS = 100; // Average evaluations per node before the settle phase gives up
+
+    // Reads one input pin and moves "part" to the first part of the next pin
+    inline std::uint64_t Read_pin(const dSim::InputPart*& part, const std::uint64_t* values) {
+        std::uint64_t pin = 0;
+        bool ends_pin;
+        do {
+            pin |= ((values[part->node] >> part->source_shift) & part->mask) * part->multiplier;
+            ends_pin = part->ends_pin;
+            part++;
+        } while (!ends_pin);
+        return pin;
+    }
+
+    // Calculates the output of an AND, OR or XOR node (also the inverted ones)
+    inline std::uint64_t Evaluate_gate(const dSim::Node& node, const dSim::InputPart* inputs, const std::uint64_t* values) {
+        const dSim::InputPart* part = inputs + node.first_input;
+        const dSim::InputPart* end = part + node.input_count;
+
+        std::uint64_t result = Read_pin(part, values);
+        switch (node.kind) {
+            case dSim::NodeKind::AND:
+                while (part != end) result &= Read_pin(part, values);
+                break;
+            case dSim::NodeKind::OR:
+                while (part != end) result |= Read_pin(part, values);
+                break;
+            default: // XOR
+                while (part != end) result ^= Read_pin(part, values);
+                break;
+        }
+        return result ^ node.invert_mask;
+    }
+}
+
+
+namespace sim {
+
+    void EventSimulator::Load(dSim::CompiledCircuit new_circuit) {
+        this->circuit = std::move(new_circuit);
+        const std::size_t node_count = this->circuit.nodes.size();
+
+        this->values = this->circuit.start_values;
+        this->dirty_nodes.assign(node_count, dSim::ZERO_NODE);
+        this->dirty_count = 0;
+        this->is_dirty.assign(node_count, 0);
+        this->changes.assign(node_count, Change{0, dSim::ZERO_NODE});
+
+        this->memory_index.assign(node_count, 0);
+        for (std::size_t i = 0; i < this->circuit.memories.size(); i++) {
+            this->memory_index[this->circuit.memories[i].node] = static_cast<std::uint32_t>(i);
+        }
+
+        this->tick = 0;
+        this->evaluation_count = 0;
+        this->next_clock_flip = NEVER;
+        for (const dSim::Clock& clock : this->circuit.clocks) {
+            this->next_clock_flip = std::min(this->next_clock_flip, clock.next_flip);
+        }
+
+        this->Settle();
+    }
+
+    /**
+     * Evaluates one node after the other, and every result is visible immediately.
+     * So two gates never switch at the same time, and latches find a stable state.
+     */
+    void EventSimulator::Settle() {
+        const std::size_t node_count = this->circuit.nodes.size();
+
+        // A ring buffer with space for every node once
+        std::vector<dSim::NodeIndex> queue(node_count);
+        std::size_t queue_start = 0;
+        std::size_t queue_size = 0;
+        for (std::size_t i = 0; i < node_count; i++) {
+            if (this->circuit.nodes[i].kind != dSim::NodeKind::SOURCE) {
+                queue[queue_size++] = static_cast<dSim::NodeIndex>(i);
+                this->is_dirty[i] = 1;
+            }
+        }
+
+        std::uint64_t evaluations_left = node_count * SETTLE_ROUNDS;
+        while (queue_size > 0 && evaluations_left > 0) {
+            evaluations_left--;
+            const dSim::NodeIndex index = queue[queue_start];
+            queue_start = (queue_start + 1) % node_count;
+            queue_size--;
+            this->is_dirty[index] = 0;
+
+            const dSim::Node& node = this->circuit.nodes[index];
+            const std::uint64_t new_value = node.kind == dSim::NodeKind::MEMORY
+                ? this->Evaluate_memory(index, false)
+                : Evaluate_gate(node, this->circuit.inputs.data(), this->values.data());
+
+            const std::uint64_t changed_bits = new_value ^ this->values[index];
+            this->values[index] = new_value;
+            for (std::uint32_t i = 0; i < node.reader_count; i++) {
+                const dSim::Reader& reader = this->circuit.readers[node.first_reader + i];
+                if ((changed_bits & reader.mask) != 0 && !this->is_dirty[reader.node]) {
+                    this->is_dirty[reader.node] = 1;
+                    queue[(queue_start + queue_size) % node_count] = reader.node;
+                    queue_size++;
+                }
+            }
+        }
+
+        // Some circuits never settle (a NOT connected to itself). They just continue in tick 0.
+        for (; queue_size > 0; queue_size--) {
+            this->dirty_nodes[this->dirty_count++] = queue[queue_start];
+            queue_start = (queue_start + 1) % node_count;
+        }
+
+        // Remember the clock inputs as they are now, so a RAM only writes on a real rising edge
+        for (const dSim::MemoryBlock& memory : this->circuit.memories) {
+            this->Evaluate_memory(memory.node, false);
+        }
+    }
+
+    void EventSimulator::Run_ticks(std::uint64_t count) {
+        const std::uint64_t end_tick = this->tick + count;
+        while (this->tick < end_tick) {
+            if (this->dirty_count == 0) {
+                // Nothing can happen before the next clock flip, so jump there directly
+                this->tick = std::min(end_tick, this->next_clock_flip);
+            } else {
+                this->Run_one_tick();
+            }
+            if (this->tick == this->next_clock_flip) {
+                this->Flip_clocks();
+            }
+        }
+    }
+
+    void EventSimulator::Run_one_tick() {
+        // Local pointers, so the compiler can keep them in registers. This is the hottest code of the program.
+        const dSim::Node* nodes = this->circuit.nodes.data();
+        const dSim::InputPart* inputs = this->circuit.inputs.data();
+        const dSim::Reader* readers = this->circuit.readers.data();
+        std::uint64_t* node_values = this->values.data();
+        std::uint8_t* dirty_flags = this->is_dirty.data();
+        dSim::NodeIndex* dirty_list = this->dirty_nodes.data();
+        Change* change_list = this->changes.data();
+
+        // Evaluate: nobody writes to the values, so every node sees the state of the last tick
+        const std::size_t evaluate_count = this->dirty_count;
+        std::size_t change_count = 0;
+        for (std::size_t i = 0; i < evaluate_count; i++) {
+            const dSim::NodeIndex index = dirty_list[i];
+            const dSim::Node& node = nodes[index];
+            dirty_flags[index] = 0;
+
+            const std::uint64_t new_value = node.kind == dSim::NodeKind::MEMORY
+                ? this->Evaluate_memory(index, true)
+                : Evaluate_gate(node, inputs, node_values);
+
+            // Always write, but only count it if the value is different. This avoids a slow "if".
+            change_list[change_count] = Change{new_value, index};
+            change_count += new_value != node_values[index];
+        }
+
+        // Commit: write the changes and collect the nodes for the next tick
+        std::size_t next_count = 0;
+        for (std::size_t i = 0; i < change_count; i++) {
+            const Change change = change_list[i];
+            const dSim::Node& node = nodes[change.node];
+            const std::uint64_t changed_bits = change.value ^ node_values[change.node];
+            node_values[change.node] = change.value;
+
+            const dSim::Reader* reader = readers + node.first_reader;
+            const dSim::Reader* readers_end = reader + node.reader_count;
+            for (; reader != readers_end; reader++) {
+                if ((changed_bits & reader->mask) != 0 && !dirty_flags[reader->node]) {
+                    dirty_flags[reader->node] = 1;
+                    dirty_list[next_count++] = reader->node;
+                }
+            }
+        }
+
+        this->dirty_count = next_count;
+        this->evaluation_count += evaluate_count;
+        this->tick++;
+    }
+
+    void EventSimulator::Flip_clocks() {
+        this->next_clock_flip = NEVER;
+        for (dSim::Clock& clock : this->circuit.clocks) {
+            if (clock.next_flip == this->tick) {
+                this->Set_value(clock.node, this->values[clock.node] ^ 1);
+                clock.next_flip += clock.half_period;
+            }
+            this->next_clock_flip = std::min(this->next_clock_flip, clock.next_flip);
+        }
+    }
+
+    std::uint64_t EventSimulator::Evaluate_memory(dSim::NodeIndex node, bool allow_write) {
+        dSim::MemoryBlock& memory = this->circuit.memories[this->memory_index[node]];
+        const dSim::InputPart* part = this->circuit.inputs.data() + this->circuit.nodes[node].first_input;
+
+        const std::uint64_t address = Read_pin(part, this->values.data());
+        if (memory.writable) {
+            const std::uint64_t data_in = Read_pin(part, this->values.data());
+            const bool write_enable = Read_pin(part, this->values.data()) != 0;
+            const bool clock = Read_pin(part, this->values.data()) != 0;
+            if (allow_write && write_enable && clock && !memory.last_clock) {
+                memory.words[address] = data_in;
+            }
+            memory.last_clock = clock;
+        }
+        return memory.words[address];
+    }
+
+    void EventSimulator::Set_value(dSim::NodeIndex node, std::uint64_t value) {
+        const std::uint64_t changed_bits = value ^ this->values[node];
+        this->values[node] = value;
+
+        const dSim::Node& changed_node = this->circuit.nodes[node];
+        for (std::uint32_t i = 0; i < changed_node.reader_count; i++) {
+            const dSim::Reader& reader = this->circuit.readers[changed_node.first_reader + i];
+            if ((changed_bits & reader.mask) != 0 && !this->is_dirty[reader.node]) {
+                this->is_dirty[reader.node] = 1;
+                this->dirty_nodes[this->dirty_count++] = reader.node;
+            }
+        }
+    }
+
+    void EventSimulator::Set_source(dSim::NodeIndex node, std::uint64_t value) {
+        if (node == dSim::ZERO_NODE || node >= this->values.size() || this->circuit.nodes[node].kind != dSim::NodeKind::SOURCE) {
+            throw std::invalid_argument("Set_source: node " + std::to_string(node) + " is not a source");
+        }
+        this->Set_value(node, value & this->circuit.nodes[node].output_mask);
+    }
+
+    const dSim::MemoryBlock& EventSimulator::Get_memory(dSim::NodeIndex node) const {
+        if (node >= this->values.size() || this->circuit.nodes[node].kind != dSim::NodeKind::MEMORY) {
+            throw std::invalid_argument("Get_memory: node " + std::to_string(node) + " is not a memory");
+        }
+        return this->circuit.memories[this->memory_index[node]];
+    }
+}

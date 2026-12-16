@@ -6,7 +6,9 @@
 #    make                 Show the help text (builds nothing)
 #    make linux           Build the Linux executable   "Logic Gate Simulator"
 #    make windows         Build the Windows executable "Logic Gate Simulator.exe"
-#    make clean           Delete both executables and the build/ folder
+#    make tests           Build and run the tests of the simulator
+#    make benchmark       Build and run the speed test of the simulator
+#    make clean           Delete all executables and the build/ folder
 #
 #    make linux JOBS=4    Same as "make linux", but use exactly 4 parallel jobs
 #                         (by default, one job per CPU core is used)
@@ -120,14 +122,39 @@ TOTAL_FILES := $(words $(SRC))
 linux_object   = build/linux/$(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(1)))
 windows_object = build/windows/$(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(1)))
 
-LINUX_OBJECTS   := $(foreach source,$(SRC),$(call linux_object,$(source)))
-WINDOWS_OBJECTS := $(foreach source,$(SRC),$(call windows_object,$(source)))
+# There are three programs, and each one has its own main(). So every program
+# only gets the files it needs:
+#   Logic Gate Simulator   everything except the folders of the other two
+#   tests, benchmark       their own folder, test_circuits/ and simulation/
+# tests and benchmark need no window, so they are also linked without OpenGL.
+APP_SRC       := $(filter-out ./tests/% ./benchmark/% ./test_circuits/%,$(SRC))
+HEADLESS_SRC  := $(filter ./simulation/% ./test_circuits/%,$(SRC))
+TESTS_SRC     := $(filter ./tests/%,$(SRC)) $(HEADLESS_SRC)
+BENCHMARK_SRC := $(filter ./benchmark/%,$(SRC)) $(HEADLESS_SRC)
+
+LINUX_OBJECTS   := $(foreach source,$(APP_SRC),$(call linux_object,$(source)))
+WINDOWS_OBJECTS := $(foreach source,$(APP_SRC),$(call windows_object,$(source)))
+
+# tests and benchmark are always built for the system you are working on
+ifeq ($(OS),Windows_NT)
+  host_object = $(call windows_object,$(1))
+  HOST_LINK   = $(WIN_CC) $(WIN_CFLAGS)
+  HOST_LIBS   = -static
+  EXE         = .exe
+else
+  host_object = $(call linux_object,$(1))
+  HOST_LINK   = $(LINUX_CC) $(LINUX_CFLAGS)
+  HOST_LIBS   = -lpthread
+  EXE         =
+endif
+TESTS_OBJECTS     := $(foreach source,$(TESTS_SRC),$(call host_object,$(source)))
+BENCHMARK_OBJECTS := $(foreach source,$(BENCHMARK_SRC),$(call host_object,$(source)))
 
 # The ".d" files are written by the compiler (see -MMD below). They list which
 # headers each source file includes, so make knows what to rebuild when a
 # header changes. They are loaded at the very end of this file.
-LINUX_DEPENDENCIES   := $(LINUX_OBJECTS:.o=.d)
-WINDOWS_DEPENDENCIES := $(WINDOWS_OBJECTS:.o=.d)
+LINUX_DEPENDENCIES   := $(foreach source,$(SRC),$(patsubst %.o,%.d,$(call linux_object,$(source))))
+WINDOWS_DEPENDENCIES := $(foreach source,$(SRC),$(patsubst %.o,%.d,$(call windows_object,$(source))))
 
 
 # -----------------------------------------------------------------------------
@@ -158,7 +185,7 @@ WINDOWS_RUNTIME_DLLS = libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll li
 # "Phony" targets are commands, not files. Make must always run them, even if
 # a file with the same name happens to exist.
 
-.PHONY: help linux windows clean
+.PHONY: help linux windows tests benchmark clean
 
 # --- make (help) ---
 # NOTE: Keep the text lines below simple (no quotes, no apostrophes, no
@@ -167,6 +194,8 @@ help:
 	@echo ===== Logic Gate Simulator - build help =====
 	@echo make linux - build the Linux executable
 	@echo make windows - build the Windows executable
+	@echo make tests - build and run the tests of the simulator
+	@echo make benchmark - build and run the speed test of the simulator
 	@echo make clean - delete the executables and the build folder
 	@echo make - show this help
 	@echo Compiling runs in parallel with $(JOBS) jobs.
@@ -182,6 +211,14 @@ linux: $(LINUX_TARGET) compile_commands.json
 
 # --- make windows ---
 windows: $(WINDOWS_TARGET) compile_commands.json
+
+# --- make tests / make benchmark ---
+# These programs are inside the build folder, because nobody needs them in output/.
+tests: build/tests$(EXE)
+	"./build/tests$(EXE)"
+
+benchmark: build/benchmark$(EXE)
+	"./build/benchmark$(EXE)"
 
 
 # -----------------------------------------------------------------------------
@@ -233,6 +270,13 @@ else
 	@rm -rf output/assets
 	@cp -R assets output/
 endif
+
+
+build/tests$(EXE): $(TESTS_OBJECTS) Makefile
+	$(HOST_LINK) $(TESTS_OBJECTS) -o $@ $(HOST_LIBS)
+
+build/benchmark$(EXE): $(BENCHMARK_OBJECTS) Makefile
+	$(HOST_LINK) $(BENCHMARK_OBJECTS) -o $@ $(HOST_LIBS)
 
 
 # -----------------------------------------------------------------------------

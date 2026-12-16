@@ -1,0 +1,57 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "../data_classes/data_simulation.hpp"
+
+namespace sim {
+
+    struct SignalPart { // Some neighbouring bits of one node
+        dSim::NodeIndex node = dSim::ZERO_NODE;
+        int first_bit = 0;
+        int bit_width = 1;
+    };
+
+    /**
+     * @brief A cable with 1 to 64 bits. The bits can come from different nodes. Lowest bits first.
+     */
+    struct Signal {
+        std::vector<SignalPart> parts;
+
+        int Get_width() const;
+        std::uint64_t Read(const std::uint64_t* values) const; // The current value of this cable
+    };
+
+    Signal Split(const Signal& signal, int first_bit, int bit_width = 1); // What a Splitter does
+    Signal Merge(const std::vector<Signal>& signals);                     // What a Merger does, lowest bits first
+    Signal Repeat(const Signal& signal, int count);                       // Merges the same signal several times
+
+    /**
+     * @brief Builds a CompiledCircuit step by step.
+     *
+     * For loops (latches), create a gate without inputs first and connect it later with Connect().
+     */
+    class CircuitBuilder {
+    public:
+        CircuitBuilder();
+
+        Signal Add_source(int bit_width, std::uint64_t start_value = 0); // Constant, switch or button
+        Signal Add_clock(std::uint64_t half_period);
+        Signal Add_gate(dSim::NodeKind kind, bool inverted, int bit_width, const std::vector<Signal>& inputs = {});
+        Signal Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words);
+        Signal Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable, const Signal& clock);
+
+        void Connect(const Signal& gate, const std::vector<Signal>& inputs); // Sets all inputs of a gate
+
+        int Get_gate_count() const; // AND, OR and XOR nodes
+        dSim::CompiledCircuit Build() const;
+
+    private:
+        dSim::NodeIndex Add_node(dSim::NodeKind kind, bool inverted, int bit_width, std::uint64_t start_value);
+        Signal Add_memory(dSim::MemoryBlock memory, const std::vector<Signal>& inputs);
+
+        dSim::CompiledCircuit circuit;                // Without inputs and readers, Build() adds them
+        std::vector<std::vector<Signal>> node_inputs; // One entry per node
+    };
+}

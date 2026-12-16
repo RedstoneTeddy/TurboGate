@@ -1,0 +1,28 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+
+#include "../data_classes/data_simulation.hpp"
+
+namespace sim {
+
+    /**
+     * @brief Interface of all simulators, so we can try a second one without changing the rest.
+     *
+     * Get_values() is always the state at the time Get_tick().
+     */
+    class Simulator {
+    public:
+        virtual ~Simulator() = default;
+
+        virtual void Load(dSim::CompiledCircuit new_circuit) = 0; // Also does the settle phase
+        virtual void Run_ticks(std::uint64_t count) = 0;
+        virtual void Set_source(dSim::NodeIndex node, std::uint64_t value) = 0; // Switches and buttons
+
+        virtual std::span<const std::uint64_t> Get_values() const = 0;
+        virtual const dSim::MemoryBlock& Get_memory(dSim::NodeIndex node) const = 0;
+        virtual std::uint64_t Get_tick() const = 0;
+        virtual std::uint64_t Get_evaluation_count() const = 0; // For the benchmark
+    };
+}
