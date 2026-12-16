@@ -1,7 +1,0 @@
-{
-    "sonarlint.pathToCompileCommands": "${workspaceFolder}/compile_commands.json",
-    "sonarlint.analysisExcludesStandalone": "glad.c",
-    "mc-dp-icons.tickFunctionNames": [
-        "main.cpp"
-    ]
-}
