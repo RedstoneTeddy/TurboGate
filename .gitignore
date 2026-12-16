@@ -1,0 +1,4 @@
+.vscode/
+compile_commands.json
+output/
+build/
