@@ -14,5 +14,5 @@ namespace ui {
         bool create_module = false;
     };
 
-    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, dCircuit::ModuleId current_module);
+    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, dCircuit::ModuleId current_module, bool can_edit);
 }

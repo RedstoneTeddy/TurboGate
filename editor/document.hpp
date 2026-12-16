@@ -31,6 +31,9 @@ namespace editor {
 
         void Update(); // Call this once per frame. It finds out what has changed.
 
+        void Stop_dragging();   // So nothing is saved that is only half moved
+        void Stop_everything(); // Nothing is selected, dragged or placed anymore. For the start of the simulation
+
         ModuleEditor& Get_editor(dCircuit::ModuleId module_id);
         dCircuit::ModuleId Add_module(const std::string& name); // Adds a number if the name is already used
 
@@ -44,7 +47,6 @@ namespace editor {
 
     private:
         void Replace_project(dCircuit::Project new_project, const std::filesystem::path& new_folder);
-        void Stop_dragging(); // So nothing is saved that is only half moved
         void Find_problems(dCircuit::ModuleId module_id); // Also in all modules with an instance of it
         void Collect_problems();
         std::uint64_t Count_edits() const;

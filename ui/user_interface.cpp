@@ -26,6 +26,34 @@ namespace {
     const char* const SAVE_TITLE = "Save Project As";
     const char* const UNSAVED_TITLE = "Unsaved Changes";
     const std::size_t MAX_RECENT_PROJECTS = 8;
+    const std::vector<std::uint64_t> speeds = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 100000, 1000000, dSim::UNLIMITED_SPEED}; // Ticks per second
+
+    // 1234567 -> "1 234 567"
+    std::string Format_number(std::uint64_t number) {
+        std::string text = std::to_string(number);
+        for (std::size_t i = text.size(); i > 3; i -= 3) {
+            text.insert(i - 3, " ");
+        }
+        return text;
+    }
+
+    std::string Format_speed(std::uint64_t speed) {
+        return speed == dSim::UNLIMITED_SPEED ? "Unlimited" : Format_number(speed) + " ticks/s";
+    }
+
+    // A button with an icon in the menu bar. The shortcut is only shown, not handled.
+    bool Icon_button(const char* name, const char* shortcut, const render::Icon& icon, bool is_enabled) {
+        const float size = ImGui::GetFontSize(); // The icons have 16 pixels, like the font
+        ImGui::BeginDisabled(!is_enabled);
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        const bool is_clicked = ImGui::ImageButton(name, static_cast<ImTextureID>(icon.Get_texture()), ImVec2(size, size));
+        ImGui::PopStyleColor();
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s (%s)", name, shortcut);
+        }
+        return is_clicked;
+    }
 
     std::filesystem::path Get_recent_projects_path() {
         return util::Get_program_folder() / "recent_projects.txt";
@@ -118,40 +146,29 @@ namespace ui {
         ImGui::NewFrame();
 
         this->document.Update();
+        this->simulation.Update();
         this->Handle_shortcuts();
         this->Draw_menu();
-        this->Draw_status_bar(); // Before the dock space, because it takes some space away from it
+        if (!this->is_full_window) {
+            this->Draw_status_bar(); // Before the dock space, because it takes some space away from it
+        }
         const unsigned int dock_space = ImGui::GetID("dock_space");
         if (ImGui::DockBuilderGetNode(dock_space) == nullptr) {
             this->Create_default_layout(dock_space); // Only at the very first start
         }
-        ImGui::DockSpaceOverViewport(dock_space);
+        // In the full window mode it is invisible, but the panels keep their places in it
+        ImGui::DockSpaceOverViewport(dock_space, nullptr, this->is_full_window ? ImGuiDockNodeFlags_KeepAliveOnly : ImGuiDockNodeFlags_None);
         if (const ImGuiDockNode* central_node = ImGui::DockBuilderGetCentralNode(dock_space)) {
             this->canvas_dock_id = central_node->ID;
         }
 
         // The properties have to be the first panel. If the user clicks somewhere else while typing, the text is used before anything else happens.
-        this->properties.Draw(PROPERTIES_TITLE, this->document, this->current_module);
-        this->Handle_library();
-        this->Draw_problems();
-
-        dCircuit::ModuleId double_clicked_module = 0;
-        for (const auto& tab : this->tabs) {
-            tab->Draw(this->document, this->renderer, this->show_grid, this->canvas_dock_id);
-            if (tab->Is_focused()) {
-                this->current_module = tab->Get_module_id();
-            }
-            if (tab->Get_double_clicked_module() != 0) {
-                double_clicked_module = tab->Get_double_clicked_module();
-            }
+        if (!this->is_full_window) {
+            this->properties.Draw(PROPERTIES_TITLE, this->document, this->current_module, !this->simulation.Is_active());
+            this->Handle_library();
+            this->Draw_problems();
         }
-        std::erase_if(this->tabs, [](const auto& tab) { return !tab->Is_open(); });
-        if (double_clicked_module != 0) {
-            this->Open_module(double_clicked_module);
-        }
-        if (this->Get_current_tab() == nullptr) {
-            this->current_module = this->tabs.empty() ? 0 : this->tabs.back()->Get_module_id();
-        }
+        this->Draw_tabs();
 
         if (this->is_dragging_from_library && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             this->is_dragging_from_library = false;
@@ -162,6 +179,9 @@ namespace ui {
         }
         if (std::exchange(this->save_requested, false)) {
             this->Save();
+        }
+        if (const std::function<void()> action = std::exchange(this->simulation_action, nullptr)) {
+            action();
         }
         this->Draw_open_popup();
         this->Draw_save_popup();
@@ -189,6 +209,44 @@ namespace ui {
 
 
     // Tabs
+    void UserInterface::Draw_tabs() {
+        dCircuit::ModuleId double_clicked_module = 0;
+        std::optional<sim::InstanceIndex> requested_instance;
+        for (const auto& tab : this->tabs) {
+            if (!this->is_full_window) {
+                tab->Draw(this->document, this->simulation, this->renderer, this->show_grid, this->canvas_dock_id);
+                if (tab->Is_focused()) {
+                    this->current_module = tab->Get_module_id();
+                }
+            } else if (tab->Get_module_id() == this->current_module) {
+                tab->Draw_full_window(this->document, this->simulation, this->renderer, this->show_grid);
+            } else {
+                continue;
+            }
+            if (tab->Get_double_clicked_module() != 0) {
+                double_clicked_module = tab->Get_double_clicked_module();
+            }
+            if (tab->Get_requested_instance()) {
+                requested_instance = tab->Get_requested_instance();
+            }
+        }
+        std::erase_if(this->tabs, [](const auto& tab) { return !tab->Is_open(); });
+        if (double_clicked_module != 0) {
+            this->Open_module(double_clicked_module);
+        }
+        if (requested_instance) {
+            this->Open_instance(*requested_instance);
+        }
+        if (this->Get_current_tab() == nullptr) {
+            this->current_module = this->tabs.empty() ? 0 : this->tabs.back()->Get_module_id();
+        }
+    }
+
+    void UserInterface::Open_instance(sim::InstanceIndex instance) {
+        this->Open_module(this->simulation.Get_instance(instance).module_id);
+        this->Get_current_tab()->Show_instance(this->simulation, instance);
+    }
+
     void UserInterface::Open_module(dCircuit::ModuleId module_id) {
         this->current_module = module_id;
         if (CanvasTab* tab = this->Get_current_tab()) {
@@ -229,9 +287,92 @@ namespace ui {
 
 
 
+    // Simulation
+    bool UserInterface::Start_simulation() {
+        if (this->simulation.Is_active()) {
+            return true;
+        }
+        this->document.Stop_everything();
+        this->is_dragging_from_library = false;
+        if (!this->simulation.Start(this->document.Get_project(), this->document.Get_folder())) {
+            this->failed_revision = this->document.Get_revision();
+            return false;
+        }
+        this->failed_revision = 0;
+        return true;
+    }
+
+    void UserInterface::Toggle_run() {
+        this->simulation_action = [this] {
+            if (this->simulation.Get_state() == dSim::RunState::RUNNING) {
+                this->simulation.Pause();
+            } else if (this->Start_simulation()) {
+                this->simulation.Run();
+            }
+        };
+    }
+
+    void UserInterface::Step() {
+        this->simulation_action = [this] {
+            const bool was_active = this->simulation.Is_active();
+            if (this->Start_simulation() && was_active) { // The first click only starts it, so you can set the switches before anything happens
+                this->simulation.Step();
+            }
+        };
+    }
+
+    void UserInterface::Stop() {
+        this->simulation.Stop();
+        if (std::exchange(this->is_full_window, false)) {
+            if (CanvasTab* tab = this->Get_current_tab()) {
+                tab->Focus();
+            }
+        }
+    }
+
+    void UserInterface::Toggle_full_window() {
+        if (this->is_full_window) {
+            this->is_full_window = false;
+            this->Get_current_tab()->Focus();
+            return;
+        }
+        this->simulation_action = [this] {
+            const bool was_active = this->simulation.Is_active();
+            if (this->Get_current_tab() != nullptr && this->Start_simulation()) {
+                this->is_full_window = true;
+                if (!was_active) {
+                    this->simulation.Run();
+                }
+            }
+        };
+    }
+
+    bool UserInterface::Handle_simulation_shortcuts() {
+        if (ImGui::IsKeyPressed(ImGuiKey_F10)) { // Keep it pressed to do many steps
+            this->Step();
+        } else if (ImGui::IsKeyChordPressed(ImGuiKey_F5)) {
+            this->Toggle_run();
+        } else if (ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_F5)) {
+            this->Stop();
+        } else if (ImGui::IsKeyChordPressed(ImGuiKey_F11)) {
+            this->Toggle_full_window();
+        } else if (this->is_full_window && ImGui::IsKeyChordPressed(ImGuiKey_Escape)) {
+            this->Toggle_full_window();
+        } else {
+            return false;
+        }
+        ImGui::ClearActiveID(); // If the user is typing something, it belongs to the project too
+        return true;
+    }
+
+
+
     // Keyboard
     void UserInterface::Handle_shortcuts() {
         if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+            return;
+        }
+        if (this->Handle_simulation_shortcuts()) {
             return;
         }
         const auto is_pressed = [](ImGuiKeyChord keys) { return ImGui::IsKeyChordPressed(keys); };
@@ -257,6 +398,12 @@ namespace ui {
         if (tab == nullptr || ImGui::GetIO().WantTextInput) {
             return; // In a text field, these keys change the text
         }
+        if (is_pressed(ImGuiKey_F)) {
+            tab->Fit_to_view();
+        }
+        if (this->simulation.Is_active()) {
+            return; // Everything below changes the circuit
+        }
         if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
             module_editor->Undo();
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_Y) || is_pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) {
@@ -275,8 +422,6 @@ namespace ui {
             module_editor->Delete_selected();
         } else if (is_pressed(ImGuiKey_R)) {
             module_editor->Rotate();
-        } else if (is_pressed(ImGuiKey_F)) {
-            tab->Fit_to_view();
         } else if (is_pressed(ImGuiKey_LeftArrow)) {
             module_editor->Move_selected({-1, 0});
         } else if (is_pressed(ImGuiKey_RightArrow)) {
@@ -301,11 +446,16 @@ namespace ui {
         if (!ImGui::BeginMainMenuBar()) {
             return;
         }
+        if (this->is_full_window) {
+            this->Draw_toolbar();
+            ImGui::EndMainMenuBar();
+            return;
+        }
         if (ImGui::BeginMenu("File")) {
             this->Draw_file_menu();
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Edit", this->Get_current_tab() != nullptr)) {
+        if (ImGui::BeginMenu("Edit", this->Get_current_tab() != nullptr && !this->simulation.Is_active())) {
             this->Draw_edit_menu();
             ImGui::EndMenu();
         }
@@ -321,7 +471,46 @@ namespace ui {
             }
             ImGui::EndMenu();
         }
+        this->Draw_toolbar();
         ImGui::EndMainMenuBar();
+    }
+
+    void UserInterface::Draw_toolbar() {
+        const dSim::RunState state = this->simulation.Get_state();
+        const bool is_running = state == dSim::RunState::RUNNING;
+        const bool is_active = state != dSim::RunState::STOPPED;
+        ImGui::Separator();
+        if (Icon_button("Run", "F5", this->start_icon, !is_running)) {
+            this->Toggle_run();
+        }
+        if (Icon_button("Pause", "F5", this->pause_icon, is_running)) {
+            this->Toggle_run();
+        }
+        if (Icon_button("Step: 1 tick", "F10", this->step_icon, true)) {
+            this->Step();
+        }
+        if (Icon_button("Stop", "Shift+F5", this->stop_icon, is_active)) {
+            this->Stop();
+        }
+
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
+        if (ImGui::BeginCombo("##speed", Format_speed(this->simulation.Get_speed()).c_str(), ImGuiComboFlags_HeightLargest)) {
+            for (const std::uint64_t speed : speeds) {
+                if (ImGui::Selectable(Format_speed(speed).c_str(), speed == this->simulation.Get_speed())) {
+                    this->simulation.Set_speed(speed);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Speed. Every gate needs 1 tick.");
+        if (ImGui::Button(this->is_full_window ? "Back (Esc)" : "Full Window")) {
+            this->Toggle_full_window();
+        }
+        if (!this->is_full_window) {
+            ImGui::SetItemTooltip("Shows only the circuit and starts the simulation (F11)");
+        } else {
+            ImGui::TextDisabled("Tick %s", Format_number(this->simulation.Get_tick()).c_str());
+        }
     }
 
     void UserInterface::Draw_file_menu() {
@@ -397,7 +586,7 @@ namespace ui {
 
     // Panels
     void UserInterface::Handle_library() {
-        const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->current_module);
+        const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->current_module, !this->simulation.Is_active());
         if (action.new_component) {
             this->Start_floating(*action.new_component);
             this->is_dragging_from_library = true;
@@ -411,7 +600,9 @@ namespace ui {
     }
 
     void UserInterface::Draw_problems() {
-        const std::vector<dCircuit::Problem>& problems = this->document.Get_problems();
+        // The compiler finds a few more problems than the editor, for example a missing memory file
+        const bool has_failed = this->failed_revision == this->document.Get_revision();
+        const std::vector<dCircuit::Problem>& problems = has_failed ? this->simulation.Get_problems() : this->document.Get_problems();
         const std::string title = problems.empty() ? PROBLEMS_TITLE : std::format("Problems ({})###problems", problems.size());
         if (ImGui::Begin(title.c_str())) {
             if (problems.empty()) {
@@ -455,6 +646,25 @@ namespace ui {
                     ImGui::Text("Zoom: %.0f %%", tab->Get_camera().zoom / render::Camera{}.zoom * 100.0);
                 }
                 ImGui::Separator();
+                if (this->simulation.Is_active()) {
+                    const bool is_running = this->simulation.Get_state() == dSim::RunState::RUNNING;
+                    ImGui::Text("%s", is_running ? "Running" : "Paused");
+                    ImGui::Separator();
+                    ImGui::Text("Tick %s", Format_number(this->simulation.Get_tick()).c_str());
+                    ImGui::Separator();
+                    if (is_running) {
+                        ImGui::Text("%s ticks/s", Format_number(static_cast<std::uint64_t>(this->simulation.Get_measured_speed() + 0.5)).c_str());
+                        ImGui::Separator();
+                    }
+                    ImGui::TextDisabled("Click on switches and buttons    Double-click on a module: look inside    F10: 1 tick    Shift+F5: stop and edit");
+                    ImGui::EndMenuBar();
+                    ImGui::End();
+                    return;
+                }
+                if (this->failed_revision == this->document.Get_revision()) {
+                    ImGui::TextColored(ERROR_TEXT_COLOR, "The simulation can not start, look at the problems");
+                    ImGui::Separator();
+                }
                 const editor::ModuleEditor* module_editor = this->Get_current_editor();
                 if (module_editor != nullptr && !module_editor->Get_message().empty()) {
                     ImGui::TextColored(ERROR_TEXT_COLOR, "%s", module_editor->Get_message().c_str());
@@ -504,6 +714,8 @@ namespace ui {
     }
 
     void UserInterface::Show_project() {
+        this->Stop();
+        this->failed_revision = 0;
         this->tabs.clear();
         this->file_error.clear();
         this->path_text.clear();

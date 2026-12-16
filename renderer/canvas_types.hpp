@@ -5,6 +5,8 @@
 
 #include <glm/glm.hpp>
 
+#include "../data_classes/data_circuit.hpp"
+
 // Everything the canvas can draw. The positions and sizes are in grid units.
 
 namespace render {
@@ -18,11 +20,15 @@ namespace render {
 
     // These structs are sent to the GPU exactly as they are, one per shape.
     // They need (!) to line up with the attributes in canvas_mesh.cpp.
+    //
+    // "signal" says which signal of CanvasScene::signals gives this thing its color while the simulation runs.
+    // 0 = none, 1 = signals[0], 2 = signals[1]...
     struct LineInstance {
         glm::vec2 start;
         glm::vec2 end;
         float thickness;
         Color color;
+        std::uint32_t signal = 0;
     };
 
     struct ShapeInstance { // A rectangle with round corners. Radius = half of the size gives a circle
@@ -32,6 +38,7 @@ namespace render {
         float border_width;
         Color fill_color;
         Color border_color;
+        std::uint32_t signal = 0; // For the whole shape, not only for the border
     };
 
     struct SpriteInstance {
@@ -58,6 +65,7 @@ namespace render {
         std::vector<SpriteInstance> sprites;
         std::vector<ShapeInstance> pins; // Own list, because they are skipped when zoomed out
         std::vector<GlyphInstance> glyphs;
+        std::vector<dCircuit::PinInfo> signals; // Which pin has the value (position and name are empty)
 
         // The rectangle around everything
         glm::vec2 min{0.0f, 0.0f};

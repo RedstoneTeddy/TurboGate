@@ -64,6 +64,7 @@ namespace render {
         this->lines.Add_floats(2, offsetof(LineInstance, end));
         this->lines.Add_floats(1, offsetof(LineInstance, thickness));
         this->lines.Add_color(offsetof(LineInstance, color));
+        this->lines.Add_uint(offsetof(LineInstance, signal));
 
         for (InstanceBuffer* buffer : {&this->shapes, &this->pins}) {
             buffer->Add_floats(2, offsetof(ShapeInstance, pos));
@@ -72,6 +73,7 @@ namespace render {
             buffer->Add_floats(1, offsetof(ShapeInstance, border_width));
             buffer->Add_color(offsetof(ShapeInstance, fill_color));
             buffer->Add_color(offsetof(ShapeInstance, border_color));
+            buffer->Add_uint(offsetof(ShapeInstance, signal));
         }
 
         this->sprites.Add_floats(2, offsetof(SpriteInstance, pos));
@@ -92,5 +94,25 @@ namespace render {
         this->sprites.Upload(scene.sprites);
         this->pins.Upload(scene.pins);
         this->glyphs.Upload(scene.glyphs);
+    }
+
+
+
+    SignalColors::SignalColors() {
+        glGenBuffers(1, &this->buffer);
+    }
+
+    SignalColors::~SignalColors() {
+        glDeleteBuffers(1, &this->buffer);
+    }
+
+    void SignalColors::Upload(const std::vector<Color>& colors) {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, this->buffer);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(colors.size() * sizeof(Color)), colors.data(), GL_STREAM_DRAW);
+        this->count = static_cast<GLint>(colors.size());
+    }
+
+    void SignalColors::Bind() const {
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, this->buffer); // Same number as in the shaders
     }
 }

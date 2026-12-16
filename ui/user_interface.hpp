@@ -9,6 +9,8 @@
 #include "../editor/document.hpp"
 #include "../engine/window.hpp"
 #include "../renderer/canvas_renderer.hpp"
+#include "../renderer/image.hpp"
+#include "../simulation/simulation.hpp"
 #include "canvas_tab.hpp"
 #include "properties_panel.hpp"
 
@@ -40,9 +42,11 @@ namespace ui {
         void Create_default_layout(unsigned int dock_space);
         void Handle_shortcuts();
         void Draw_menu();
+        void Draw_toolbar();
         void Draw_file_menu();
         void Draw_edit_menu();
         void Handle_library();
+        void Draw_tabs();
         void Draw_problems();
         void Draw_status_bar();
         void Draw_open_popup();
@@ -53,6 +57,15 @@ namespace ui {
         editor::ModuleEditor* Get_current_editor();
         void Start_floating(const dEditor::Fragment& fragment);
         void Copy(bool delete_original);
+
+        // Simulation. Starting waits until the panels were drawn, so text that the user is typing is used first.
+        bool Start_simulation(); // Returns true if it is active now
+        void Toggle_run();
+        void Step();
+        void Stop();
+        void Toggle_full_window();
+        bool Handle_simulation_shortcuts();
+        void Open_instance(sim::InstanceIndex instance); // Shows the inside of a module while the simulation is active
 
         // Files
         void Show_project();                                           // After another project was opened
@@ -66,6 +79,15 @@ namespace ui {
         std::string layout_path; // ImGui only stores a pointer to this
         render::CanvasRenderer renderer;
         editor::Document document;
+
+        sim::Simulation simulation;
+        std::function<void()> simulation_action; // What to do with the simulation at the end of this frame
+        std::uint64_t failed_revision = 0;       // The simulation could not start with this revision of the project
+        bool is_full_window = false;             // Only the circuit, without the panels
+        render::Icon start_icon{"icons/start.png"};
+        render::Icon pause_icon{"icons/pause.png"};
+        render::Icon step_icon{"icons/step.png"};
+        render::Icon stop_icon{"icons/stop.png"};
 
         std::vector<std::unique_ptr<CanvasTab>> tabs;
         dCircuit::ModuleId current_module = 0;

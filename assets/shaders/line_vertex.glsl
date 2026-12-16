@@ -19,6 +19,20 @@ layout(location = 0) in vec2 aStart;
 layout(location = 1) in vec2 aEnd;
 layout(location = 2) in float aThickness;
 layout(location = 3) in vec4 aColor;
+layout(location = 4) in uint aSignal;
+
+// The current color of every signal, if the simulation runs
+layout(std430, binding = 0) readonly buffer SignalColors {
+    uint uSignalColors[];
+};
+uniform int uSignalCount; // 0 = no simulation
+
+vec4 Get_color(vec4 normal_color, uint signal) {
+    if (signal == 0u || signal > uint(uSignalCount)) {
+        return normal_color;
+    }
+    return unpackUnorm4x8(uSignalColors[signal - 1u]);
+}
 
 out vec2 vLocalPx;            // Position relative to the middle of the line
 flat out vec2 vHalfSizePx;
@@ -32,7 +46,8 @@ void main() {
 
     // Never thinner than 1 pixel. Instead the line gets more transparent.
     float thickness_px = aThickness * uZoom;
-    vColor = vec4(aColor.rgb, aColor.a * clamp(thickness_px, 0.15, 1.0));
+    vec4 color = Get_color(aColor, aSignal);
+    vColor = vec4(color.rgb, color.a * clamp(thickness_px, 0.15, 1.0));
     thickness_px = max(thickness_px, 1.0);
 
     // A bit longer on both ends, so corners are closed

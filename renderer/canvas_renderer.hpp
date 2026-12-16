@@ -42,7 +42,8 @@ namespace render {
 
         // First Begin, then Draw_mesh as often as you want, then End
         void Begin(const Camera& camera, const Framebuffer& target, bool show_grid);
-        void Draw_mesh(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target);
+        // With "signals", wires and pins have the color of their value
+        void Draw_mesh(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target, const SignalColors* signals = nullptr);
         void End();
         const Font& Get_font() const { return this->font; }
 

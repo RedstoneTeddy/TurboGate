@@ -54,4 +54,23 @@ namespace render {
         InstanceBuffer pins;
         InstanceBuffer glyphs;
     };
+
+    /**
+     * @brief The current color of every signal in a scene. While the simulation runs, only this small list is uploaded and not the scene.
+     */
+    class SignalColors {
+    public:
+        SignalColors();
+        ~SignalColors();
+        SignalColors(const SignalColors&) = delete;
+        SignalColors& operator=(const SignalColors&) = delete;
+
+        void Upload(const std::vector<Color>& colors);
+        void Bind() const;
+        GLint Get_count() const { return this->count; }
+
+    private:
+        GLuint buffer = 0;
+        GLint count = 0;
+    };
 }

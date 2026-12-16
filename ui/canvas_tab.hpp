@@ -1,37 +1,50 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 
 #include "../data_classes/data_circuit.hpp"
 #include "../editor/document.hpp"
 #include "../renderer/canvas_renderer.hpp"
+#include "../simulation/simulation.hpp"
+#include "live_view.hpp"
 
 namespace ui {
 
     /**
-     * @brief One open module in the middle of the window. It shows the module and gives the mouse to its editor.
+     * @brief One open module in the middle of the window. It shows the module and gives the mouse to its editor,
+     * or to the simulation while it is active.
      */
     class CanvasTab {
     public:
         explicit CanvasTab(dCircuit::ModuleId module_id) : module_id(module_id) {}
 
-        void Draw(editor::Document& document, render::CanvasRenderer& renderer, bool show_grid, unsigned int dock_id);
+        void Draw(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, unsigned int dock_id);
+        // Use this one instead of Draw to cover everything below the menu
+        void Draw_full_window(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid);
+        void Show_instance(const sim::Simulation& simulation, sim::InstanceIndex instance) { this->live_view.Show_instance(simulation, instance); }
         void Fit_to_view() { this->keep_fitted = true; }                  // Show the whole circuit
         void Focus() { this->focus_next_frame = true; }                   // Bring this tab to the front
         void Show_selection() { this->show_selection_next_frame = true; } // Move the camera to what is selected
 
         dCircuit::ModuleId Get_module_id() const { return this->module_id; }
         dCircuit::ModuleId Get_double_clicked_module() const { return this->double_clicked_module; } // 0 = nothing
+        std::optional<sim::InstanceIndex> Get_requested_instance() const { return this->requested_instance; } // The user wants to look into this one
         bool Is_open() const { return this->is_open; }
         bool Is_focused() const { return this->is_focused; }
         bool Is_hovered() const { return this->is_hovered; } // The mouse is on the canvas
         const render::Camera& Get_camera() const { return this->camera; }
 
     private:
-        void Handle_mouse(editor::ModuleEditor& module_editor, const glm::dvec2& canvas_pos, const glm::dvec2& canvas_size, double pixel_ratio);
+        void Start_frame();
+        void Draw_canvas(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, bool is_visible);
+        dEditor::Point Handle_camera(const glm::dvec2& canvas_pos, const glm::dvec2& canvas_size, double pixel_ratio, bool is_simulating); // Returns where the mouse is
+        void Handle_editing(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach);
+        void Draw_context_menu(editor::Document& document, editor::ModuleEditor& module_editor); // The menu of the right mouse button
         void Update_meshes(editor::Document& document, editor::ModuleEditor& module_editor, const render::Font& font);
         void Update_camera(editor::ModuleEditor& module_editor);
 
@@ -49,6 +62,11 @@ namespace ui {
         std::uint64_t circuit_revision = 0;
         std::uint64_t selection_revision = 0;
         std::uint64_t floating_revision = 0;
+
+        // While the simulation is active
+        std::vector<dCircuit::PinInfo> scene_signals; // See render::CanvasScene
+        LiveView live_view;
+        std::optional<sim::InstanceIndex> requested_instance;
 
         dCircuit::ModuleId double_clicked_module = 0;
         bool is_open = true;

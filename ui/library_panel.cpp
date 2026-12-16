@@ -53,14 +53,14 @@ namespace {
 
 namespace ui {
 
-    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, dCircuit::ModuleId current_module) {
+    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, dCircuit::ModuleId current_module, bool can_edit) {
         LibraryAction action;
         if (!ImGui::Begin(title)) {
             ImGui::End();
             return action;
         }
         const auto module = project.modules.find(current_module);
-        const bool can_place = module != project.modules.end();
+        const bool can_place = can_edit && module != project.modules.end();
 
         if (ImGui::CollapsingHeader("Modules", ImGuiTreeNodeFlags_DefaultOpen)) {
             for (const dCircuit::Module* other_module : Get_sorted_modules(project)) {
@@ -73,11 +73,13 @@ namespace ui {
                     action.new_component = editor::Create_fragment(module->second, ComponentType::MODULE, dCircuit::ModuleSettings{other_module->id});
                     ImGui::ClearActiveID();
                 }
-                ImGui::SetItemTooltip("Click to open, drag it to the canvas to place it");
+                ImGui::SetItemTooltip(can_edit ? "Click to open, drag it to the canvas to place it" : "Click to open");
             }
+            ImGui::BeginDisabled(!can_edit);
             if (ImGui::Button("New Module")) {
                 action.create_module = true;
             }
+            ImGui::EndDisabled();
         }
 
         for (const LibraryGroup& group : library_groups) {

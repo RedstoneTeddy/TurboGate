@@ -86,8 +86,9 @@ namespace {
 
 namespace ui {
 
-    void PropertiesPanel::Draw(const char* title, editor::Document& document, dCircuit::ModuleId module_id) {
+    void PropertiesPanel::Draw(const char* title, editor::Document& document, dCircuit::ModuleId module_id, bool can_edit) {
         if (ImGui::Begin(title)) {
+            ImGui::BeginDisabled(!can_edit);
             if (!document.Get_project().modules.contains(module_id)) {
                 ImGui::TextDisabled("No module is open");
             } else {
@@ -129,6 +130,7 @@ namespace ui {
                     Error_text(module_editor.Get_message());
                 }
             }
+            ImGui::EndDisabled();
         }
         ImGui::End();
     }

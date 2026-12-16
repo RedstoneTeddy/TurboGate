@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <utility>
 
 #include "imgui/imgui.h"
 
@@ -21,6 +22,8 @@ namespace {
     const render::Color BOX_FILL = {45, 125, 245, 25};
     const render::Color ERROR_COLOR = {215, 40, 40};
     const render::Color NO_COLOR = {255, 255, 255, 0};
+
+    const char* const CONTEXT_MENU = "context_menu";
 
     glm::vec2 To_vec2(const GridPos& pos) {
         return glm::vec2(pos.x, pos.y);
@@ -86,16 +89,13 @@ namespace {
 
 namespace ui {
 
-    void CanvasTab::Draw(editor::Document& document, render::CanvasRenderer& renderer, bool show_grid, unsigned int dock_id) {
-        this->double_clicked_module = 0;
-        this->is_hovered = false;
+    void CanvasTab::Draw(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, unsigned int dock_id) {
+        this->Start_frame();
         const auto module = document.Get_project().modules.find(this->module_id);
         if (module == document.Get_project().modules.end()) {
             this->is_open = false;
             return;
         }
-        editor::ModuleEditor& module_editor = document.Get_editor(this->module_id);
-
         if (this->focus_next_frame) {
             ImGui::SetNextWindowFocus();
             this->focus_next_frame = false;
@@ -107,57 +107,121 @@ namespace ui {
         const bool is_visible = ImGui::Begin(title.c_str(), &this->is_open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         ImGui::PopStyleVar();
         this->is_focused = ImGui::IsWindowFocused();
-
-        const ImVec2 size = ImGui::GetContentRegionAvail();
-        if (is_visible && size.x >= 1.0f && size.y >= 1.0f) {
-            const ImVec2 pos = ImGui::GetCursorScreenPos();
-            const double pixel_ratio = ImGui::GetIO().DisplayFramebufferScale.x; // Not 1 on some displays
-            this->framebuffer.Set_size(std::max(static_cast<int>(size.x * pixel_ratio), 1), std::max(static_cast<int>(size.y * pixel_ratio), 1));
-
-            ImGui::InvisibleButton("canvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
-            // Also true while something is dragged here from the library
-            this->is_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-            this->Handle_mouse(module_editor, {pos.x, pos.y}, {size.x, size.y}, pixel_ratio);
-            document.Update(); // So the changes of this frame are already visible
-            this->Update_meshes(document, module_editor, renderer.Get_font());
-            this->Update_camera(module_editor);
-
-            renderer.Begin(this->camera, this->framebuffer, show_grid);
-            renderer.Draw_mesh(this->circuit_mesh, this->camera, this->framebuffer);
-            renderer.Draw_mesh(this->selection_mesh, this->camera, this->framebuffer);
-            if (module_editor.Get_mode() == Mode::FLOATING && this->is_hovered) {
-                const GridPos offset = module_editor.Get_floating_offset();
-                render::Camera floating_camera = this->camera; // Moving the camera is much cheaper than moving all the shapes
-                floating_camera.center -= glm::dvec2(offset.x, offset.y);
-                renderer.Draw_mesh(this->floating_mesh, floating_camera, this->framebuffer);
-            }
-            this->mouse_mesh.Upload(Build_mouse_scene(module_editor, this->camera.zoom));
-            renderer.Draw_mesh(this->mouse_mesh, this->camera, this->framebuffer);
-            renderer.End();
-
-            ImGui::GetWindowDrawList()->AddImage(
-                static_cast<ImTextureID>(this->framebuffer.Get_texture()), pos, ImVec2(pos.x + size.x, pos.y + size.y),
-                ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f) // In OpenGL the first row of a texture is at the bottom
-            );
-            if (this->is_hovered && module_editor.Get_mode() == Mode::WIRE && !module_editor.Get_wire_draft().error.empty()) {
-                ImGui::SetTooltip("%s", module_editor.Get_wire_draft().error.c_str());
-            }
-        } else if (this->is_mouse_down) { // Another tab came to the front
-            this->is_mouse_down = false;
-            module_editor.Cancel();
-        }
+        this->Draw_canvas(document, simulation, renderer, show_grid, is_visible);
         ImGui::End();
     }
 
-    void CanvasTab::Handle_mouse(editor::ModuleEditor& module_editor, const glm::dvec2& canvas_pos, const glm::dvec2& canvas_size, double pixel_ratio) {
-        const ImGuiIO& io = ImGui::GetIO();
-        if (!ImGui::IsMousePosValid()) {
+    void CanvasTab::Draw_full_window(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid) {
+        this->Start_frame();
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->WorkPos);
+        ImGui::SetNextWindowSize(viewport->WorkSize);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::Begin("###full_window", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking
+                                                    | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::PopStyleVar(3);
+        this->Draw_canvas(document, simulation, renderer, show_grid, true);
+        ImGui::End();
+    }
+
+    void CanvasTab::Start_frame() {
+        this->double_clicked_module = 0;
+        this->requested_instance.reset();
+        this->is_hovered = false;
+    }
+
+    void CanvasTab::Draw_canvas(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, bool is_visible) {
+        editor::ModuleEditor& module_editor = document.Get_editor(this->module_id);
+        const bool can_edit = !simulation.Is_active();
+        const bool is_live = this->live_view.Update(simulation, module_editor.Get_module());
+        if (is_visible && !can_edit) {
+            this->requested_instance = this->live_view.Draw_path(simulation, document.Get_project());
+        }
+
+        const ImVec2 size = ImGui::GetContentRegionAvail();
+        if (!is_visible || size.x < 1.0f || size.y < 1.0f) { // Another tab is in front of this one
+            this->live_view.Release_button(simulation);
+            if (this->is_mouse_down) {
+                this->is_mouse_down = false;
+                module_editor.Cancel();
+            }
             return;
         }
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        const double pixel_ratio = ImGui::GetIO().DisplayFramebufferScale.x; // Not 1 on some displays
+        this->framebuffer.Set_size(std::max(static_cast<int>(size.x * pixel_ratio), 1), std::max(static_cast<int>(size.y * pixel_ratio), 1));
+
+        // Mouse
+        ImGui::InvisibleButton("canvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
+        // Also true while something is dragged here from the library
+        this->is_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        if (ImGui::IsMousePosValid()) {
+            const dEditor::Point mouse = this->Handle_camera({pos.x, pos.y}, {size.x, size.y}, pixel_ratio, !can_edit);
+            const double wire_reach = std::max(0.3, 5.0 * pixel_ratio / this->camera.zoom); // At least 5 pixels, also if zoomed far out
+            if (can_edit) {
+                this->Handle_editing(module_editor, mouse, wire_reach);
+            } else if (is_live) {
+                this->live_view.Handle_mouse(simulation, module_editor.Get_geometry(), mouse, wire_reach, this->is_hovered);
+                if (const auto instance = this->live_view.Get_double_clicked_instance()) {
+                    this->requested_instance = instance;
+                }
+                if (this->live_view.Can_click()) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                }
+            }
+        }
+        if (can_edit) {
+            this->Draw_context_menu(document, module_editor);
+        }
+        this->live_view.Draw_popup(simulation);
+
+        // Draw
+        document.Update(); // So the changes of this frame are already visible
+        this->Update_meshes(document, module_editor, renderer.Get_font());
+        this->Update_camera(module_editor);
+        if (is_live) {
+            this->live_view.Update_colors(simulation, module_editor.Get_geometry(), this->scene_signals);
+        }
+        renderer.Begin(this->camera, this->framebuffer, show_grid);
+        if (is_live) {
+            this->live_view.Draw(simulation, renderer, this->circuit_mesh, this->camera, this->framebuffer);
+        } else {
+            renderer.Draw_mesh(this->circuit_mesh, this->camera, this->framebuffer);
+        }
+        renderer.Draw_mesh(this->selection_mesh, this->camera, this->framebuffer);
+        if (module_editor.Get_mode() == Mode::FLOATING && this->is_hovered) {
+            const GridPos offset = module_editor.Get_floating_offset();
+            render::Camera floating_camera = this->camera; // Moving the camera is much cheaper than moving all the shapes
+            floating_camera.center -= glm::dvec2(offset.x, offset.y);
+            renderer.Draw_mesh(this->floating_mesh, floating_camera, this->framebuffer);
+        }
+        if (can_edit) {
+            this->mouse_mesh.Upload(Build_mouse_scene(module_editor, this->camera.zoom));
+            renderer.Draw_mesh(this->mouse_mesh, this->camera, this->framebuffer);
+        }
+        renderer.End();
+
+        ImGui::GetWindowDrawList()->AddImage(
+            static_cast<ImTextureID>(this->framebuffer.Get_texture()), pos, ImVec2(pos.x + size.x, pos.y + size.y),
+            ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f) // In OpenGL the first row of a texture is at the bottom
+        );
+        if (this->is_hovered && module_editor.Get_mode() == Mode::WIRE && !module_editor.Get_wire_draft().error.empty()) {
+            ImGui::SetTooltip("%s", module_editor.Get_wire_draft().error.c_str());
+        }
+    }
+
+
+
+    // Mouse
+    dEditor::Point CanvasTab::Handle_camera(const glm::dvec2& canvas_pos, const glm::dvec2& canvas_size, double pixel_ratio, bool is_simulating) {
+        const ImGuiIO& io = ImGui::GetIO();
         const glm::dvec2 from_middle = (glm::dvec2(io.MousePos.x, io.MousePos.y) - canvas_pos - canvas_size * 0.5) * pixel_ratio; // In pixels
 
-        // Move the camera: drag with the right or the middle mouse button
-        const bool is_moving_camera = ImGui::IsItemActive() && (ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle));
+        // Move the camera: drag with the right or the middle mouse button. While simulating, the left one is free too.
+        const bool is_left_dragging = is_simulating && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+        const bool is_moving_camera = ImGui::IsItemActive() && (is_left_dragging || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle));
         if (is_moving_camera && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
             this->keep_fitted = false;
             this->camera.center -= glm::dvec2(io.MouseDelta.x, io.MouseDelta.y) * pixel_ratio / this->camera.zoom;
@@ -170,10 +234,13 @@ namespace ui {
             this->camera.zoom = std::clamp(this->camera.zoom * std::pow(1.2, io.MouseWheel), render::MIN_ZOOM, render::MAX_ZOOM);
             this->camera.center = mouse_before - from_middle / this->camera.zoom;
         }
-
-        // Everything with the left button is done by the editor
         const glm::dvec2 grid_pos = this->camera.center + from_middle / this->camera.zoom;
-        const dEditor::Point mouse = {grid_pos.x, grid_pos.y};
+        return {grid_pos.x, grid_pos.y};
+    }
+
+    // Everything with the left button is done by the editor
+    void CanvasTab::Handle_editing(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach) {
+        const ImGuiIO& io = ImGui::GetIO();
         if (this->is_hovered && ImGui::IsItemActive() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && module_editor.Get_mode() == Mode::IDLE) {
                 const auto component = editor::Find_component_at(module_editor.Get_geometry(), mouse);
@@ -184,7 +251,6 @@ namespace ui {
                 }
             }
             this->is_mouse_down = true;
-            const double wire_reach = std::max(0.3, 5.0 * pixel_ratio / this->camera.zoom); // At least 5 pixels, also if zoomed far out
             module_editor.Mouse_down(mouse, wire_reach, io.KeyShift);
         } else if (this->is_mouse_down && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             this->is_mouse_down = false;
@@ -193,13 +259,82 @@ namespace ui {
             module_editor.Mouse_move(mouse);
         }
 
-        // A short click with the right button stops everything
+        // A short click with the right button stops what the mouse is doing, or opens the context menu
         const bool was_dragged = io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] > io.MouseDragThreshold * io.MouseDragThreshold;
-        if (this->is_hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !was_dragged) {
-            module_editor.Cancel();
+        if (!this->is_hovered || !ImGui::IsMouseReleased(ImGuiMouseButton_Right) || was_dragged) {
+            return;
         }
+        if (module_editor.Get_mode() != Mode::IDLE) {
+            module_editor.Cancel();
+            return;
+        }
+        const dEditor::Selection& selection = module_editor.Get_selection();
+        dEditor::Selection clicked;
+        if (const auto component = editor::Find_component_at(module_editor.Get_geometry(), mouse)) {
+            clicked.components.insert(*component);
+            if (selection.components.contains(*component)) {
+                clicked = selection; // The menu is for everything that is selected
+            }
+        } else if (const auto wire = editor::Find_wire_at(module_editor.Get_geometry(), mouse, wire_reach)) {
+            clicked.wires.insert(wire->id);
+            if (selection.wires.contains(wire->id)) {
+                clicked = selection;
+            }
+        }
+        module_editor.Select(clicked);
+        ImGui::OpenPopup(CONTEXT_MENU);
     }
 
+    void CanvasTab::Draw_context_menu(editor::Document& document, editor::ModuleEditor& module_editor) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f)); // The window of the canvas has none
+        if (ImGui::BeginPopup(CONTEXT_MENU)) {
+            const dEditor::Selection selection = module_editor.Get_selection(); // A copy, because deleting changes it
+            if (selection.components.size() == 1) {
+                const dCircuit::Component& component = module_editor.Get_module().components.at(*selection.components.begin());
+                const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings);
+                if (settings != nullptr && document.Get_project().modules.contains(settings->module_id)) {
+                    if (ImGui::MenuItem("Open Module", "Double-click")) {
+                        this->double_clicked_module = settings->module_id;
+                    }
+                    ImGui::Separator();
+                }
+            }
+            if (!selection.components.empty()) {
+                if (ImGui::MenuItem("Rotate", "R")) {
+                    module_editor.Rotate();
+                }
+                if (ImGui::MenuItem("Duplicate", "Ctrl+D")) {
+                    module_editor.Start_floating(module_editor.Copy_selected());
+                }
+                if (ImGui::MenuItem("Copy", "Ctrl+C")) {
+                    document.clipboard = module_editor.Copy_selected();
+                }
+                if (ImGui::MenuItem("Cut", "Ctrl+X")) {
+                    document.clipboard = module_editor.Copy_selected();
+                    module_editor.Delete_selected();
+                }
+                ImGui::Separator();
+            }
+            if (!selection.Is_empty()) {
+                if (ImGui::MenuItem("Delete", "Del")) {
+                    module_editor.Delete_selected();
+                }
+            } else {
+                if (ImGui::MenuItem("Paste", "Ctrl+V", false, !document.clipboard.components.empty())) {
+                    module_editor.Start_floating(document.clipboard);
+                }
+                if (ImGui::MenuItem("Select All", "Ctrl+A")) {
+                    module_editor.Select_all();
+                }
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopStyleVar();
+    }
+
+
+
+    // Drawing
     void CanvasTab::Update_meshes(editor::Document& document, editor::ModuleEditor& module_editor, const render::Font& font) {
         const std::uint64_t new_revision = document.Get_revision();
         const bool has_changed = this->circuit_revision != new_revision;
@@ -207,10 +342,11 @@ namespace ui {
             if (this->circuit_revision != 0) {
                 this->keep_fitted = false; // The circuit must not jump around while editing
             }
-            const render::CanvasScene scene = render::Build_scene(document.Get_project(), module_editor.Get_module(), font);
+            render::CanvasScene scene = render::Build_scene(document.Get_project(), module_editor.Get_module(), font);
             this->circuit_mesh.Upload(scene);
             this->scene_min = scene.min;
             this->scene_max = scene.max;
+            this->scene_signals = std::move(scene.signals);
             this->circuit_revision = new_revision;
         }
         if (has_changed || this->selection_revision != module_editor.Get_selection_revision()) {

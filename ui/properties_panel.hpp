@@ -12,7 +12,7 @@ namespace ui {
      */
     class PropertiesPanel {
     public:
-        void Draw(const char* title, editor::Document& document, dCircuit::ModuleId module_id);
+        void Draw(const char* title, editor::Document& document, dCircuit::ModuleId module_id, bool can_edit);
 
     private:
         void Draw_module(const dCircuit::Project& project, editor::ModuleEditor& module_editor);

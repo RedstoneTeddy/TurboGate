@@ -467,7 +467,7 @@ int main() {
         {"Mini CPU, bus-wide gates", [] { Test_mini_cpu(true); }},
         {"Random circuits", Test_random_circuits}
     };
-    for (const std::vector<Test>& more_tests : {Get_circuit_tests(), Get_editor_tests()}) {
+    for (const std::vector<Test>& more_tests : {Get_circuit_tests(), Get_editor_tests(), Get_simulation_tests()}) {
         tests.insert(tests.end(), more_tests.begin(), more_tests.end());
     }
 

@@ -1,0 +1,69 @@
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "../data_classes/data_sim_control.hpp"
+#include "simulator.hpp"
+
+namespace sim {
+
+    /**
+     * @brief Runs a simulator in its own thread, so a slow circuit never blocks the window.
+     *
+     * It starts paused. The destructor stops the thread.
+     */
+    class SimulationThread {
+    public:
+        explicit SimulationThread(std::unique_ptr<Simulator> new_simulator); // With a loaded circuit
+        ~SimulationThread();
+        SimulationThread(const SimulationThread&) = delete;
+        SimulationThread& operator=(const SimulationThread&) = delete;
+
+        void Send(const dSim::Command& command); // Never waits for the simulation
+
+        // Gives you the newest values and asks for the next ones. Never waits for the simulation.
+        // Returns false if there is nothing new, "snapshot" does not change then.
+        bool Take_snapshot(dSim::Snapshot& snapshot);
+
+    private:
+        using Clock = std::chrono::steady_clock;
+
+        // Only used by the simulation thread
+        void Run();
+        void Do_command(const dSim::Command& command);
+        std::uint64_t Get_due_ticks(Clock::time_point now); // How many ticks have to be done right now
+        void Run_ticks(std::uint64_t count);
+        void Measure_speed(Clock::time_point now);
+        void Restart_timing();
+
+        std::unique_ptr<Simulator> simulator;
+        bool is_running = false;
+        std::uint64_t speed = dSim::UNLIMITED_SPEED;
+        std::uint64_t steps_left = 0;
+        bool has_new_values = false; // Since the last snapshot
+        std::vector<dSim::CommandSetSource> waiting_sources; // They change after the next tick
+        std::uint64_t batch_size = 1;                        // For unlimited speed: ticks until we look at the commands again
+        Clock::time_point timing_start;                      // For limited speed: when we started counting...
+        std::uint64_t timing_ticks = 0;                      // ...and how many ticks we did since then
+        Clock::time_point measure_start;
+        std::uint64_t measure_start_tick = 0;
+        double measured_speed = 0.0;
+
+        // Shared, only use them with the mutex
+        std::mutex mutex;
+        std::condition_variable wake_up;
+        std::vector<dSim::Command> commands;
+        dSim::Snapshot shared_snapshot;
+        bool snapshot_is_wanted = true;
+        bool snapshot_is_ready = false;
+        bool should_stop = false;
+
+        std::thread thread; // The last one, so everything else exists when it starts
+    };
+}

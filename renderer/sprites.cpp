@@ -2,16 +2,11 @@
 
 #include <algorithm>
 #include <array>
-#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_ONLY_PNG
-#include "stb_image.h"
-
-#include "../utilities/file_handler.hpp"
+#include "image.hpp"
 
 using dCircuit::ComponentType;
 
@@ -53,34 +48,16 @@ namespace render {
         int texture_height = 0;
         for (std::size_t i = 0; i < sprites.size(); i++) {
             const std::string file_name = sprites[i].file_name;
-            const std::string file = util::Read_file(util::Get_asset_path(file_name));
-            int width = 0;
-            int height = 0;
-            int channels = 0;
-            const std::unique_ptr<unsigned char, void (*)(void*)> pixels(
-                stbi_load_from_memory(reinterpret_cast<const unsigned char*>(file.data()), static_cast<int>(file.size()), &width, &height, &channels, STBI_rgb_alpha),
-                stbi_image_free
-            );
-            if (pixels == nullptr) {
-                throw std::runtime_error("Failed to load the sprite " + file_name + ": " + stbi_failure_reason());
-            }
-
+            const Image image = Load_image(file_name);
             if (i == 0) {
-                texture_width = width;
-                texture_height = height;
-                glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, width, height, static_cast<GLsizei>(sprites.size()), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            } else if (width != texture_width || height != texture_height) {
+                texture_width = image.width;
+                texture_height = image.height;
+                glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, image.width, image.height, static_cast<GLsizei>(sprites.size()), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            } else if (image.width != texture_width || image.height != texture_height) {
                 throw std::runtime_error("The sprite " + file_name + " does not have the same size as the others");
             }
 
-            // Multiply the color with the alpha value. Without this, the sprites get dark edges when zoomed out.
-            for (int pixel = 0; pixel < width * height; pixel++) {
-                unsigned char* color = pixels.get() + pixel * 4;
-                for (int channel = 0; channel < 3; channel++) {
-                    color[channel] = static_cast<unsigned char>(color[channel] * color[3] / 255);
-                }
-            }
-            glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(i), width, height, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
+            glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(i), image.width, image.height, 1, GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
         }
 
         // Sharp pixels when zoomed in, smooth when zoomed out

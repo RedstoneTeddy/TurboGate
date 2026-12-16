@@ -448,47 +448,38 @@ The compiler also keeps a tree of all module instances. With it, the editor can 
 | Main | Window, input, editor, rendering at 60 fps (or your setting) |
 | Simulation | Owns the simulator, runs ticks in small batches |
 
-They share only two things, each protected by a mutex:
+They share only two things, both protected by the same mutex:
 
-- **Commands**, main to simulation: run, pause, single step, set speed, flip a switch, save RAM.
-- **Snapshot**, simulation to main: a copy of all values, made when the main thread asks for a new one.
+- **Commands**, window to simulation: run, pause, steps, speed, flip a switch.
+- **Snapshot**, simulation to window: a copy of all values. It is made when the window has used the last one, so it is never made for nothing.
 
-```cpp
-// data_classes/data_sim_control.hpp
-#include <cstdint>
-#include <string>
-#include <variant>
-#include <vector>
+The structs are in `data_classes/data_sim_control.hpp`.
 
-namespace dSim {
+| Part | What |
+|---|---|
+| `simulation/simulation_thread` | The loop: do the commands, run a small batch of ticks, make a snapshot. It knows nothing about modules |
+| `simulation/simulation` | What the window uses. Compiles the project, starts and stops the thread, finds the value of a pin |
 
-    enum class RunState : std::uint8_t {
-        STOPPED, // Circuit can be edited
-        PAUSED,
-        RUNNING
-    };
+Details:
 
-    struct CommandSetState { RunState state = RunState::PAUSED; };
-    struct CommandStep { std::uint64_t ticks = 1; };
-    struct CommandSetSpeed { std::uint64_t ticks_per_second = 0; }; // 0 = unlimited
-    struct CommandSetSource { NodeIndex node = ZERO_NODE; std::uint64_t value = 0; };
-    struct CommandSaveMemory { NodeIndex node = ZERO_NODE; std::string file_path; };
+- **Unlimited speed:** the batches get bigger or smaller until they take about 1 ms. So the commands never wait long.
+- **Limited speed:** the thread sleeps until the next tick has to be done. If the circuit is too big for the speed, it runs as fast as it can and does not try to catch up later.
+- **Short clicks:** a button stays pressed for at least 1 tick, even if you release it earlier. Otherwise a click at 1 tick per second would do nothing.
 
-    using Command = std::variant<
-        CommandSetState, CommandStep, CommandSetSpeed, CommandSetSource, CommandSaveMemory
-    >;
+### In the editor
 
-    struct Snapshot {
-        std::vector<std::uint64_t> values;
-        std::uint64_t tick = 0;
-        double ticks_per_second = 0.0; // Measured, not the setting
-    };
-}
-```
+| Input | Does |
+|---|---|
+| `F5` | Run and pause |
+| `F10` | 1 tick. Keep it pressed for many. The first one only starts the simulation, so you can set the switches before |
+| `Shift` + `F5` | Stop, then you can edit again |
+| `F11` | Full-window mode: only the circuit, without the panels. `Esc` goes back |
+| Click on a switch or an input of the main module | Flips it. With more than 1 bit, you type the value (`12`, `0xC` or `0b1100`) |
+| Hold a button | Pressed until you release it |
+| Mouse on a wire or pin | Shows the value |
+| Double-click on a module | Looks inside this instance. The path above the canvas leads back |
 
-While the simulation runs or is paused, the circuit can not be edited. You can only use switches and buttons.
-
-The simulation runs in the normal canvas. There is also a **full-window mode**: the library, properties and problems disappear, and only the circuit is left to interact with. `Esc` goes back.
+While the simulation runs or is paused, the circuit can not be edited. The simulation always starts with the main module. Every module has one tab, which shows one of its instances.
 
 
 ## 7. Window and rendering
@@ -551,12 +542,13 @@ The structs are in `renderer/canvas_types.hpp`. Every list is one draw call, and
 This is what makes it fast:
 
 - **Moving and zooming** only changes the camera uniform. No shape is uploaded again.
-- **Changing signals** (milestone 5) only updates one small buffer with the state of each visible signal. The shader looks up the color with a `signal_index`, which we add to the lines and shapes then.
+- **Changing signals** only updates one small buffer with the color of each signal (`SignalColors`). Lines and shapes know the number of their signal, and the shader looks up the color.
+- **Switches, lamps and displays** change their shape and text, so `renderer/live_scene` builds them again in every frame. But only the visible ones.
 - **Shapes are uploaded again** only when you edit something.
 - **Text** uses one font texture with all letters (made with FreeType, stored as distances to the edge, so it stays sharp at every zoom), so all text is one draw call.
 - **Zoomed far out**, text and pins are skipped.
 
-Measured in milestone 3, on your PC: 100 000 gates with 199 200 wires take 1.3 ms per frame, no matter how far you zoom. 60 fps allows 16.7 ms.
+Measured on your PC: 100 000 gates with 199 200 wires take 1.4 ms per frame, and 2.0 ms while the simulation runs. 60 fps allows 16.7 ms.
 
 ### 7.4 Wires
 
@@ -564,7 +556,7 @@ A wire without bend points finds a simple way by itself (`circuit/wire_path`). I
 
 ### 7.5 Colors
 
-The canvas has a **white background**, so the dark sprites are easy to see. The ImGui panels use a light theme too. The signal colors have to be visible on white: gray for 0 and a strong color for 1.
+The canvas has a **white background**, so the dark sprites are easy to see. The ImGui panels use a light theme too. The signal colors have to be visible on white: gray (or blue for cables with more than 1 bit) for 0, and green for everything else.
 
 ### 7.6 Gate sprites
 
@@ -575,6 +567,8 @@ The gates use the curved American shapes, drawn as pixel art in `assets/gates/`.
 - Inputs are on the left edge at y = 8 and y = 24 (one input: y = 16). The output is on the right edge at y = 16.
 - The pin lines are drawn by code *below* the sprite, so they end correctly at the curved back of an OR.
 - With more than 3 inputs the sprite stays the same size, and code extends the back of the gate with a vertical line.
+- The bubble of NAND, NOR, XNOR and NOT (pixel 27 to 32) is used as the output pin, so no other circle is drawn there. While the simulation runs, it is filled with the color of the signal.
+- `assets/icons/` contains the 16x16 icons of the toolbar.
 - All sprites are packed into one texture at startup, so all gates are one draw call. Sprites in `assets/gates/` can be changed without changing any code.
 
 
@@ -602,13 +596,14 @@ How it works:
 | Drag a component, or the arrow keys | Moves the selection, the wires follow |
 | Drag on an empty place | Selection box |
 | Double-click on a module | Opens it |
+| Click with the right mouse button | Menu: open, rotate, duplicate, copy, cut, delete, paste |
 | `R`, `Del`, `Esc`, `F` | Rotate, delete, cancel, show everything |
 | `Ctrl` + `Z` `Y` `C` `X` `V` `D` `A` | Undo, redo, copy, cut, paste, duplicate, select all |
 | `Ctrl` + `N` `O` `S` | New, open, save |
 
 - **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps, and to fewer for huge modules.
 - **Wires do not lie on top of each other:** when you connect or move something, the editor looks for a free way (`editor/routing`). If you add corners yourself, it does not change them. It does not know rotated components yet, so add corners there.
-- **Huge modules are slow to edit:** while dragging, everything is calculated again for every step. With 100 000 gates in one single module, this takes 0.3 seconds. With a few hundred gates you do not notice it.
+- **Huge modules are slow to edit:** while dragging, everything is calculated again for every step. With 100 000 gates in one single module, this takes 0.3 seconds: 220 ms for the shapes, 80 ms for the positions, 30 ms for the copy of the module. Drawing is not the problem. In milestone 7 we can calculate only the parts that move. With a few hundred gates you do not notice it.
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
 - **Make a module from a selection** (milestone 6): the selected parts move into a new module. Every wire that crosses the border of the selection becomes a pin, and an instance of the module takes the old place.
@@ -643,9 +638,9 @@ Every milestone ends with something you can try out.
 | **2** (done) | **Circuit and compiler.** Circuit data, pins, validation, modules, Splitter/Merger, save and load. | A counter built from nested modules is loaded from a file and runs correctly. |
 | **3** (done) | **Window and canvas.** Window, ImGui layout, camera, shapes, lines, text. | A loaded circuit is visible, and 100k gates can be moved and zoomed at 60 fps. |
 | **4** (done) | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
-| **5** | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
+| **5** (done) | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
 | **6** | **Modules in the editor.** Module from selection, deleting modules, sorting pins. (New modules, tabs and the Problems panel already work.) | You can build a 16-bit ALU from your own modules. |
-| **7** | **Comfort and speed.** Tests per module, memory viewer, optimizations from 5.6. | You build your computer, and we improve what is actually slow. |
+| **7** | **Comfort and speed.** Tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules (chapter 8), optimizations from 5.6. | You build your computer, and we improve what is actually slow. |
 
 
 ## 11. Open questions

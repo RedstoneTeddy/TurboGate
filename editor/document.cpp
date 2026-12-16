@@ -85,6 +85,13 @@ namespace editor {
         }
     }
 
+    void Document::Stop_everything() {
+        for (auto& [id, open_editor] : this->editors) {
+            open_editor.editor->Cancel();
+            open_editor.editor->Select({});
+        }
+    }
+
     std::uint64_t Document::Count_edits() const {
         std::uint64_t count = this->own_edits;
         for (const auto& [id, open_editor] : this->editors) {

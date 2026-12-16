@@ -80,11 +80,17 @@ namespace render {
         }
     }
 
-    void CanvasRenderer::Draw_mesh(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target) {
+    void CanvasRenderer::Draw_mesh(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target, const SignalColors* signals) {
+        const GLint signal_count = signals == nullptr ? 0 : signals->Get_count(); // 0 = the shaders use the normal colors
+        if (signal_count > 0) {
+            signals->Bind();
+        }
         this->Use_shader(this->line_shader, camera, target);
+        this->line_shader.Set_int("uSignalCount", signal_count);
         mesh.lines.Draw();
 
         this->Use_shader(this->shape_shader, camera, target);
+        this->shape_shader.Set_int("uSignalCount", signal_count);
         mesh.shapes.Draw();
 
         this->Use_shader(this->sprite_shader, camera, target);
