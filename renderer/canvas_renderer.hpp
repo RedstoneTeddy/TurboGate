@@ -40,7 +40,10 @@ namespace render {
     public:
         CanvasRenderer();
 
-        void Draw(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target, bool show_grid);
+        // First Begin, then Draw_mesh as often as you want, then End
+        void Begin(const Camera& camera, const Framebuffer& target, bool show_grid);
+        void Draw_mesh(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target);
+        void End();
         const Font& Get_font() const { return this->font; }
 
     private:

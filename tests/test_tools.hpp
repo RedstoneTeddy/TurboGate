@@ -12,6 +12,7 @@ struct Test { // The function throws an exception if something is wrong
 };
 
 std::vector<Test> Get_circuit_tests(); // See circuit_tests.cpp
+std::vector<Test> Get_editor_tests();  // See editor_tests.cpp
 
 inline void Check(const std::string& what, bool is_true) {
     if (!is_true) {

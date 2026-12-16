@@ -1,5 +1,6 @@
 #include "file_handler.hpp"
 
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -10,6 +11,7 @@
         #define NOMINMAX
     #endif
     #include <windows.h>
+    #include <shellapi.h>
 #endif
 
 namespace util {
@@ -17,7 +19,7 @@ namespace util {
     std::string Read_file(const std::filesystem::path& file_path) {
         std::ifstream file(file_path, std::ios::binary);
         if (!file.is_open()) {
-            throw std::runtime_error("Failed to open file: " + file_path.string());
+            throw std::runtime_error("Failed to open file: " + Path_to_text(file_path));
         }
         std::stringstream buffer;
         buffer << file.rdbuf();
@@ -37,5 +39,41 @@ namespace util {
 
     std::filesystem::path Get_asset_path(const std::string& name) {
         return Get_program_folder() / "assets" / name;
+    }
+
+    std::filesystem::path Get_home_folder() {
+        #ifdef _WIN32
+            const wchar_t* home = _wgetenv(L"USERPROFILE");
+        #else
+            const char* home = std::getenv("HOME");
+        #endif
+        return home == nullptr ? Get_program_folder() : std::filesystem::path(home);
+    }
+
+    std::vector<std::string> Get_arguments(int argc, char** argv) {
+        std::vector<std::string> arguments;
+        #ifdef _WIN32
+            (void)argc;
+            (void)argv;
+            int count = 0;
+            if (wchar_t** wide_arguments = CommandLineToArgvW(GetCommandLineW(), &count)) {
+                for (int i = 1; i < count; i++) {
+                    arguments.push_back(Path_to_text(wide_arguments[i]));
+                }
+                LocalFree(wide_arguments);
+            }
+        #else
+            arguments.assign(argv + 1, argv + argc);
+        #endif
+        return arguments;
+    }
+
+    std::string Path_to_text(const std::filesystem::path& path) {
+        const std::u8string text = path.u8string();
+        return std::string(text.begin(), text.end());
+    }
+
+    std::filesystem::path Text_to_path(const std::string& text) {
+        return std::filesystem::path(std::u8string(text.begin(), text.end()));
     }
 }

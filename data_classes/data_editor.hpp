@@ -1,0 +1,75 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+#include "data_circuit.hpp"
+
+// What the editor remembers while the user works on a module. Nothing of this is saved.
+
+namespace dEditor {
+
+    struct Point { // A position on the canvas in grid units, but not snapped to the grid
+        double x = 0.0;
+        double y = 0.0;
+    };
+
+    // What the left mouse button is doing
+    enum class Mode : std::uint8_t {
+        IDLE,
+        PRESSED,        // On a component or wire, but the mouse did not move yet
+        MOVE,           // Dragging the selected components
+        MOVE_LINE,      // Dragging one straight piece of a wire
+        SELECTION_BOX,
+        WIRE,           // Drawing a new wire
+        FLOATING        // New or pasted components hang on the mouse
+    };
+
+    struct Selection {
+        std::unordered_set<dCircuit::ComponentId> components;
+        std::unordered_set<dCircuit::WireId> wires;
+        bool Is_empty() const { return this->components.empty() && this->wires.empty(); }
+        bool operator==(const Selection& other) const = default;
+    };
+
+    struct Fragment { // Components and the wires between them, for the clipboard and for placing
+        std::vector<dCircuit::Component> components;
+        std::vector<dCircuit::Wire> wires;
+    };
+
+    struct WireDraft { // The wire the user is drawing. It starts at an output or at an input
+        dCircuit::PinRef start;
+        dCircuit::GridPos start_pos;
+        std::vector<dCircuit::GridPos> bend_points; // In the order the user clicked them
+        dCircuit::GridPos end_pos;                  // At the mouse
+        std::string error;                          // Why it can not be connected here, or empty
+    };
+
+
+
+    // Positions of everything in a module. Calculated once after every change, so searching below the mouse is fast.
+    struct ComponentShape {
+        dCircuit::ComponentId id = 0;
+        dCircuit::GridPos min;
+        dCircuit::GridPos max;
+    };
+
+    struct WireShape {
+        dCircuit::WireId id = 0;
+        std::vector<dCircuit::GridPos> path;
+    };
+
+    struct Geometry {
+        std::vector<ComponentShape> components;
+        std::vector<dCircuit::PinInfo> pins;
+        std::vector<WireShape> wires;
+    };
+
+    struct WireHit { // A position on a wire
+        dCircuit::WireId id = 0;
+        std::size_t line = 0; // Between point number "line" and "line + 1" of the path
+        dCircuit::GridPos pos;
+    };
+}

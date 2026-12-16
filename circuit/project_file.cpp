@@ -14,6 +14,7 @@
 
 #include "json.hpp"
 
+#include "../utilities/file_handler.hpp"
 #include "editing.hpp"
 
 using Json = nlohmann::ordered_json; // Keeps the order, so the files are easier to read
@@ -41,7 +42,7 @@ namespace {
         file << text;
         file.close();
         if (!file) {
-            throw std::runtime_error("Failed to write the file " + new_path.string());
+            throw std::runtime_error("Failed to write the file " + util::Path_to_text(new_path));
         }
         std::filesystem::rename(new_path, path);
     }
@@ -366,7 +367,7 @@ namespace circuit {
             }
             return project;
         } catch (const std::exception& e) {
-            throw std::runtime_error("Failed to load " + current_path.string() + ": " + e.what());
+            throw std::runtime_error("Failed to load " + util::Path_to_text(current_path) + ": " + e.what());
         }
     }
 }

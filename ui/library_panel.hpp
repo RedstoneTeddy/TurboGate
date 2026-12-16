@@ -1,0 +1,18 @@
+#pragma once
+
+#include <optional>
+
+#include "../data_classes/data_circuit.hpp"
+#include "../data_classes/data_editor.hpp"
+
+namespace ui {
+
+    // What the user did in the library in this frame
+    struct LibraryAction {
+        std::optional<dEditor::Fragment> new_component; // Should hang on the mouse now
+        dCircuit::ModuleId open_module = 0;             // 0 = nothing
+        bool create_module = false;
+    };
+
+    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, dCircuit::ModuleId current_module);
+}

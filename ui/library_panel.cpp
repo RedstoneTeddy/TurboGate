@@ -1,0 +1,99 @@
+#include "library_panel.hpp"
+
+#include <algorithm>
+#include <format>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "imgui/imgui.h"
+#include "imgui/imgui_internal.h" // For ClearActiveID
+
+#include "../editor/actions.hpp"
+#include "widgets.hpp"
+
+using dCircuit::ComponentType;
+
+// "Library-private" functions
+namespace {
+    struct LibraryGroup {
+        const char* name;
+        std::vector<ComponentType> types;
+    };
+
+    const std::vector<LibraryGroup> library_groups = {
+        {"Gates", {
+            ComponentType::AND, ComponentType::OR, ComponentType::XOR, ComponentType::NAND,
+            ComponentType::NOR, ComponentType::XNOR, ComponentType::NOT, ComponentType::BUFFER
+        }},
+        {"Cables", {ComponentType::SPLITTER, ComponentType::MERGER}},
+        {"Sources", {ComponentType::CONSTANT, ComponentType::CLOCK, ComponentType::SWITCH, ComponentType::BUTTON}},
+        {"Outputs", {ComponentType::LAMP, ComponentType::NUMBER_DISPLAY}},
+        {"Memory", {ComponentType::RAM, ComponentType::ROM}},
+        {"Module Pins", {ComponentType::MODULE_INPUT, ComponentType::MODULE_OUTPUT}}
+    };
+
+    std::vector<const dCircuit::Module*> Get_sorted_modules(const dCircuit::Project& project) {
+        std::vector<const dCircuit::Module*> modules;
+        for (const auto& [id, module] : project.modules) {
+            modules.push_back(&module);
+        }
+        std::sort(modules.begin(), modules.end(), [&project](const auto* left, const auto* right) {
+            const bool left_is_main = left->id == project.main_module;
+            const bool right_is_main = right->id == project.main_module;
+            if (left_is_main != right_is_main) {
+                return left_is_main; // The main module is always the first one
+            }
+            return std::tie(left->name, left->id) < std::tie(right->name, right->id);
+        });
+        return modules;
+    }
+}
+
+
+namespace ui {
+
+    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, dCircuit::ModuleId current_module) {
+        LibraryAction action;
+        if (!ImGui::Begin(title)) {
+            ImGui::End();
+            return action;
+        }
+        const auto module = project.modules.find(current_module);
+        const bool can_place = module != project.modules.end();
+
+        if (ImGui::CollapsingHeader("Modules", ImGuiTreeNodeFlags_DefaultOpen)) {
+            for (const dCircuit::Module* other_module : Get_sorted_modules(project)) {
+                const std::string name = std::format("{}###{}", other_module->name, other_module->id);
+                if (ImGui::Selectable(name.c_str(), other_module->id == current_module)) {
+                    action.open_module = other_module->id;
+                }
+                // A click opens the module, so it is only placed after the mouse has left the name
+                if (can_place && ImGui::IsItemActive() && !ImGui::IsItemHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+                    action.new_component = editor::Create_fragment(module->second, ComponentType::MODULE, dCircuit::ModuleSettings{other_module->id});
+                    ImGui::ClearActiveID();
+                }
+                ImGui::SetItemTooltip("Click to open, drag it to the canvas to place it");
+            }
+            if (ImGui::Button("New Module")) {
+                action.create_module = true;
+            }
+        }
+
+        for (const LibraryGroup& group : library_groups) {
+            if (!ImGui::CollapsingHeader(group.name, ImGuiTreeNodeFlags_DefaultOpen)) {
+                continue;
+            }
+            ImGui::BeginDisabled(!can_place);
+            for (const ComponentType type : group.types) {
+                ImGui::Selectable(std::format("  {}", Get_type_name(type)).c_str());
+                if (ImGui::IsItemActivated()) { // Already when the button goes down, so it can be dragged to the canvas
+                    action.new_component = editor::Create_fragment(module->second, type);
+                }
+            }
+            ImGui::EndDisabled();
+        }
+        ImGui::End();
+        return action;
+    }
+}

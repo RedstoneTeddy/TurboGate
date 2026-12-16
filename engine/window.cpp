@@ -20,7 +20,7 @@ namespace {
 
 namespace engine {
 
-    Window::Window(const std::string& title, bool visible) {
+    Window::Window(const std::string& title, bool visible) : title(title) {
         glfwSetErrorCallback(Glfw_error_callback);
         #if defined(__linux__) && defined(GLFW_PLATFORM) // Since GLFW 3.4
             glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
@@ -58,6 +58,20 @@ namespace engine {
     void Window::Set_vsync(bool enable) {
         this->vsync = enable;
         glfwSwapInterval(enable ? 1 : 0);
+    }
+
+    void Window::Keep_open() {
+        glfwSetWindowShouldClose(this->window, GLFW_FALSE);
+        if (this->Is_minimized()) {
+            glfwRestoreWindow(this->window); // So the user can see the question
+        }
+    }
+
+    void Window::Set_title(const std::string& new_title) {
+        if (new_title != this->title) {
+            this->title = new_title;
+            glfwSetWindowTitle(this->window, new_title.c_str());
+        }
     }
 
     bool Window::Is_minimized() const {

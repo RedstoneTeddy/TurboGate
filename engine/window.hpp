@@ -27,6 +27,8 @@ namespace engine {
         bool Is_minimized() const;
         bool Should_close() const { return glfwWindowShouldClose(this->window) != 0; }
         void Close() { glfwSetWindowShouldClose(this->window, GLFW_TRUE); }
+        void Keep_open();                         // The user wanted to close it, but there is still something to ask
+        void Set_title(const std::string& new_title); // Does nothing if it already has this title
         void Show_frame() { glfwSwapBuffers(this->window); }
 
         GLFWwindow* Get_window() const { return this->window; }
@@ -34,5 +36,6 @@ namespace engine {
     private:
         GLFWwindow* window = nullptr;
         bool vsync = true;
+        std::string title;
     };
 }

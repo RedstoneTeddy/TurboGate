@@ -6,6 +6,8 @@
 #include <iostream>
 #include <mutex>
 
+#include "file_handler.hpp"
+
 // "Library-private" functions
 namespace {
     std::mutex log_mutex;
@@ -34,7 +36,7 @@ namespace util {
             log_file.open(file_path, std::ios::trunc);
         }
         if (!log_file.is_open()) { // Not a reason to stop the whole program
-            Log_warning("utilities/log_handler.cpp", "Failed to open the log file: " + file_path.string());
+            Log_warning("utilities/log_handler.cpp", "Failed to open the log file: " + Path_to_text(file_path));
         }
     }
 

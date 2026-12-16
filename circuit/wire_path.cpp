@@ -41,9 +41,12 @@ namespace circuit {
             }
             path.push_back(point);
         };
-        for (const GridPos& stop : stops) {
-            if (stop.x != path.back().x && stop.y != path.back().y) {
-                add_point({stop.x, path.back().y}); // Not on a straight line, so add a corner
+        for (std::size_t i = 0; i < stops.size(); i++) {
+            const GridPos& stop = stops[i];
+            const GridPos last = path.back();
+            if (stop.x != last.x && stop.y != last.y) { // Not on a straight line, so add a corner
+                const bool enters_pin = i + 1 == stops.size() && !bend_points.empty();
+                add_point(enters_pin ? GridPos{last.x, stop.y} : GridPos{stop.x, last.y}); // Into the last pin from the side
             }
             add_point(stop);
         }

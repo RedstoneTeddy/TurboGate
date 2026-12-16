@@ -1,0 +1,67 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "../data_classes/data_editor.hpp"
+#include "module_editor.hpp"
+
+namespace editor {
+
+    /**
+     * @brief The open project: where it is saved, if it was changed, its problems, and an editor for every module.
+     */
+    class Document {
+    public:
+        Document(); // Starts with a new project
+        Document(const Document&) = delete;
+        Document& operator=(const Document&) = delete;
+
+        // These throw std::runtime_error if something goes wrong. The old project stays open then.
+        // An example is opened without a folder, so saving never changes the example itself.
+        void New_project();
+        void Open(const std::filesystem::path& project_folder, bool is_example = false);
+        void Save();
+        void Save_as(const std::filesystem::path& new_folder); // The project gets the name of the folder
+
+        void Update(); // Call this once per frame. It finds out what has changed.
+
+        ModuleEditor& Get_editor(dCircuit::ModuleId module_id);
+        dCircuit::ModuleId Add_module(const std::string& name); // Adds a number if the name is already used
+
+        const dCircuit::Project& Get_project() const { return this->project; }
+        const std::filesystem::path& Get_folder() const { return this->folder; } // Empty = was never saved
+        const std::vector<dCircuit::Problem>& Get_problems() const { return this->problems; }
+        bool Is_modified() const { return this->Count_edits() != this->saved_edits; }
+        std::uint64_t Get_revision() const { return this->revision; } // Changes when anything in the project looks different
+
+        dEditor::Fragment clipboard; // The same one for all modules
+
+    private:
+        void Replace_project(dCircuit::Project new_project, const std::filesystem::path& new_folder);
+        void Stop_dragging(); // So nothing is saved that is only half moved
+        void Find_problems(dCircuit::ModuleId module_id); // Also in all modules with an instance of it
+        void Collect_problems();
+        std::uint64_t Count_edits() const;
+
+        struct OpenEditor {
+            std::unique_ptr<ModuleEditor> editor;
+            std::uint64_t seen_revision = 0;
+        };
+
+        dCircuit::Project project;
+        std::filesystem::path folder;
+        std::unordered_map<dCircuit::ModuleId, OpenEditor> editors;
+        std::map<dCircuit::ModuleId, std::vector<dCircuit::Problem>> module_problems;
+        std::vector<dCircuit::Problem> problems;
+
+        std::uint64_t revision = 1;
+        std::uint64_t own_edits = 0; // New modules. The editors count everything else.
+        std::uint64_t saved_edits = 0;
+    };
+}

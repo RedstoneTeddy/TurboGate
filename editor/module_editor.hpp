@@ -1,0 +1,122 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "../data_classes/data_editor.hpp"
+
+namespace editor {
+
+    /**
+     * @brief Everything the user can do with one module: selecting, moving, wiring, undo...
+     * It knows nothing about the window. The canvas tells it where the mouse is, in grid units.
+     */
+    class ModuleEditor {
+    public:
+        ModuleEditor(dCircuit::Project& project, dCircuit::ModuleId module_id) : project(project), module_id(module_id) {}
+        ModuleEditor(const ModuleEditor&) = delete;
+        ModuleEditor& operator=(const ModuleEditor&) = delete;
+
+        // Left mouse button. "wire_reach" is how far away from a wire you can click to hit it.
+        // "keep" (the shift key) adds to the selection, or places the same component again.
+        void Mouse_down(const dEditor::Point& new_mouse, double new_wire_reach, bool keep);
+        void Mouse_move(const dEditor::Point& new_mouse);
+        void Mouse_up(const dEditor::Point& new_mouse, bool keep);
+        void Cancel(); // Stops what the mouse is doing, without changing the module
+
+        // Actions
+        void Undo();
+        void Redo();
+        void Select(const dEditor::Selection& new_selection);
+        void Select_all();
+        void Delete_selected();
+        void Rotate(); // What hangs on the mouse, or the selection
+        void Move_selected(const dCircuit::GridPos& offset);
+        dEditor::Fragment Copy_selected() const;
+        void Start_floating(const dEditor::Fragment& fragment); // Hangs it on the mouse. The next click places it.
+        void Place_floating(bool keep);
+        bool Change_component(const dCircuit::Component& component); // Same id, new settings. Returns false if they are not allowed.
+        void Rename_module(const std::string& name);
+
+        // What the canvas has to show
+        const dCircuit::Module& Get_module() const { return this->project.modules.at(this->module_id); }
+        const dEditor::Geometry& Get_geometry();
+        const dEditor::Selection& Get_selection() const { return this->selection; }
+        dEditor::Mode Get_mode() const { return this->mode; }
+        const dEditor::Point& Get_mouse() const { return this->mouse; }
+        const dEditor::Point& Get_press_pos() const { return this->press_pos; }
+        const std::optional<dCircuit::PinInfo>& Get_hovered_pin() const { return this->hovered_pin; }
+        const dEditor::WireDraft& Get_wire_draft() const { return this->wire_draft; }
+        std::vector<dCircuit::GridPos> Get_wire_draft_path() const;
+        const dEditor::Fragment& Get_floating() const { return this->floating; }
+        dCircuit::GridPos Get_floating_offset() const;
+        const std::string& Get_message() const { return this->message; } // Why the last action did not work, or empty
+
+        // Counters, to find out if something is new
+        std::uint64_t Get_revision() const { return this->revision; }                     // The module looks different
+        std::uint64_t Get_selection_revision() const { return this->selection_revision; } // Other things are selected, or they moved
+        std::uint64_t Get_floating_revision() const { return this->floating_revision; }
+        std::uint64_t Get_edit_count() const { return this->edit_count; }                 // Finished edits, including undo and redo
+
+        bool Is_dragging() const { return this->mode == dEditor::Mode::MOVE || this->mode == dEditor::Mode::MOVE_LINE; }
+        bool Can_undo() const { return !this->undo_steps.empty(); }
+        bool Can_redo() const { return !this->redo_steps.empty(); }
+        void Forget_geometry() { this->geometry_is_old = true; } // Another module was changed, maybe there is an instance of it here
+
+    private:
+        dCircuit::Module& Get_editable_module() { return this->project.modules.at(this->module_id); }
+        void Edit(const std::function<void(dCircuit::Module&)>& change); // Does one change that can be undone
+        void Finish_edit(dCircuit::Module before);
+        void Restore(std::vector<dCircuit::Module>& from, std::vector<dCircuit::Module>& to);
+        void Module_changed();
+
+        void Press_component(dCircuit::ComponentId id, bool keep);
+        void Press_wire(const dEditor::WireHit& hit, bool keep);
+        void Start_dragging();
+        void Start_wire(const dCircuit::PinRef& pin, const dCircuit::GridPos& pos);
+        void Update_wire_end();
+        void Click_with_wire(); // Connects the wire or adds a bend point
+        void Connect(const dCircuit::PinRef& other_pin, const std::vector<dCircuit::GridPos>& more_points);
+
+        dCircuit::Project& project;
+        dCircuit::ModuleId module_id;
+        dEditor::Geometry geometry;
+        bool geometry_is_old = true;
+
+        dEditor::Mode mode = dEditor::Mode::IDLE;
+        dEditor::Selection selection;
+        dEditor::Point mouse;
+        dEditor::Point press_pos; // Where the mouse button went down
+        double wire_reach = 0.3;
+        std::optional<dCircuit::PinInfo> hovered_pin;
+
+        // While dragging
+        dCircuit::ComponentId pressed_component = 0;
+        std::optional<dEditor::WireHit> pressed_wire;
+        dCircuit::GridPos drag_offset;
+        dCircuit::Module before_drag; // To calculate every step from the start, and to cancel
+
+        // While drawing a wire
+        dEditor::WireDraft wire_draft;
+        std::optional<dCircuit::PinInfo> wire_end_pin;
+        std::optional<dEditor::WireHit> wire_end_wire;
+        std::vector<dCircuit::GridPos> free_way; // Bend points found by the editor, if the user did not add any
+        bool is_first_press = false; // The button is still down since the wire was started
+
+        // While placing
+        dEditor::Fragment floating;
+        dCircuit::GridPos floating_middle;
+
+        std::vector<dCircuit::Module> undo_steps; // Copies of the whole module
+        std::vector<dCircuit::Module> redo_steps;
+        std::string message;
+
+        std::uint64_t revision = 1;
+        std::uint64_t selection_revision = 1;
+        std::uint64_t floating_revision = 1;
+        std::uint64_t edit_count = 0;
+    };
+}

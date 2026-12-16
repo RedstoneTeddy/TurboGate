@@ -63,7 +63,7 @@ namespace render {
         shader.Set_vec2("uCanvasSize", glm::vec2(target.Get_width(), target.Get_height()));
     }
 
-    void CanvasRenderer::Draw(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target, bool show_grid) {
+    void CanvasRenderer::Begin(const Camera& camera, const Framebuffer& target, bool show_grid) {
         target.Bind();
         glDisable(GL_SCISSOR_TEST);
         glDisable(GL_DEPTH_TEST);
@@ -78,7 +78,9 @@ namespace render {
             this->Use_shader(this->grid_shader, camera, target);
             this->grid_quad.Draw();
         }
+    }
 
+    void CanvasRenderer::Draw_mesh(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target) {
         this->Use_shader(this->line_shader, camera, target);
         mesh.lines.Draw();
 
@@ -102,7 +104,9 @@ namespace render {
             this->font.Bind();
             mesh.glyphs.Draw();
         }
+    }
 
+    void CanvasRenderer::End() {
         glBindVertexArray(0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }

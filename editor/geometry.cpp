@@ -1,0 +1,123 @@
+#include "geometry.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <utility>
+
+#include "../circuit/pins.hpp"
+#include "../circuit/validation.hpp"
+#include "../circuit/wire_path.hpp"
+
+using dCircuit::GridPos;
+using dCircuit::PinInfo;
+using dEditor::Point;
+
+namespace editor {
+
+    dEditor::Geometry Build_geometry(const dCircuit::Project& project, const dCircuit::Module& module) {
+        dEditor::Geometry geometry;
+        std::unordered_map<dCircuit::ComponentId, std::pair<std::size_t, std::size_t>> pin_ranges; // First pin and the one after the last
+
+        for (const auto& [id, component] : module.components) {
+            if (!circuit::Check_settings(component).empty()) {
+                continue; // Can not be drawn either
+            }
+            GridPos size = circuit::Get_size(project, component);
+            if (component.rotation == dCircuit::Rotation::down || component.rotation == dCircuit::Rotation::up) {
+                std::swap(size.x, size.y);
+            }
+            geometry.components.push_back({id, component.pos, GridPos{component.pos.x + size.x, component.pos.y + size.y}});
+
+            const std::vector<PinInfo> pins = circuit::Get_pins(project, component);
+            pin_ranges[id] = {geometry.pins.size(), geometry.pins.size() + pins.size()};
+            geometry.pins.insert(geometry.pins.end(), pins.begin(), pins.end());
+        }
+
+        const auto find_pin = [&](const dCircuit::PinRef& ref) -> const PinInfo* {
+            const auto range = pin_ranges.find(ref.component);
+            if (range == pin_ranges.end()) {
+                return nullptr;
+            }
+            for (std::size_t i = range->second.first; i < range->second.second; i++) {
+                if (geometry.pins[i].ref == ref) {
+                    return &geometry.pins[i];
+                }
+            }
+            return nullptr;
+        };
+        for (const auto& [id, wire] : module.wires) {
+            const PinInfo* from = find_pin(wire.from);
+            const PinInfo* to = find_pin(wire.to);
+            if (from != nullptr && to != nullptr) {
+                geometry.wires.push_back({id, circuit::Get_wire_path(from->pos, to->pos, wire.bend_points)});
+            }
+        }
+        return geometry;
+    }
+
+    std::optional<PinInfo> Find_pin_at(const dEditor::Geometry& geometry, const Point& point, double max_distance) {
+        const PinInfo* nearest = nullptr;
+        double nearest_distance = max_distance;
+        for (const PinInfo& pin : geometry.pins) {
+            const double distance = std::hypot(pin.pos.x - point.x, pin.pos.y - point.y);
+            if (distance <= nearest_distance) {
+                nearest_distance = distance;
+                nearest = &pin;
+            }
+        }
+        return nearest == nullptr ? std::nullopt : std::optional<PinInfo>(*nearest);
+    }
+
+    std::optional<dCircuit::ComponentId> Find_component_at(const dEditor::Geometry& geometry, const Point& point) {
+        for (const dEditor::ComponentShape& shape : geometry.components) {
+            if (point.x >= shape.min.x && point.x <= shape.max.x && point.y >= shape.min.y && point.y <= shape.max.y) {
+                return shape.id;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::optional<dEditor::WireHit> Find_wire_at(const dEditor::Geometry& geometry, const Point& point, double max_distance) {
+        std::optional<dEditor::WireHit> nearest;
+        double nearest_distance = max_distance;
+        for (const dEditor::WireShape& wire : geometry.wires) {
+            for (std::size_t i = 0; i + 1 < wire.path.size(); i++) {
+                const auto [min_x, max_x] = std::minmax(wire.path[i].x, wire.path[i + 1].x);
+                const auto [min_y, max_y] = std::minmax(wire.path[i].y, wire.path[i + 1].y);
+                const Point on_line = {std::clamp<double>(point.x, min_x, max_x), std::clamp<double>(point.y, min_y, max_y)};
+                const double distance = std::hypot(on_line.x - point.x, on_line.y - point.y);
+                if (distance <= nearest_distance) {
+                    nearest_distance = distance;
+                    nearest = dEditor::WireHit{wire.id, i, Snap_to_grid(on_line)};
+                }
+            }
+        }
+        return nearest;
+    }
+
+    dEditor::Selection Find_in_rectangle(const dEditor::Geometry& geometry, const Point& corner, const Point& other_corner) {
+        const auto [min_x, max_x] = std::minmax(corner.x, other_corner.x);
+        const auto [min_y, max_y] = std::minmax(corner.y, other_corner.y);
+
+        dEditor::Selection found;
+        for (const dEditor::ComponentShape& shape : geometry.components) {
+            if (shape.max.x >= min_x && shape.min.x <= max_x && shape.max.y >= min_y && shape.min.y <= max_y) {
+                found.components.insert(shape.id);
+            }
+        }
+        for (const dEditor::WireShape& wire : geometry.wires) {
+            const bool is_inside = std::all_of(wire.path.begin(), wire.path.end(), [&](const GridPos& pos) {
+                return pos.x >= min_x && pos.x <= max_x && pos.y >= min_y && pos.y <= max_y;
+            });
+            if (is_inside) {
+                found.wires.insert(wire.id);
+            }
+        }
+        return found;
+    }
+
+    GridPos Snap_to_grid(const Point& point) {
+        return GridPos{static_cast<int>(std::lround(point.x)), static_cast<int>(std::lround(point.y))};
+    }
+}

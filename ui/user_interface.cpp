@@ -2,57 +2,72 @@
 
 #include <algorithm>
 #include <format>
-#include <tuple>
+#include <fstream>
+#include <utility>
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_glfw.h"
 #include "imgui/imgui_impl_opengl3.h"
 #include "imgui/imgui_internal.h" // For the default layout and the status bar
 
-#include "../circuit/pins.hpp"
-#include "../circuit/project_file.hpp"
-#include "../circuit/validation.hpp"
 #include "../utilities/file_handler.hpp"
 #include "../utilities/log_handler.hpp"
+#include "library_panel.hpp"
+#include "widgets.hpp"
+
+using dEditor::Mode;
 
 // "Library-private" functions
 namespace {
     const char* const LIBRARY_TITLE = "Library";
     const char* const PROPERTIES_TITLE = "Properties";
     const char* const PROBLEMS_TITLE = "Problems###problems";
-    const ImVec4 ERROR_COLOR = ImVec4(0.8f, 0.1f, 0.1f, 1.0f);
-    const ImVec4 WARNING_COLOR = ImVec4(0.6f, 0.4f, 0.0f, 1.0f);
+    const char* const OPEN_TITLE = "Open Project";
+    const char* const SAVE_TITLE = "Save Project As";
+    const char* const UNSAVED_TITLE = "Unsaved Changes";
+    const std::size_t MAX_RECENT_PROJECTS = 8;
 
-    struct LibraryGroup {
-        const char* name;
-        std::vector<const char*> components;
-    };
-
-    const std::vector<LibraryGroup> library_groups = {
-        {"Gates", {"AND", "OR", "XOR", "NAND", "NOR", "XNOR", "NOT", "Buffer"}},
-        {"Cables", {"Splitter", "Merger"}},
-        {"Sources", {"Constant", "Clock", "Switch", "Button"}},
-        {"Outputs", {"Lamp", "Number Display"}},
-        {"Memory", {"RAM", "ROM"}},
-        {"Module Pins", {"Module Input", "Module Output"}}
-    };
-
-    // Makes the string longer while the user types. ImGui itself only knows char arrays.
-    int Resize_text(ImGuiInputTextCallbackData* data) {
-        if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-            std::string* text = static_cast<std::string*>(data->UserData);
-            text->resize(static_cast<std::size_t>(data->BufTextLen));
-            data->Buf = text->data();
-        }
-        return 0;
+    std::filesystem::path Get_recent_projects_path() {
+        return util::Get_program_folder() / "recent_projects.txt";
     }
 
-    void Text_row(const char* name, const std::string& value) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::TextDisabled("%s", name);
-        ImGui::TableNextColumn();
-        ImGui::TextWrapped("%s", value.c_str());
+    bool Begin_popup(const char* title) {
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        return ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    }
+
+    // The text field for a folder. Returns true if the user pressed enter.
+    bool Draw_path_field(std::string& path_text, const std::string& error) {
+        const float width = ImGui::GetFontSize() * 40.0f;
+        ImGui::SetNextItemWidth(width);
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        const bool pressed_enter = ui::Input_text("##path", path_text, ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::PushTextWrapPos(width);
+        ui::Error_text(error);
+        ImGui::PopTextWrapPos();
+        return pressed_enter;
+    }
+
+    // What the user can do right now, for the status bar
+    const char* Get_hint(const editor::ModuleEditor* module_editor) {
+        if (module_editor == nullptr) {
+            return "Click on a module in the library to open it";
+        }
+        switch (module_editor->Get_mode()) {
+            case Mode::FLOATING: return "Click: place    Shift+Click: place more than one    R: rotate    Esc: cancel";
+            case Mode::WIRE: return "Click on a pin: connect    Click somewhere else: add a corner    Esc: cancel";
+            default: break;
+        }
+        const dEditor::Selection& selection = module_editor->Get_selection();
+        if (selection.components.empty() && selection.wires.size() == 1) {
+            return "Drag the wire: move it    Del: delete";
+        }
+        if (!selection.Is_empty()) {
+            return "Drag: move    R: rotate    Del: delete    Ctrl+C, Ctrl+V: copy";
+        }
+        return "Drag from a pin or a wire: new wire    Right mouse button: move    Mouse wheel: zoom    F: show everything";
     }
 }
 
@@ -64,7 +79,7 @@ namespace ui {
         ImGui::CreateContext();
         ImGuiIO& io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-        this->layout_path = (util::Get_program_folder() / "layout.ini").string();
+        this->layout_path = util::Path_to_text(util::Get_program_folder() / "layout.ini");
         io.IniFilename = this->layout_path.c_str(); // Remembers the positions of the panels
 
         ImGui::StyleColorsLight();
@@ -83,6 +98,9 @@ namespace ui {
 
         ImGui_ImplGlfw_InitForOpenGL(window.Get_window(), true);
         ImGui_ImplOpenGL3_Init("#version 430 core");
+
+        this->Load_recent_projects();
+        this->Show_project();
     }
 
     UserInterface::~UserInterface() {
@@ -91,48 +109,16 @@ namespace ui {
         ImGui::DestroyContext();
     }
 
-    bool UserInterface::Open_project(const std::filesystem::path& folder) {
-        try {
-            this->project = circuit::Load_project(folder);
-        } catch (const std::exception& e) {
-            this->open_error = e.what();
-            util::Log_warning("ui/user_interface.cpp", e.what());
-            return false;
-        }
-        this->project_folder = folder;
-        this->open_error.clear();
-        this->problems.clear();
-        for (const auto& [id, module] : this->project.modules) {
-            const std::vector<dCircuit::Problem> found = circuit::Find_problems(this->project, module);
-            this->problems.insert(this->problems.end(), found.begin(), found.end());
-        }
-        this->tabs.clear();
-        this->Open_module(this->project.main_module);
-        util::Log_info("ui/user_interface.cpp", "Opened the project " + folder.string());
-        return true;
-    }
 
-    void UserInterface::Open_module(dCircuit::ModuleId module_id) {
-        this->current_module = module_id;
-        if (CanvasTab* tab = this->Get_current_tab()) {
-            tab->Focus();
-        } else {
-            this->tabs.push_back(std::make_unique<CanvasTab>(module_id));
-        }
-    }
 
-    CanvasTab* UserInterface::Get_current_tab() {
-        const auto found = std::find_if(this->tabs.begin(), this->tabs.end(), [this](const auto& tab) {
-            return tab->Get_module_id() == this->current_module;
-        });
-        return found == this->tabs.end() ? nullptr : found->get();
-    }
-
+    // Frame
     void UserInterface::Draw_frame() {
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
+        this->document.Update();
+        this->Handle_shortcuts();
         this->Draw_menu();
         this->Draw_status_bar(); // Before the dock space, because it takes some space away from it
         const unsigned int dock_space = ImGui::GetID("dock_space");
@@ -144,21 +130,45 @@ namespace ui {
             this->canvas_dock_id = central_node->ID;
         }
 
-        this->Draw_library();
-        this->Draw_properties();
+        // The properties have to be the first panel. If the user clicks somewhere else while typing, the text is used before anything else happens.
+        this->properties.Draw(PROPERTIES_TITLE, this->document, this->current_module);
+        this->Handle_library();
         this->Draw_problems();
+
+        dCircuit::ModuleId double_clicked_module = 0;
         for (const auto& tab : this->tabs) {
-            tab->Draw(this->project, this->renderer, this->show_grid, this->canvas_dock_id);
+            tab->Draw(this->document, this->renderer, this->show_grid, this->canvas_dock_id);
             if (tab->Is_focused()) {
                 this->current_module = tab->Get_module_id();
             }
+            if (tab->Get_double_clicked_module() != 0) {
+                double_clicked_module = tab->Get_double_clicked_module();
+            }
         }
         std::erase_if(this->tabs, [](const auto& tab) { return !tab->Is_open(); });
+        if (double_clicked_module != 0) {
+            this->Open_module(double_clicked_module);
+        }
         if (this->Get_current_tab() == nullptr) {
             this->current_module = this->tabs.empty() ? 0 : this->tabs.back()->Get_module_id();
         }
-        this->Draw_open_popup();
 
+        if (this->is_dragging_from_library && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            this->is_dragging_from_library = false;
+            CanvasTab* tab = this->Get_current_tab();
+            if (tab != nullptr && tab->Is_hovered()) { // Dropped on the canvas. Otherwise it was just a click, and the next click places it.
+                this->Get_current_editor()->Place_floating(ImGui::GetIO().KeyShift);
+            }
+        }
+        if (std::exchange(this->save_requested, false)) {
+            this->Save();
+        }
+        this->Draw_open_popup();
+        this->Draw_save_popup();
+        this->Draw_unsaved_popup();
+
+        const std::string marker = this->document.Is_modified() ? "* " : "";
+        this->window.Set_title(marker + this->document.Get_project().name + " - Logic Gate Simulator");
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     }
@@ -178,29 +188,129 @@ namespace ui {
 
 
 
-    void UserInterface::Draw_menu() {
-        CanvasTab* tab = this->Get_current_tab();
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) {
-            this->show_open_popup = true;
+    // Tabs
+    void UserInterface::Open_module(dCircuit::ModuleId module_id) {
+        this->current_module = module_id;
+        if (CanvasTab* tab = this->Get_current_tab()) {
+            tab->Focus();
+        } else if (this->document.Get_project().modules.contains(module_id)) {
+            this->tabs.push_back(std::make_unique<CanvasTab>(module_id));
         }
-        if (tab != nullptr && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F, false)) {
-            tab->Fit_to_view();
+    }
+
+    CanvasTab* UserInterface::Get_current_tab() {
+        const auto found = std::find_if(this->tabs.begin(), this->tabs.end(), [this](const auto& tab) {
+            return tab->Get_module_id() == this->current_module;
+        });
+        return found == this->tabs.end() ? nullptr : found->get();
+    }
+
+    editor::ModuleEditor* UserInterface::Get_current_editor() {
+        return this->Get_current_tab() == nullptr ? nullptr : &this->document.Get_editor(this->current_module);
+    }
+
+    void UserInterface::Start_floating(const dEditor::Fragment& fragment) {
+        if (CanvasTab* tab = this->Get_current_tab()) {
+            this->Get_current_editor()->Start_floating(fragment);
+            tab->Focus();
+        }
+    }
+
+    void UserInterface::Copy(bool delete_original) {
+        editor::ModuleEditor* module_editor = this->Get_current_editor();
+        if (module_editor == nullptr || module_editor->Get_selection().components.empty()) {
+            return; // Keep what was copied before
+        }
+        this->document.clipboard = module_editor->Copy_selected();
+        if (delete_original) {
+            module_editor->Delete_selected();
+        }
+    }
+
+
+
+    // Keyboard
+    void UserInterface::Handle_shortcuts() {
+        if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+            return;
+        }
+        const auto is_pressed = [](ImGuiKeyChord keys) { return ImGui::IsKeyChordPressed(keys); };
+
+        // Files
+        if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_S)) {
+            ImGui::ClearActiveID(); // If the user is typing something, it belongs to the project too
+            this->save_requested = true;
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) {
+            ImGui::ClearActiveID();
+            this->show_save_popup = true;
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_O)) {
+            this->Ask_to_save([this] { this->show_open_popup = true; });
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_N)) {
+            this->Ask_to_save([this] {
+                this->document.New_project();
+                this->Show_project();
+            });
         }
 
+        CanvasTab* tab = this->Get_current_tab();
+        editor::ModuleEditor* module_editor = this->Get_current_editor();
+        if (tab == nullptr || ImGui::GetIO().WantTextInput) {
+            return; // In a text field, these keys change the text
+        }
+        if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
+            module_editor->Undo();
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_Y) || is_pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) {
+            module_editor->Redo();
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_C)) {
+            this->Copy(false);
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_X)) {
+            this->Copy(true);
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_V)) {
+            this->Start_floating(this->document.clipboard);
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
+            this->Start_floating(module_editor->Copy_selected());
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_A)) {
+            module_editor->Select_all();
+        } else if (is_pressed(ImGuiKey_Delete) || is_pressed(ImGuiKey_Backspace)) {
+            module_editor->Delete_selected();
+        } else if (is_pressed(ImGuiKey_R)) {
+            module_editor->Rotate();
+        } else if (is_pressed(ImGuiKey_F)) {
+            tab->Fit_to_view();
+        } else if (is_pressed(ImGuiKey_LeftArrow)) {
+            module_editor->Move_selected({-1, 0});
+        } else if (is_pressed(ImGuiKey_RightArrow)) {
+            module_editor->Move_selected({1, 0});
+        } else if (is_pressed(ImGuiKey_UpArrow)) {
+            module_editor->Move_selected({0, -1});
+        } else if (is_pressed(ImGuiKey_DownArrow)) {
+            module_editor->Move_selected({0, 1});
+        } else if (is_pressed(ImGuiKey_Escape)) {
+            if (module_editor->Get_mode() == Mode::IDLE) {
+                module_editor->Select({});
+            } else {
+                module_editor->Cancel();
+            }
+        }
+    }
+
+
+
+    // Menu
+    void UserInterface::Draw_menu() {
         if (!ImGui::BeginMainMenuBar()) {
             return;
         }
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("Open Project...", "Ctrl+O")) {
-                this->show_open_popup = true;
-            }
-            ImGui::Separator();
-            if (ImGui::MenuItem("Quit")) {
-                this->window.Close();
-            }
+            this->Draw_file_menu();
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Edit", this->Get_current_tab() != nullptr)) {
+            this->Draw_edit_menu();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("View")) {
+            CanvasTab* tab = this->Get_current_tab();
             if (ImGui::MenuItem("Show Whole Circuit", "F", false, tab != nullptr)) {
                 tab->Fit_to_view();
             }
@@ -214,117 +324,119 @@ namespace ui {
         ImGui::EndMainMenuBar();
     }
 
-    void UserInterface::Draw_open_popup() {
-        const char* title = "Open Project";
-        if (this->show_open_popup) {
-            this->show_open_popup = false;
-            this->open_path = this->project_folder.string();
-            this->open_error.clear();
-            ImGui::OpenPopup(title);
+    void UserInterface::Draw_file_menu() {
+        if (ImGui::MenuItem("New Project", "Ctrl+N")) {
+            this->Ask_to_save([this] {
+                this->document.New_project();
+                this->Show_project();
+            });
         }
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            return;
+        if (ImGui::MenuItem("Open Project...", "Ctrl+O")) {
+            this->Ask_to_save([this] { this->show_open_popup = true; });
         }
-
-        ImGui::TextUnformatted("Folder of the project (the one with project.json in it):");
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 40.0f);
-        if (ImGui::IsWindowAppearing()) {
-            ImGui::SetKeyboardFocusHere();
+        if (ImGui::BeginMenu("Open Recent", !this->recent_projects.empty())) {
+            const std::vector<std::filesystem::path> folders = this->recent_projects; // A copy, because opening one changes the list
+            for (const std::filesystem::path& folder : folders) {
+                if (ImGui::MenuItem(util::Path_to_text(folder).c_str())) {
+                    this->Ask_to_save([this, folder] { this->show_open_popup = !this->Open_project(folder); }); // The popup shows the error
+                }
+            }
+            ImGui::EndMenu();
         }
-        const bool pressed_enter = ImGui::InputText("##path", this->open_path.data(), this->open_path.capacity() + 1,
-            ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_EnterReturnsTrue, Resize_text, &this->open_path);
-        if (!this->open_error.empty()) {
-            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
-            ImGui::TextColored(ERROR_COLOR, "%s", this->open_error.c_str());
-            ImGui::PopTextWrapPos();
+        if (ImGui::MenuItem("Open Example")) {
+            this->Ask_to_save([this] { this->Open_project(util::Get_asset_path("examples") / "Counter", true); });
         }
-        if ((ImGui::Button("Open") || pressed_enter) && this->Open_project(this->open_path)) {
-            ImGui::CloseCurrentPopup();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Save", "Ctrl+S")) {
+            this->save_requested = true;
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            ImGui::CloseCurrentPopup();
+        if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) {
+            this->show_save_popup = true;
         }
-        ImGui::EndPopup();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Quit")) {
+            this->window.Close(); // The main loop asks Request_close
+        }
     }
 
-    void UserInterface::Draw_library() {
-        if (ImGui::Begin(LIBRARY_TITLE)) {
-            if (ImGui::CollapsingHeader("Modules", ImGuiTreeNodeFlags_DefaultOpen)) {
-                std::vector<const dCircuit::Module*> modules;
-                for (const auto& [id, module] : this->project.modules) {
-                    modules.push_back(&module);
-                }
-                std::sort(modules.begin(), modules.end(), [this](const auto* left, const auto* right) {
-                    const bool left_is_main = left->id == this->project.main_module;
-                    const bool right_is_main = right->id == this->project.main_module;
-                    if (left_is_main != right_is_main) {
-                        return left_is_main; // The main module is always the first one
-                    }
-                    return std::tie(left->name, left->id) < std::tie(right->name, right->id);
-                });
-                for (const dCircuit::Module* module : modules) {
-                    const std::string name = std::format("{}##{}", module->name, module->id);
-                    if (ImGui::Selectable(name.c_str(), module->id == this->current_module)) {
-                        this->Open_module(module->id);
-                    }
-                }
-            }
-            // Placing components comes with the editor in milestone 4
-            for (const LibraryGroup& group : library_groups) {
-                if (ImGui::CollapsingHeader(group.name, ImGuiTreeNodeFlags_DefaultOpen)) {
-                    for (const char* component : group.components) {
-                        ImGui::TextDisabled("  %s", component);
-                    }
-                }
-            }
+    void UserInterface::Draw_edit_menu() {
+        editor::ModuleEditor* module_editor = this->Get_current_editor();
+        const bool has_components = !module_editor->Get_selection().components.empty();
+        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, module_editor->Can_undo())) {
+            module_editor->Undo();
         }
-        ImGui::End();
+        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, module_editor->Can_redo())) {
+            module_editor->Redo();
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Cut", "Ctrl+X", false, has_components)) {
+            this->Copy(true);
+        }
+        if (ImGui::MenuItem("Copy", "Ctrl+C", false, has_components)) {
+            this->Copy(false);
+        }
+        if (ImGui::MenuItem("Paste", "Ctrl+V", false, !this->document.clipboard.components.empty())) {
+            this->Start_floating(this->document.clipboard);
+        }
+        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, has_components)) {
+            this->Start_floating(module_editor->Copy_selected());
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Rotate", "R", false, has_components)) {
+            module_editor->Rotate();
+        }
+        if (ImGui::MenuItem("Delete", "Del", false, !module_editor->Get_selection().Is_empty())) {
+            module_editor->Delete_selected();
+        }
+        if (ImGui::MenuItem("Select All", "Ctrl+A")) {
+            module_editor->Select_all();
+        }
     }
 
-    void UserInterface::Draw_properties() {
-        if (ImGui::Begin(PROPERTIES_TITLE)) {
-            const auto module = this->project.modules.find(this->current_module);
-            if (module == this->project.modules.end()) {
-                ImGui::TextDisabled("No module is open");
-            } else if (ImGui::BeginTable("properties", 2, ImGuiTableFlags_SizingStretchProp)) {
-                const auto get_port_names = [&](dCircuit::PinDirection direction) {
-                    std::string names;
-                    for (const dCircuit::Component* port : circuit::Get_ports(module->second, direction)) {
-                        const int bit_width = std::get<dCircuit::PortSettings>(port->settings).bit_width;
-                        names += (names.empty() ? "" : "\n") + port->label + (bit_width == 1 ? "" : " [" + std::to_string(bit_width) + "]");
-                    }
-                    return names.empty() ? std::string("-") : names;
-                };
-                Text_row("Module", module->second.name);
-                Text_row("Components", std::to_string(module->second.components.size()));
-                Text_row("Wires", std::to_string(module->second.wires.size()));
-                Text_row("Inputs", get_port_names(dCircuit::PinDirection::INPUT));
-                Text_row("Outputs", get_port_names(dCircuit::PinDirection::OUTPUT));
-                ImGui::EndTable();
-            }
+
+
+    // Panels
+    void UserInterface::Handle_library() {
+        const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->current_module);
+        if (action.new_component) {
+            this->Start_floating(*action.new_component);
+            this->is_dragging_from_library = true;
         }
-        ImGui::End();
+        if (action.open_module != 0) {
+            this->Open_module(action.open_module);
+        }
+        if (action.create_module) {
+            this->Open_module(this->document.Add_module("New Module"));
+        }
     }
 
     void UserInterface::Draw_problems() {
-        const std::string title = this->problems.empty() ? PROBLEMS_TITLE : std::format("Problems ({})###problems", this->problems.size());
+        const std::vector<dCircuit::Problem>& problems = this->document.Get_problems();
+        const std::string title = problems.empty() ? PROBLEMS_TITLE : std::format("Problems ({})###problems", problems.size());
         if (ImGui::Begin(title.c_str())) {
-            if (this->problems.empty()) {
+            if (problems.empty()) {
                 ImGui::TextDisabled("No problems");
             }
             ImGuiListClipper clipper; // Only draws the visible lines, in case there are thousands of problems
-            clipper.Begin(static_cast<int>(this->problems.size()));
+            clipper.Begin(static_cast<int>(problems.size()));
             while (clipper.Step()) {
                 for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
-                    const dCircuit::Problem& problem = this->problems[static_cast<std::size_t>(i)];
+                    const dCircuit::Problem& problem = problems[static_cast<std::size_t>(i)];
                     const bool is_critical = problem.level == dCircuit::ProblemLevel::CRITICAL;
-                    const std::string& module_name = this->project.modules.at(problem.module_id).name;
-                    const std::string text = std::format("{}: {} (in {})##{}", is_critical ? "Error" : "Warning", problem.message, module_name, i);
-                    ImGui::PushStyleColor(ImGuiCol_Text, is_critical ? ERROR_COLOR : WARNING_COLOR);
+                    const std::string& module_name = this->document.Get_project().modules.at(problem.module_id).name;
+                    const std::string text = std::format("{}: {} (in {})###{}", is_critical ? "Error" : "Warning", problem.message, module_name, i);
+                    ImGui::PushStyleColor(ImGuiCol_Text, is_critical ? ERROR_TEXT_COLOR : WARNING_TEXT_COLOR);
                     if (ImGui::Selectable(text.c_str())) {
+                        // Open the module and select what is wrong. A broken wire may be invisible, but it can be deleted like this.
+                        dEditor::Selection selection;
+                        if (problem.wire != 0) {
+                            selection.wires.insert(problem.wire);
+                        } else if (problem.component != 0) {
+                            selection.components.insert(problem.component);
+                        }
                         this->Open_module(problem.module_id);
+                        this->document.Get_editor(problem.module_id).Select(selection);
+                        this->Get_current_tab()->Show_selection();
                     }
                     ImGui::PopStyleColor();
                 }
@@ -343,12 +455,224 @@ namespace ui {
                     ImGui::Text("Zoom: %.0f %%", tab->Get_camera().zoom / render::Camera{}.zoom * 100.0);
                 }
                 ImGui::Separator();
-                ImGui::TextUnformatted(this->project.name.c_str());
-                ImGui::SameLine(0.0f, ImGui::GetFontSize() * 2.0f);
-                ImGui::TextDisabled("Right mouse button: move    Mouse wheel: zoom    F: show everything");
+                const editor::ModuleEditor* module_editor = this->Get_current_editor();
+                if (module_editor != nullptr && !module_editor->Get_message().empty()) {
+                    ImGui::TextColored(ERROR_TEXT_COLOR, "%s", module_editor->Get_message().c_str());
+                    ImGui::Separator();
+                }
+                ImGui::TextDisabled("%s", Get_hint(module_editor));
                 ImGui::EndMenuBar();
             }
         }
         ImGui::End();
+    }
+
+
+
+    // Files
+    bool UserInterface::Open_project(const std::filesystem::path& project_folder, bool is_example) {
+        const std::filesystem::path folder = project_folder.lexically_normal().make_preferred(); // So the same folder always looks the same
+        try {
+            this->document.Open(folder, is_example);
+        } catch (const std::exception& e) {
+            this->file_error = e.what();
+            this->path_text = util::Path_to_text(folder);
+            util::Log_warning("ui/user_interface.cpp", e.what());
+            return false;
+        }
+        util::Log_info("ui/user_interface.cpp", "Opened the project " + util::Path_to_text(folder));
+        this->Show_project();
+        this->Remember_project();
+        return true;
+    }
+
+    void UserInterface::Open_last_project() {
+        for (const std::filesystem::path& folder : std::vector<std::filesystem::path>(this->recent_projects)) {
+            if (std::filesystem::exists(folder / "project.json")) {
+                if (this->Open_project(folder)) {
+                    return;
+                }
+                this->show_open_popup = true; // Shows the error
+                break;
+            }
+        }
+        const std::string error = std::exchange(this->file_error, "");
+        const std::string path = std::exchange(this->path_text, "");
+        this->Open_project(util::Get_asset_path("examples") / "Counter", true);
+        this->file_error = error;
+        this->path_text = path;
+    }
+
+    void UserInterface::Show_project() {
+        this->tabs.clear();
+        this->file_error.clear();
+        this->path_text.clear();
+        this->is_dragging_from_library = false;
+        this->Open_module(this->document.Get_project().main_module);
+    }
+
+    void UserInterface::Ask_to_save(const std::function<void()>& next_action) {
+        if (!this->document.Is_modified()) {
+            next_action();
+            return;
+        }
+        this->after_saving = next_action;
+        this->show_unsaved_popup = true;
+    }
+
+    bool UserInterface::Request_close() {
+        if (!this->document.Is_modified()) {
+            return true;
+        }
+        this->window.Keep_open();
+        if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) { // Maybe it is already asking something
+            this->Ask_to_save([this] {
+                this->document.New_project(); // Nothing is left to save
+                this->window.Close();
+            });
+        }
+        return false;
+    }
+
+    void UserInterface::Save() {
+        if (this->document.Get_folder().empty()) {
+            this->show_save_popup = true;
+            return;
+        }
+        try {
+            this->document.Save();
+            this->Finish_save();
+        } catch (const std::exception& e) {
+            util::Log_error("ui/user_interface.cpp", e.what());
+            this->file_error = e.what();
+            this->path_text = util::Path_to_text(this->document.Get_folder());
+            this->show_save_popup = true; // Maybe another folder works
+        }
+    }
+
+    void UserInterface::Finish_save() {
+        util::Log_info("ui/user_interface.cpp", "Saved the project " + util::Path_to_text(this->document.Get_folder()));
+        this->file_error.clear();
+        this->path_text.clear();
+        this->Remember_project();
+        if (const std::function<void()> next_action = std::exchange(this->after_saving, nullptr)) {
+            next_action();
+        }
+    }
+
+    void UserInterface::Load_recent_projects() {
+        std::ifstream file(Get_recent_projects_path(), std::ios::binary);
+        std::string line;
+        while (std::getline(file, line) && this->recent_projects.size() < MAX_RECENT_PROJECTS) {
+            if (!line.empty()) {
+                this->recent_projects.push_back(util::Text_to_path(line));
+            }
+        }
+    }
+
+    void UserInterface::Remember_project() {
+        const std::filesystem::path folder = this->document.Get_folder();
+        if (folder.empty()) {
+            return; // The example
+        }
+        std::erase(this->recent_projects, folder);
+        this->recent_projects.insert(this->recent_projects.begin(), folder);
+        this->recent_projects.resize(std::min(this->recent_projects.size(), MAX_RECENT_PROJECTS));
+
+        std::ofstream file(Get_recent_projects_path(), std::ios::binary);
+        for (const std::filesystem::path& recent_folder : this->recent_projects) {
+            file << util::Path_to_text(recent_folder) << "\n";
+        }
+    }
+
+
+
+    // Popups
+    void UserInterface::Draw_open_popup() {
+        if (std::exchange(this->show_open_popup, false)) {
+            if (this->path_text.empty()) {
+                this->path_text = util::Path_to_text(this->document.Get_folder());
+            }
+            ImGui::OpenPopup(OPEN_TITLE);
+        }
+        if (!Begin_popup(OPEN_TITLE)) {
+            return;
+        }
+        ImGui::TextUnformatted("Folder of the project (the one with project.json in it):");
+        const bool pressed_enter = Draw_path_field(this->path_text, this->file_error);
+        if (ImGui::Button("Open") || pressed_enter) {
+            if (this->Open_project(util::Text_to_path(this->path_text))) {
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            this->file_error.clear();
+            this->path_text.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    void UserInterface::Draw_save_popup() {
+        if (std::exchange(this->show_save_popup, false)) {
+            if (this->path_text.empty()) {
+                const std::filesystem::path folder = this->document.Get_folder();
+                const std::filesystem::path parent = folder.empty() ? util::Get_home_folder() / "Logic Gate Projects" : folder.parent_path();
+                const std::string name = this->document.Get_project().name;
+                this->path_text = util::Path_to_text(parent / util::Text_to_path(folder.empty() ? name : name + " Copy"));
+            }
+            ImGui::OpenPopup(SAVE_TITLE);
+        }
+        if (!Begin_popup(SAVE_TITLE)) {
+            return;
+        }
+        ImGui::TextUnformatted("New folder for the project. The project gets the same name:");
+        const bool pressed_enter = Draw_path_field(this->path_text, this->file_error);
+        if (ImGui::Button("Save") || pressed_enter) {
+            try {
+                this->document.Save_as(util::Text_to_path(this->path_text));
+                this->Finish_save();
+                ImGui::CloseCurrentPopup();
+            } catch (const std::exception& e) {
+                this->file_error = e.what();
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            this->file_error.clear();
+            this->path_text.clear();
+            this->after_saving = nullptr;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    void UserInterface::Draw_unsaved_popup() {
+        if (std::exchange(this->show_unsaved_popup, false)) {
+            ImGui::OpenPopup(UNSAVED_TITLE);
+        }
+        if (!Begin_popup(UNSAVED_TITLE)) {
+            return;
+        }
+        ImGui::Text("Do you want to save the changes of \"%s\"?", this->document.Get_project().name.c_str());
+        ImGui::Spacing();
+        if (ImGui::Button("Save")) {
+            ImGui::CloseCurrentPopup();
+            this->save_requested = true; // Continues with "after_saving" when it is done
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Don't Save")) {
+            ImGui::CloseCurrentPopup();
+            if (const std::function<void()> next_action = std::exchange(this->after_saving, nullptr)) {
+                next_action();
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            this->after_saving = nullptr;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 }

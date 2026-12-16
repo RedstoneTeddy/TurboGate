@@ -41,7 +41,7 @@ circuit/            Pins, connection rules, editing functions, wire paths, save 
 simulation/         Compiler, simulator, simulation thread
 engine/             Window (GLFW and OpenGL)
 renderer/           Shader, sprites, text, canvas, and the code that turns a module into shapes
-editor/             Selection, tools, undo, clipboard
+editor/             Mouse logic, selection, undo, clipboard, free ways for wires, the open project
 ui/                 ImGui panels and the canvas tabs
 utilities/          Log, files
 benchmark/          Own program: measures simulation speed (make benchmark)
@@ -50,7 +50,7 @@ test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
 assets/             Sprites, shaders, fonts, example project
 ```
 
-**The most important rule:** `circuit/` and `simulation/` never include OpenGL, GLFW or ImGui. Only then can the benchmark and the tests run without a window.
+**The most important rule:** `circuit/`, `simulation/` and `editor/` never include OpenGL, GLFW or ImGui. Only then can the benchmark and the tests run without a window.
 
 
 ## 3. Code style
@@ -486,7 +486,9 @@ namespace dSim {
 }
 ```
 
-In the first version you can only edit while the simulation is stopped. Editing a running circuit is possible later, but then we have to decide what happens to the old state.
+While the simulation runs or is paused, the circuit can not be edited. You can only use switches and buttons.
+
+The simulation runs in the normal canvas. There is also a **full-window mode**: the library, properties and problems disappear, and only the circuit is left to interact with. `Esc` goes back.
 
 
 ## 7. Window and rendering
@@ -558,7 +560,7 @@ Measured in milestone 3, on your PC: 100 000 gates with 199 200 wires take 1.3 m
 
 ### 7.4 Wires
 
-A wire without bend points finds a simple way by itself (`circuit/wire_path`). It does not know the other wires, so two different signals can lie on top of each other. With bend points you decide the way yourself.
+A wire without bend points finds a simple way by itself (`circuit/wire_path`). It does not know the other wires. If two different signals would lie on top of each other, the editor adds bend points when you connect them (see chapter 8).
 
 ### 7.5 Colors
 
@@ -578,42 +580,38 @@ The gates use the curved American shapes, drawn as pixel art in `assets/gates/`.
 
 ## 8. Editor
 
-```cpp
-// data_classes/data_editor.hpp
-#include <cstdint>
-#include <unordered_set>
-#include <vector>
+The editor is split in two. `editor/` does the work and knows nothing about the window, so the tests can use it with a simulated mouse. `ui/` gives it the mouse and the keyboard, and draws the result.
 
-namespace dEditor {
+| Part | What |
+|---|---|
+| `editor/document` | The open project: open, save, was it changed, list of problems |
+| `editor/module_editor` | One per module: what the mouse does, selection, undo |
+| `editor/actions` | Bigger changes: move, rotate, delete, copy, insert |
+| `editor/geometry` | Where is everything? Finds what is below the mouse |
+| `editor/routing` | Finds a free way for new wires |
+| `data_classes/data_editor.hpp` | Selection, clipboard, the wire that is being drawn... |
 
-    enum class Tool : std::uint8_t {
-        SELECT,   // Click, drag, selection box
-        PLACE,    // A new component hangs on the mouse
-        WIRE,     // Draw a wire from a pin
-        PAN
-    };
+How it works:
 
-    struct Selection {
-        std::unordered_set<dCircuit::ComponentId> components;
-        std::unordered_set<dCircuit::WireId> wires;
-    };
+| Input | Does |
+|---|---|
+| Drag or click in the library | New component hangs on the mouse. Shift places more than one |
+| Drag from pin to pin, or click both | New wire. Clicks in between add corners |
+| Drag from a wire | New wire with the same signal |
+| Drag a selected wire | Moves this piece of it |
+| Drag a component, or the arrow keys | Moves the selection, the wires follow |
+| Drag on an empty place | Selection box |
+| Double-click on a module | Opens it |
+| `R`, `Del`, `Esc`, `F` | Rotate, delete, cancel, show everything |
+| `Ctrl` + `Z` `Y` `C` `X` `V` `D` `A` | Undo, redo, copy, cut, paste, duplicate, select all |
+| `Ctrl` + `N` `O` `S` | New, open, save |
 
-    struct Clipboard { // Components and the wires between them
-        std::vector<dCircuit::Component> components;
-        std::vector<dCircuit::Wire> wires;
-    };
-
-    struct UndoHistory { // One per module
-        std::vector<dCircuit::Module> undo_steps;
-        std::vector<dCircuit::Module> redo_steps;
-    };
-}
-```
-
-- **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps.
-- **Connecting many wires at once** (pasting) needs a faster check than `Add_wire`. It looks at all wires every time, so building the 100k gate test took 86 seconds. For single wires it does not matter.
-- **Make a module from a selection:** the selected parts move into a new module. Every wire that crosses the border of the selection becomes a pin, and an instance of the module takes the old place.
+- **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps, and to fewer for huge modules.
+- **Wires do not lie on top of each other:** when you connect or move something, the editor looks for a free way (`editor/routing`). If you add corners yourself, it does not change them. It does not know rotated components yet, so add corners there.
+- **Huge modules are slow to edit:** while dragging, everything is calculated again for every step. With 100 000 gates in one single module, this takes 0.3 seconds. With a few hundred gates you do not notice it.
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
+- **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
+- **Make a module from a selection** (milestone 6): the selected parts move into a new module. Every wire that crosses the border of the selection becomes a pin, and an instance of the module takes the old place.
 
 
 ## 9. Files
@@ -644,9 +642,9 @@ Every milestone ends with something you can try out.
 | **1** (done) | **Simulator core.** Compiled circuit, event-driven simulator, RAM/ROM, tests and benchmark. No window. Circuits are built in C++ code. | Adder, SR latch, flip-flop, counter and RAM pass their tests. We have real speed numbers for 1k, 10k and 100k gates. |
 | **2** (done) | **Circuit and compiler.** Circuit data, pins, validation, modules, Splitter/Merger, save and load. | A counter built from nested modules is loaded from a file and runs correctly. |
 | **3** (done) | **Window and canvas.** Window, ImGui layout, camera, shapes, lines, text. | A loaded circuit is visible, and 100k gates can be moved and zoomed at 60 fps. |
-| **4** | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
-| **5** | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances. | You flip a switch and see the signal travel through the circuit. |
-| **6** | **Modules in the editor.** Library, tabs, module from selection, Problems panel. | You can build a 16-bit ALU from your own modules. |
+| **4** (done) | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
+| **5** | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
+| **6** | **Modules in the editor.** Module from selection, deleting modules, sorting pins. (New modules, tabs and the Problems panel already work.) | You can build a 16-bit ALU from your own modules. |
 | **7** | **Comfort and speed.** Tests per module, memory viewer, optimizations from 5.6. | You build your computer, and we improve what is actually slow. |
 
 

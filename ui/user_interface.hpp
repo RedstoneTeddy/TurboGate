@@ -1,14 +1,16 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "../data_classes/data_circuit.hpp"
+#include "../editor/document.hpp"
 #include "../engine/window.hpp"
 #include "../renderer/canvas_renderer.hpp"
 #include "canvas_tab.hpp"
+#include "properties_panel.hpp"
 
 namespace ui {
 
@@ -22,38 +24,63 @@ namespace ui {
         UserInterface(const UserInterface&) = delete;
         UserInterface& operator=(const UserInterface&) = delete;
 
-        bool Open_project(const std::filesystem::path& folder); // Returns false if it failed. The old project stays open then.
-        void Open_module(dCircuit::ModuleId module_id);         // In a new tab, or in the old one if it is already open
+        bool Open_project(const std::filesystem::path& project_folder, bool is_example = false); // Returns false if it failed. The old project stays open then.
+        void Open_last_project();                       // Or the example, if there is no last one
+        void Open_module(dCircuit::ModuleId module_id); // In a new tab, or in the old one if it is already open
 
         void Draw_frame(); // Draws into the current framebuffer
 
+        // Returns true if the program can be closed now. If something is not saved, it asks the user first.
+        bool Request_close();
+
         const std::vector<std::unique_ptr<CanvasTab>>& Get_tabs() const { return this->tabs; }
+        editor::Document& Get_document() { return this->document; }
 
     private:
         void Create_default_layout(unsigned int dock_space);
+        void Handle_shortcuts();
         void Draw_menu();
-        void Draw_open_popup();
-        void Draw_library();
-        void Draw_properties();
+        void Draw_file_menu();
+        void Draw_edit_menu();
+        void Handle_library();
         void Draw_problems();
         void Draw_status_bar();
-        CanvasTab* Get_current_tab(); // The last one that was used, or nullptr
+        void Draw_open_popup();
+        void Draw_save_popup();
+        void Draw_unsaved_popup();
+
+        CanvasTab* Get_current_tab();                // The last one that was used, or nullptr
+        editor::ModuleEditor* Get_current_editor();
+        void Start_floating(const dEditor::Fragment& fragment);
+        void Copy(bool delete_original);
+
+        // Files
+        void Show_project();                                           // After another project was opened
+        void Ask_to_save(const std::function<void()>& next_action);    // Does the action now, or after the user has decided
+        void Save();                                                   // Asks for a folder if there is none
+        void Finish_save();                                            // Continues with what the user wanted to do before
+        void Remember_project();
+        void Load_recent_projects();
 
         engine::Window& window;
         std::string layout_path; // ImGui only stores a pointer to this
         render::CanvasRenderer renderer;
-
-        dCircuit::Project project;
-        std::filesystem::path project_folder;
-        std::vector<dCircuit::Problem> problems;
+        editor::Document document;
 
         std::vector<std::unique_ptr<CanvasTab>> tabs;
         dCircuit::ModuleId current_module = 0;
         unsigned int canvas_dock_id = 0;
-
+        PropertiesPanel properties;
+        bool is_dragging_from_library = false; // The mouse button is still down
         bool show_grid = true;
+
+        std::vector<std::filesystem::path> recent_projects; // The newest one is the first
+        std::function<void()> after_saving;                 // What to do when the question about unsaved changes is answered
+        bool save_requested = false;                        // Saving waits until the panels were drawn
         bool show_open_popup = false;
-        std::string open_path; // What the user typed
-        std::string open_error;
+        bool show_save_popup = false;
+        bool show_unsaved_popup = false;
+        std::string path_text; // What the user typed in a popup
+        std::string file_error;
     };
 }
