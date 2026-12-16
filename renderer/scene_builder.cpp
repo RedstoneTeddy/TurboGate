@@ -1,0 +1,338 @@
+#include "scene_builder.hpp"
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <map>
+#include <set>
+#include <string>
+#include <tuple>
+#include <utility>
+
+#include "../circuit/pins.hpp"
+#include "../circuit/validation.hpp"
+#include "../circuit/wire_path.hpp"
+#include "sprites.hpp"
+
+using dCircuit::Component;
+using dCircuit::ComponentType;
+using dCircuit::GridPos;
+using dCircuit::PinDirection;
+using dCircuit::PinInfo;
+using dCircuit::Rotation;
+
+// "Library-private" functions
+namespace {
+    const render::Color DARK = {48, 44, 46}; // Same color as the outline of the sprites
+    const render::Color TEXT_COLOR = {35, 35, 45};
+    const render::Color PIN_TEXT_COLOR = {95, 95, 110};
+    const render::Color WIRE_COLOR = {110, 112, 122};
+    const render::Color BUS_COLOR = {62, 98, 168}; // Cables with more than 1 bit
+    const render::Color ERROR_COLOR = {215, 40, 40};
+    const render::Color BLOCK_COLOR = {240, 241, 245};
+    const render::Color MODULE_COLOR = {222, 233, 250};
+    const render::Color PORT_COLOR = {228, 244, 228};
+    const render::Color MEMORY_COLOR = {250, 239, 218};
+    const render::Color LAMP_COLOR = {255, 250, 205};
+
+    const float WIRE_THICKNESS = 0.2f;
+    const float BUS_THICKNESS = 0.4f;
+    const float PIN_SIZE = 0.5f;
+    const float TEXT_SIZE = 1.1f;
+    const float PIN_TEXT_SIZE = 0.75f;
+    const std::size_t MAX_WIRES_FOR_JUNCTIONS = 100; // More wires at one output would take too long
+
+    float Get_thickness(int bit_width) {
+        return bit_width == 1 ? WIRE_THICKNESS : BUS_THICKNESS;
+    }
+
+    glm::vec2 To_vec2(const GridPos& pos) {
+        return glm::vec2(pos.x, pos.y);
+    }
+
+    class SceneBuilder {
+    public:
+        SceneBuilder(const dCircuit::Project& project, const dCircuit::Module& module, const render::Font& font)
+            : project(project), module(module), font(font) {}
+
+        render::CanvasScene Build() {
+            for (const auto& [id, component] : this->module.components) {
+                if (circuit::Check_settings(component).empty()) {
+                    this->Add_component(component);
+                }
+            }
+            this->Add_wires();
+            if (this->min.x <= this->max.x) { // Not true if the module is empty
+                this->scene.min = this->min;
+                this->scene.max = this->max;
+            }
+            return std::move(this->scene);
+        }
+
+    private:
+        // Where is this position of an unrotated component on the canvas?
+        static glm::vec2 To_canvas(const Component& component, const glm::vec2& size, const glm::vec2& pos) {
+            const glm::vec2 corner = To_vec2(component.pos);
+            switch (component.rotation) {
+                case Rotation::down: return corner + glm::vec2(size.y - pos.y, pos.x);
+                case Rotation::left: return corner + size - pos;
+                case Rotation::up: return corner + glm::vec2(pos.y, size.x - pos.x);
+                default: return corner + pos;
+            }
+        }
+
+        void Add_to_bounds(const glm::vec2& pos) {
+            this->min = glm::min(this->min, pos);
+            this->max = glm::max(this->max, pos);
+        }
+
+        void Add_line(const glm::vec2& start, const glm::vec2& end, float thickness, const render::Color& color) {
+            this->scene.lines.push_back(render::LineInstance{start, end, thickness, color});
+        }
+
+        void Add_text(const std::string& text, const glm::vec2& pos, float size, render::TextAlignment alignment, const render::Color& color, float max_width) {
+            this->font.Add_text(this->scene.glyphs, text, pos, size, alignment, color, max_width);
+        }
+
+
+
+        // Components
+        void Add_component(const Component& component) {
+            const std::vector<PinInfo> pins = circuit::Get_pins(this->project, component);
+            const glm::vec2 size = To_vec2(circuit::Get_size(this->project, component));
+            const bool is_turned = component.rotation == Rotation::down || component.rotation == Rotation::up;
+            const glm::vec2 canvas_size = is_turned ? glm::vec2(size.y, size.x) : size;
+            const glm::vec2 corner = To_vec2(component.pos);
+            this->Add_to_bounds(corner - glm::vec2(0.0f, 1.5f)); // With space for the title
+            this->Add_to_bounds(corner + canvas_size);
+
+            std::string title = component.label;
+            if (const auto sprite = render::Get_sprite(component.type)) {
+                this->Add_gate_lines(component, size);
+                this->scene.sprites.push_back(render::SpriteInstance{corner, canvas_size, *sprite, static_cast<std::uint32_t>(component.rotation)});
+            } else if (component.type == ComponentType::SPLITTER || component.type == ComponentType::MERGER) {
+                this->Add_cable_component(component, size, pins);
+            } else {
+                title = this->Add_block(component, corner, canvas_size, pins);
+            }
+            if (!title.empty()) {
+                const glm::vec2 title_pos = corner + glm::vec2(canvas_size.x * 0.5f, -0.75f);
+                this->Add_text(title, title_pos, TEXT_SIZE, render::TextAlignment::CENTER, TEXT_COLOR, std::max(canvas_size.x * 2.0f, 8.0f));
+            }
+
+            for (const PinInfo& pin : pins) {
+                const bool is_bus = pin.bit_width > 1;
+                const float pin_size = is_bus ? PIN_SIZE * 1.3f : PIN_SIZE;
+                this->scene.pins.push_back(render::ShapeInstance{
+                    To_vec2(pin.pos) - pin_size * 0.5f, glm::vec2(pin_size), pin_size * 0.5f, 0.1f, render::Color{255, 255, 255}, is_bus ? BUS_COLOR : DARK
+                });
+                this->Add_to_bounds(To_vec2(pin.pos));
+                this->pin_lookup[{pin.ref.component, pin.ref.direction, pin.ref.pin}] = pin;
+            }
+        }
+
+        // The sprites only have lines for 1 or 2 inputs. Everything else is drawn here, below the sprite.
+        void Add_gate_lines(const Component& component, const glm::vec2& size) {
+            const float back_x = 0.5f; // The back of the gate in the sprite
+            const float line_width = 0.25f;
+            const int input_count = std::get<dCircuit::GateSettings>(component.settings).input_count;
+            if (input_count < 3) {
+                return;
+            }
+
+            const int half = input_count / 2;
+            const float middle = size.y * 0.5f;
+            for (int y = -half; y <= half; y++) {
+                if (y == 0 && input_count % 2 == 0) {
+                    continue; // No pin in the middle
+                }
+                const float pin_y = middle + static_cast<float>(y);
+                const float end_x = y == 0 ? 1.1f : back_x; // The back of an OR is curved, so this line is longer
+                this->Add_line(To_canvas(component, size, {0.0f, pin_y}), To_canvas(component, size, {end_x, pin_y}), line_width, DARK);
+            }
+            if (input_count > 3) { // Make the back longer, so it reaches all inputs
+                const float back_top = middle - static_cast<float>(half);
+                const float back_bottom = middle + static_cast<float>(half);
+                this->Add_line(To_canvas(component, size, {back_x, back_top}), To_canvas(component, size, {back_x, 0.6f}), line_width, DARK);
+                this->Add_line(To_canvas(component, size, {back_x, size.y - 0.6f}), To_canvas(component, size, {back_x, back_bottom}), line_width, DARK);
+            }
+        }
+
+        // SPLITTER and MERGER: a thick bar with all cables connected to it
+        void Add_cable_component(const Component& component, const glm::vec2& size, const std::vector<PinInfo>& pins) {
+            const float bar_x = size.x * 0.5f;
+            this->Add_line(To_canvas(component, size, {bar_x, 0.7f}), To_canvas(component, size, {bar_x, size.y - 0.7f}), 0.5f, DARK);
+
+            const PinDirection part_direction = component.type == ComponentType::SPLITTER ? PinDirection::OUTPUT : PinDirection::INPUT;
+            for (const PinInfo& pin : pins) {
+                const bool is_part = pin.ref.direction == part_direction;
+                const float pin_x = pin.ref.direction == PinDirection::INPUT ? 0.0f : size.x;
+                const float pin_y = static_cast<float>(pin.ref.pin) + 1.0f;
+                const glm::vec2 start = To_canvas(component, size, {pin_x, pin_y});
+                const glm::vec2 end = To_canvas(component, size, {bar_x, pin_y});
+                this->Add_line(start, end, Get_thickness(pin.bit_width), pin.bit_width == 1 ? WIRE_COLOR : BUS_COLOR);
+                if (is_part) {
+                    const glm::vec2 offset = start.x == end.x ? glm::vec2(-0.42f, 0.0f) : glm::vec2(0.0f, -0.42f); // Next to the cable
+                    const glm::vec2 text_pos = (start + end) * 0.5f + offset;
+                    this->Add_text(pin.name, text_pos, 0.5f, render::TextAlignment::CENTER, PIN_TEXT_COLOR, 0.8f);
+                }
+            }
+        }
+
+        // Everything that is just a box. Returns the title, which is drawn above it.
+        std::string Add_block(const Component& component, const glm::vec2& corner, const glm::vec2& size, const std::vector<PinInfo>& pins) {
+            std::string title = component.label;
+            std::string text; // Inside of the box
+            render::Color color = BLOCK_COLOR;
+            float radius = 0.3f;
+
+            switch (component.type) {
+                case ComponentType::CONSTANT:
+                    text = std::to_string(std::get<dCircuit::ConstantSettings>(component.settings).value);
+                    break;
+                case ComponentType::CLOCK: text = "Clock"; break;
+                case ComponentType::SWITCH: text = "Switch"; break;
+                case ComponentType::BUTTON: text = "Button"; break;
+                case ComponentType::LAMP:
+                    text = "Lamp";
+                    color = LAMP_COLOR;
+                    radius = std::min(size.x, size.y) * 0.5f;
+                    break;
+                case ComponentType::NUMBER_DISPLAY: text = "Number"; break;
+                case ComponentType::MODULE_INPUT:
+                case ComponentType::MODULE_OUTPUT:
+                    text = component.label.empty() ? "?" : component.label;
+                    title = "";
+                    color = PORT_COLOR;
+                    radius = std::min(size.x, size.y) * 0.5f;
+                    break;
+                case ComponentType::RAM:
+                case ComponentType::ROM: {
+                    const auto& settings = std::get<dCircuit::MemorySettings>(component.settings);
+                    const std::string name = component.type == ComponentType::RAM ? "RAM " : "ROM ";
+                    const std::string memory_size = name + std::to_string(1 << settings.address_bits) + " x " + std::to_string(settings.data_bits);
+                    title = title.empty() ? memory_size : title + " (" + memory_size + ")";
+                    color = MEMORY_COLOR;
+                    break;
+                }
+                case ComponentType::MODULE: {
+                    const auto inner = this->project.modules.find(std::get<dCircuit::ModuleSettings>(component.settings).module_id);
+                    const std::string name = inner == this->project.modules.end() ? "Missing module" : inner->second.name;
+                    title = title.empty() ? name : title + " (" + name + ")";
+                    color = MODULE_COLOR;
+                    break;
+                }
+                default: break;
+            }
+
+            this->scene.shapes.push_back(render::ShapeInstance{corner, size, radius, 0.2f, color, DARK});
+            if (!text.empty()) {
+                this->Add_text(text, corner + size * 0.5f, TEXT_SIZE * 0.9f, render::TextAlignment::CENTER, TEXT_COLOR, size.x - 1.0f);
+            }
+
+            // The names of the pins, inside of the box next to the pin
+            for (const PinInfo& pin : pins) {
+                const glm::vec2 pos = To_vec2(pin.pos);
+                const float max_width = size.x * 0.5f - 0.8f;
+                if (pos.x == corner.x) {
+                    this->Add_text(pin.name, pos + glm::vec2(0.5f, 0.0f), PIN_TEXT_SIZE, render::TextAlignment::LEFT, PIN_TEXT_COLOR, max_width);
+                } else if (pos.x == corner.x + size.x) {
+                    this->Add_text(pin.name, pos - glm::vec2(0.5f, 0.0f), PIN_TEXT_SIZE, render::TextAlignment::RIGHT, PIN_TEXT_COLOR, max_width);
+                } else { // Top or bottom, because the component is rotated
+                    const float direction = pos.y == corner.y ? 1.0f : -1.0f;
+                    this->Add_text(pin.name, pos + glm::vec2(0.0f, 0.7f * direction), PIN_TEXT_SIZE, render::TextAlignment::CENTER, PIN_TEXT_COLOR, 0.9f);
+                }
+            }
+            return title;
+        }
+
+
+
+        // Wires
+        void Add_wires() {
+            struct OutputWires {
+                int bit_width = 1;
+                std::vector<std::vector<GridPos>> paths;
+            };
+            std::map<std::pair<dCircuit::ComponentId, std::uint32_t>, OutputWires> outputs;
+
+            for (const auto& [id, wire] : this->module.wires) {
+                const auto from = this->pin_lookup.find({wire.from.component, wire.from.direction, wire.from.pin});
+                const auto to = this->pin_lookup.find({wire.to.component, wire.to.direction, wire.to.pin});
+                if (from == this->pin_lookup.end() || to == this->pin_lookup.end()) {
+                    continue; // Nobody knows where this wire ends. It is in the list of problems.
+                }
+                const int bit_width = from->second.bit_width;
+                const bool is_broken = bit_width != to->second.bit_width;
+                const render::Color color = is_broken ? ERROR_COLOR : (bit_width == 1 ? WIRE_COLOR : BUS_COLOR);
+
+                const std::vector<GridPos> path = circuit::Get_wire_path(from->second.pos, to->second.pos, wire.bend_points);
+                for (std::size_t i = 0; i + 1 < path.size(); i++) {
+                    this->Add_line(To_vec2(path[i]), To_vec2(path[i + 1]), Get_thickness(bit_width), color);
+                }
+                for (const GridPos& point : path) {
+                    this->Add_to_bounds(To_vec2(point));
+                }
+                OutputWires& output = outputs[{wire.from.component, wire.from.pin}];
+                output.bit_width = bit_width;
+                output.paths.push_back(path);
+            }
+
+            for (const auto& [pin, output] : outputs) {
+                if (output.paths.size() > 1 && output.paths.size() <= MAX_WIRES_FOR_JUNCTIONS) {
+                    this->Add_junctions(output.paths, output.bit_width);
+                }
+            }
+        }
+
+        // Draws a dot where wires of the same output split up. Without it, this looks like two wires crossing each other.
+        void Add_junctions(const std::vector<std::vector<GridPos>>& paths, int bit_width) {
+            std::set<std::pair<int, int>> points;
+            for (const auto& path : paths) {
+                for (std::size_t i = 1; i + 1 < path.size(); i++) { // Without the pins
+                    points.insert({path[i].x, path[i].y});
+                }
+            }
+
+            for (const auto& [x, y] : points) {
+                std::array<bool, 4> has_line = {}; // Right, left, down, up
+                for (const auto& path : paths) {
+                    for (std::size_t i = 0; i + 1 < path.size(); i++) {
+                        const int min_x = std::min(path[i].x, path[i + 1].x);
+                        const int max_x = std::max(path[i].x, path[i + 1].x);
+                        const int min_y = std::min(path[i].y, path[i + 1].y);
+                        const int max_y = std::max(path[i].y, path[i + 1].y);
+                        if (x < min_x || x > max_x || y < min_y || y > max_y) {
+                            continue; // The point is not on this line
+                        }
+                        has_line[0] = has_line[0] || max_x > x;
+                        has_line[1] = has_line[1] || min_x < x;
+                        has_line[2] = has_line[2] || max_y > y;
+                        has_line[3] = has_line[3] || min_y < y;
+                    }
+                }
+                if (std::count(has_line.begin(), has_line.end(), true) >= 3) {
+                    const float size = Get_thickness(bit_width) * 2.6f;
+                    const render::Color color = bit_width == 1 ? WIRE_COLOR : BUS_COLOR;
+                    this->scene.pins.push_back(render::ShapeInstance{glm::vec2(x, y) - size * 0.5f, glm::vec2(size), size * 0.5f, 0.0f, color, color});
+                }
+            }
+        }
+
+        const dCircuit::Project& project;
+        const dCircuit::Module& module;
+        const render::Font& font;
+        render::CanvasScene scene;
+        std::map<std::tuple<dCircuit::ComponentId, PinDirection, std::uint32_t>, PinInfo> pin_lookup;
+        glm::vec2 min{std::numeric_limits<float>::max()};
+        glm::vec2 max{std::numeric_limits<float>::lowest()};
+    };
+}
+
+
+namespace render {
+
+    CanvasScene Build_scene(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font) {
+        return SceneBuilder(project, module, font).Build();
+    }
+}

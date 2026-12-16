@@ -1,0 +1,41 @@
+#include "file_handler.hpp"
+
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+
+#ifdef _WIN32
+    #define WIN32_LEAN_AND_MEAN
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+#endif
+
+namespace util {
+
+    std::string Read_file(const std::filesystem::path& file_path) {
+        std::ifstream file(file_path, std::ios::binary);
+        if (!file.is_open()) {
+            throw std::runtime_error("Failed to open file: " + file_path.string());
+        }
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        return buffer.str();
+    }
+
+    std::filesystem::path Get_program_folder() {
+        #ifdef _WIN32
+            std::wstring path(32768, L'\0'); // The longest path Windows allows
+            const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+            path.resize(length);
+            return std::filesystem::path(path).parent_path();
+        #else
+            return std::filesystem::read_symlink("/proc/self/exe").parent_path();
+        #endif
+    }
+
+    std::filesystem::path Get_asset_path(const std::string& name) {
+        return Get_program_folder() / "assets" / name;
+    }
+}

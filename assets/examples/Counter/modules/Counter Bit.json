@@ -1,0 +1,26 @@
+{
+    "format_version": 1,
+    "id": "be5230606bdee2dd",
+    "name": "Counter Bit",
+    "next_id": 17,
+    "components": [
+        {"id":1,"type":"MODULE_INPUT","pos":[0,1],"rotation":"right","label":"Carry In","bit_width":1,"order":0},
+        {"id":2,"type":"MODULE_INPUT","pos":[0,4],"rotation":"right","label":"Not Reset","bit_width":1,"order":1},
+        {"id":3,"type":"MODULE_INPUT","pos":[0,8],"rotation":"right","label":"Clock","bit_width":1,"order":2},
+        {"id":4,"type":"MODULE_OUTPUT","pos":[46,0],"rotation":"right","label":"Q","bit_width":1,"order":0},
+        {"id":5,"type":"MODULE_OUTPUT","pos":[46,4],"rotation":"right","label":"Carry Out","bit_width":1,"order":1},
+        {"id":6,"type":"MODULE","pos":[10,0],"rotation":"right","label":"","module":"b5e316d1d3e17041"},
+        {"id":7,"type":"AND","pos":[22,0],"rotation":"right","label":"","bit_width":1,"input_count":2},
+        {"id":8,"type":"MODULE","pos":[32,0],"rotation":"right","label":"","module":"40c33fa332b8ec8c"}
+    ],
+    "wires": [
+        {"id":9,"from":[8,3],"to":[6,1],"bend_points":[[42,1],[42,-3],[8,-3],[8,1]]},
+        {"id":10,"from":[1,0],"to":[6,2],"bend_points":[]},
+        {"id":11,"from":[6,3],"to":[7,0],"bend_points":[]},
+        {"id":12,"from":[2,0],"to":[7,1],"bend_points":[[20,5],[20,3]]},
+        {"id":13,"from":[7,0],"to":[8,1],"bend_points":[[28,2],[28,1]]},
+        {"id":14,"from":[3,0],"to":[8,2],"bend_points":[[30,9],[30,2]]},
+        {"id":15,"from":[8,3],"to":[4,0],"bend_points":[]},
+        {"id":16,"from":[6,4],"to":[5,0],"bend_points":[[19,2],[19,7],[44,7],[44,5]]}
+    ]
+}

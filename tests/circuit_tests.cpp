@@ -11,6 +11,7 @@
 #include "../circuit/pins.hpp"
 #include "../circuit/project_file.hpp"
 #include "../circuit/validation.hpp"
+#include "../circuit/wire_path.hpp"
 #include "../simulation/compiler.hpp"
 #include "../simulation/event_simulator.hpp"
 #include "../simulation/memory_file.hpp"
@@ -578,6 +579,37 @@ namespace {
             Test_random_project(seed);
         }
     }
+
+    // Every wire has to start and end at its pins, and must never go diagonally
+    void Test_wire_paths() {
+        std::mt19937 random(1);
+        const auto random_pos = [&random]() {
+            return GridPos{static_cast<int>(random() % 21) - 10, static_cast<int>(random() % 21) - 10};
+        };
+        for (int i = 0; i < 20000; i++) {
+            const GridPos from = random_pos();
+            const GridPos to = random_pos();
+            std::vector<GridPos> bend_points(random() % 4);
+            for (GridPos& point : bend_points) {
+                point = random_pos();
+            }
+            const std::vector<GridPos> path = circuit::Get_wire_path(from, to, bend_points);
+            Check("path starts at the output", path.front() == from);
+            Check("path ends at the input", path.back() == to);
+            for (std::size_t k = 0; k + 1 < path.size(); k++) {
+                Check("line is horizontal or vertical", (path[k].x == path[k + 1].x) != (path[k].y == path[k + 1].y));
+            }
+            for (const GridPos& point : bend_points) {
+                bool is_on_path = path.front() == point;
+                for (std::size_t k = 0; k + 1 < path.size(); k++) {
+                    const auto [min_x, max_x] = std::minmax(path[k].x, path[k + 1].x);
+                    const auto [min_y, max_y] = std::minmax(path[k].y, path[k + 1].y);
+                    is_on_path = is_on_path || (point.x >= min_x && point.x <= max_x && point.y >= min_y && point.y <= max_y);
+                }
+                Check("path goes through the bend point", is_on_path);
+            }
+        }
+    }
 }
 
 
@@ -590,6 +622,7 @@ std::vector<Test> Get_circuit_tests() {
         {"Reorder the pins of a module", Test_reorder_module_pins},
         {"Cable loops", Test_cable_loops},
         {"RAM and ROM components", Test_memory_components},
-        {"Random projects", Test_random_projects}
+        {"Random projects", Test_random_projects},
+        {"Wire paths", Test_wire_paths}
     };
 }

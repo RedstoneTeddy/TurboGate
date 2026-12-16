@@ -37,17 +37,17 @@ Rules of the simulation:
 ```
 main.cpp            Window, main loop
 data_classes/       Plain data: enums and structs, almost no logic
-circuit/            Pins, connection rules, editing functions, save and load
+circuit/            Pins, connection rules, editing functions, wire paths, save and load
 simulation/         Compiler, simulator, simulation thread
-engine/             Window, callbacks, input, time
-renderer/           Shader, camera, shapes, text, canvas
+engine/             Window (GLFW and OpenGL)
+renderer/           Shader, sprites, text, canvas, and the code that turns a module into shapes
 editor/             Selection, tools, undo, clipboard
-ui/                 ImGui panels: library, properties, toolbar, problems
+ui/                 ImGui panels and the canvas tabs
 utilities/          Log, files
 benchmark/          Own program: measures simulation speed (make benchmark)
 tests/              Own program: checks that circuits behave correctly (make tests)
 test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
-assets/             Shaders, fonts
+assets/             Sprites, shaders, fonts, example project
 ```
 
 **The most important rule:** `circuit/` and `simulation/` never include OpenGL, GLFW or ImGui. Only then can the benchmark and the tests run without a window.
@@ -495,11 +495,11 @@ In the first version you can only edit while the simulation is stopped. Editing 
 
 | Part | Plan |
 |---|---|
-| `window`, `callbacks` | Same structure, OpenGL 4.3 core, but with MSAA on and without the global objects |
+| `window`, `callbacks` | One small `Window` class with OpenGL 4.3 core, without the global objects |
 | `shader` | Almost unchanged. Uniform locations are cached instead of asked for every time |
 | `mesh`, `file_handler`, `log_handler` | Almost unchanged |
-| `time` | Frame limiter stays, the performance measurement becomes smaller |
-| `input` | ImGui tells us first if it wants the mouse or keyboard, the rest goes to the editor |
+| `time` | Not needed, because VSync limits the frames and ImGui counts them |
+| `input` | Not needed, because ImGui already knows everything about mouse and keyboard |
 | `renderer`, `text_drawer` | New, see below |
 
 The old renderer was right for a pixel-art game, but three things do not fit here:
@@ -534,66 +534,37 @@ ImGui (docking version) draws everything around the canvas. It is a library of s
 
 The canvas is drawn into a texture, and ImGui shows this texture inside a tab. We use **instancing**: one small struct per shape, and the GPU makes the quad out of it.
 
-```cpp
-// renderer/canvas_types.hpp
-#include <cstdint>
-#include <glm/glm.hpp>
+The structs are in `renderer/canvas_types.hpp`. Every list is one draw call, and they are drawn in this order:
 
-namespace render {
+| List | What |
+|---|---|
+| `LineInstance` | One straight piece of a wire. Multi-bit cables are thicker and blue |
+| `ShapeInstance` | A box with round corners and a border: switches, modules, RAM... |
+| `SpriteInstance` | A gate, with its rotation |
+| `ShapeInstance` (pins) | Pins and the dots where a wire splits up |
+| `GlyphInstance` | One letter |
 
-    enum class CanvasLayer {
-        GRID,
-        WIRES,
-        COMPONENTS,
-        PINS,
-        TEXT,
-        OVERLAY, // Selection box, wire that is being drawn
-        COUNT
-    };
-
-    struct ShapeInstance { // Gate bodies, pins, lamps. The shader rounds the corners
-        glm::vec2 pos;     // In grid units
-        glm::vec2 size;
-        std::uint32_t color;         // RGBA, 8 bits each
-        float corner_radius;         // Half of the size = circle
-        std::uint32_t signal_index;  // Which signal colors this shape, 0 = none
-    };
-
-    struct LineInstance { // One straight piece of a wire
-        glm::vec2 start;
-        glm::vec2 end;
-        float thickness;             // Multi-bit cables are thicker
-        std::uint32_t signal_index;
-    };
-
-    struct GlyphInstance { // One letter
-        glm::vec2 pos;
-        glm::vec2 size;
-        glm::vec2 uv_min; // Position in the font texture
-        glm::vec2 uv_max;
-        std::uint32_t color;
-    };
-
-    struct Camera { // One per open tab
-        glm::dvec2 center{0.0, 0.0}; // In grid units
-        double zoom = 20.0;          // Pixels per grid unit
-    };
-}
-```
+`renderer/scene_builder` turns a module into these lists. There is no MSAA: the shaders calculate smooth edges themselves.
 
 This is what makes it fast:
 
 - **Moving and zooming** only changes the camera uniform. No shape is uploaded again.
-- **Changing signals** only updates one small buffer with the state of each visible signal. The shader looks up the color with `signal_index`.
+- **Changing signals** (milestone 5) only updates one small buffer with the state of each visible signal. The shader looks up the color with a `signal_index`, which we add to the lines and shapes then.
 - **Shapes are uploaded again** only when you edit something.
-- **Text** uses one font texture with all letters (made with FreeType, like before), so all text is one draw call.
+- **Text** uses one font texture with all letters (made with FreeType, stored as distances to the edge, so it stays sharp at every zoom), so all text is one draw call.
 - **Zoomed far out**, text and pins are skipped.
 
-### 7.4 Colors
+Measured in milestone 3, on your PC: 100 000 gates with 199 200 wires take 1.3 ms per frame, no matter how far you zoom. 60 fps allows 16.7 ms.
+
+### 7.4 Wires
+
+A wire without bend points finds a simple way by itself (`circuit/wire_path`). It does not know the other wires, so two different signals can lie on top of each other. With bend points you decide the way yourself.
+
+### 7.5 Colors
 
 The canvas has a **white background**, so the dark sprites are easy to see. The ImGui panels use a light theme too. The signal colors have to be visible on white: gray for 0 and a strong color for 1.
 
-### 7.5 Gate sprites
+### 7.6 Gate sprites
 
 The gates use the curved American shapes, drawn as pixel art in `assets/gates/`. Everything else (wires, pins, lamps, switches, modules, RAM) is drawn by code.
 
@@ -602,7 +573,7 @@ The gates use the curved American shapes, drawn as pixel art in `assets/gates/`.
 - Inputs are on the left edge at y = 8 and y = 24 (one input: y = 16). The output is on the right edge at y = 16.
 - The pin lines are drawn by code *below* the sprite, so they end correctly at the curved back of an OR.
 - With more than 3 inputs the sprite stays the same size, and code extends the back of the gate with a vertical line.
-- All sprites are packed into one texture at startup, so all gates are one draw call. They use the same layout as `GlyphInstance`.
+- All sprites are packed into one texture at startup, so all gates are one draw call. Sprites in `assets/gates/` can be changed without changing any code.
 
 
 ## 8. Editor
@@ -640,6 +611,7 @@ namespace dEditor {
 ```
 
 - **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps.
+- **Connecting many wires at once** (pasting) needs a faster check than `Add_wire`. It looks at all wires every time, so building the 100k gate test took 86 seconds. For single wires it does not matter.
 - **Make a module from a selection:** the selected parts move into a new module. Every wire that crosses the border of the selection becomes a pin, and an instance of the module takes the old place.
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 
@@ -671,7 +643,7 @@ Every milestone ends with something you can try out.
 |---|---|---|
 | **1** (done) | **Simulator core.** Compiled circuit, event-driven simulator, RAM/ROM, tests and benchmark. No window. Circuits are built in C++ code. | Adder, SR latch, flip-flop, counter and RAM pass their tests. We have real speed numbers for 1k, 10k and 100k gates. |
 | **2** (done) | **Circuit and compiler.** Circuit data, pins, validation, modules, Splitter/Merger, save and load. | A counter built from nested modules is loaded from a file and runs correctly. |
-| **3** | **Window and canvas.** Window, ImGui layout, camera, shapes, lines, text. | A loaded circuit is visible, and 100k gates can be moved and zoomed at 60 fps. |
+| **3** (done) | **Window and canvas.** Window, ImGui layout, camera, shapes, lines, text. | A loaded circuit is visible, and 100k gates can be moved and zoomed at 60 fps. |
 | **4** | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances. | You flip a switch and see the signal travel through the circuit. |
 | **6** | **Modules in the editor.** Library, tabs, module from selection, Problems panel. | You can build a 16-bit ALU from your own modules. |
@@ -682,7 +654,7 @@ Every milestone ends with something you can try out.
 
 Decided:
 
-- **Gate symbols:** curved American shapes as pixel art, see 7.5.
+- **Gate symbols:** curved American shapes as pixel art, see 7.6.
 - **Flip-flop:** not built in. You build it from gates.
 
 Still open:

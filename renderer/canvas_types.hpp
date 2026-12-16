@@ -1,0 +1,74 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+// Everything the canvas can draw. The positions and sizes are in grid units.
+
+namespace render {
+
+    struct Color { // RGBA, each in the range [0, 255]
+        std::uint8_t r = 0;
+        std::uint8_t g = 0;
+        std::uint8_t b = 0;
+        std::uint8_t a = 255;
+    };
+
+    // These structs are sent to the GPU exactly as they are, one per shape.
+    // They need (!) to line up with the attributes in canvas_mesh.cpp.
+    struct LineInstance {
+        glm::vec2 start;
+        glm::vec2 end;
+        float thickness;
+        Color color;
+    };
+
+    struct ShapeInstance { // A rectangle with round corners. Radius = half of the size gives a circle
+        glm::vec2 pos;
+        glm::vec2 size;
+        float corner_radius;
+        float border_width;
+        Color fill_color;
+        Color border_color;
+    };
+
+    struct SpriteInstance {
+        glm::vec2 pos;
+        glm::vec2 size;
+        std::uint32_t sprite;   // See sprites.hpp
+        std::uint32_t rotation; // Same numbers as dCircuit::Rotation
+    };
+
+    struct GlyphInstance { // One letter
+        glm::vec2 pos;
+        glm::vec2 size;
+        glm::vec2 uv_min; // Position in the font texture
+        glm::vec2 uv_max;
+        Color color;
+    };
+
+    /**
+     * @brief Everything that is visible in one module. The vectors are drawn in this order.
+     */
+    struct CanvasScene {
+        std::vector<LineInstance> lines;
+        std::vector<ShapeInstance> shapes;
+        std::vector<SpriteInstance> sprites;
+        std::vector<ShapeInstance> pins; // Own list, because they are skipped when zoomed out
+        std::vector<GlyphInstance> glyphs;
+
+        // The rectangle around everything
+        glm::vec2 min{0.0f, 0.0f};
+        glm::vec2 max{0.0f, 0.0f};
+    };
+
+    struct Camera { // One per open tab
+        glm::dvec2 center{0.0, 0.0}; // The grid position in the middle of the canvas
+        double zoom = 20.0;          // Pixels per grid unit
+    };
+
+    const double MIN_ZOOM = 0.02;
+    const double MAX_ZOOM = 400.0;
+}

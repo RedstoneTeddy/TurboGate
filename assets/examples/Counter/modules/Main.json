@@ -1,0 +1,17 @@
+{
+    "format_version": 1,
+    "id": "273d25dd834d782b",
+    "name": "Main",
+    "next_id": 8,
+    "components": [
+        {"id":1,"type":"SWITCH","pos":[0,0],"rotation":"right","label":"Reset","bit_width":1},
+        {"id":2,"type":"CLOCK","pos":[0,4],"rotation":"right","label":"","half_period":50},
+        {"id":3,"type":"MODULE","pos":[10,0],"rotation":"right","label":"","module":"8a967a01d3175dce"},
+        {"id":4,"type":"NUMBER_DISPLAY","pos":[24,0],"rotation":"right","label":"","bit_width":8}
+    ],
+    "wires": [
+        {"id":5,"from":[1,0],"to":[3,1],"bend_points":[]},
+        {"id":6,"from":[2,0],"to":[3,2],"bend_points":[[7,5],[7,2]]},
+        {"id":7,"from":[3,3],"to":[4,0],"bend_points":[]}
+    ]
+}

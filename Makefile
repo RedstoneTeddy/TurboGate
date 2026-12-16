@@ -76,11 +76,12 @@ endif
 #            -g          add debug information, so breakpoints work in VS Code
 #            -Wall -Wextra   show useful warnings
 #            -std=c++23  use the C++23 language standard
-#            -Iinclude   look for header files in the "include" folder
+#            -isystem include   look for header files in the "include" folder, but do not
+#                               show warnings about them, because it is not our code
 
 # --- Linux ---
 LINUX_CC     = g++
-LINUX_CFLAGS = -O2 -g -Wall -Wextra -std=c++23 -Iinclude
+LINUX_CFLAGS = -O2 -g -Wall -Wextra -std=c++23 -isystem include
 
 # FreeType (font library): ask pkg-config where its headers/libs are.
 # (Skipped on Windows, where pkg-config is usually not set up this way.)
@@ -91,7 +92,7 @@ endif
 
 # --- Windows (MinGW-w64) ---
 WIN_CC     = x86_64-w64-mingw32-g++
-WIN_CFLAGS = -O2 -g -Wall -Wextra -Wno-stringop-overflow -std=c++23 -Iinclude
+WIN_CFLAGS = -O2 -g -Wall -Wextra -Wno-stringop-overflow -std=c++23 -isystem include
 MSYS2 := $(if $(filter MINGW% MSYS% UCRT% CLANG%,$(MSYSTEM)),yes,)
 
 # FreeType paths for MSYS2 / MinGW-w64. Adjust them if yours are elsewhere.
@@ -115,6 +116,10 @@ rwildcard = $(foreach dir,$(wildcard $(1)/*),$(call rwildcard,$(dir),$(2)) $(fil
 # old_project/ is only there to look things up, so it is never compiled.
 SRC         := $(filter-out ./old_project/%,$(call rwildcard,.,*.cpp)) glad.c
 TOTAL_FILES := $(words $(SRC))
+
+# ASSETS = the files the program loads at run-time. If you change one (for example
+# a sprite), the assets folder is copied to output/ again.
+ASSETS := $(foreach type,png ttf glsl,$(call rwildcard,assets,*.$(type)))
 
 # Where does the object file of a source file go?
 #   foo/bar.cpp  ->  build/linux/foo/bar.o      (Linux)
@@ -176,7 +181,14 @@ WINDOWS_OUTPUT = "output/Logic Gate Simulator.exe"
 LINUX_LIBS   = -lglfw -lGL -ldl -lpthread $(LINUX_FT_LIBS)
 WINDOWS_LIBS = -lglfw3 -lopengl32 $(WIN_FT_LIBS) -static-libgcc -static-libstdc++ -lwinpthread
 WINDOWS_RUNTIME_DLL_DIR = C:/msys64/mingw64/bin
-WINDOWS_RUNTIME_DLLS = libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll libfreetype-6.dll libbrotlidec.dll libbrotlicommon.dll libbz2-1.dll libharfbuzz-0.dll libpng16-16.dll zlib1.dll libglib-2.0-0.dll libgraphite2.dll libintl-8.dll libpcre2-8-0.dll
+WINDOWS_RUNTIME_DLLS = libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll libfreetype-6.dll libbrotlidec.dll libbrotlicommon.dll libbz2-1.dll libharfbuzz-0.dll libpng16-16.dll zlib1.dll libglib-2.0-0.dll libgraphite2.dll libintl-8.dll libiconv-2.dll libpcre2-8-0.dll
+
+# The command to copy one DLL with cmd.exe. "copy" only understands paths with \ and not with /.
+# The empty line at the end is important: every DLL gets its own line in the recipe.
+define COPY_DLL
+@copy /Y "$(subst /,\,$(WINDOWS_RUNTIME_DLL_DIR))\$(dll)" "output\$(dll)" >nul 2>nul || echo Warning: $(dll) was not copied
+
+endef
 
 
 # -----------------------------------------------------------------------------
@@ -227,13 +239,13 @@ benchmark: build/benchmark$(EXE)
 # $(LINUX_TARGET) depends on all Linux objects. If any object is newer than
 # the executable, this command runs and links everything again.
 
-$(LINUX_TARGET): $(LINUX_OBJECTS) Makefile
+$(LINUX_TARGET): $(LINUX_OBJECTS) $(ASSETS) Makefile
 	@mkdir -p output
 	$(LINUX_CC) $(LINUX_CFLAGS) $(LINUX_FT_CFLAGS) $(LINUX_OBJECTS) -o $(LINUX_OUTPUT) $(LINUX_LIBS)
 	@rm -rf output/assets
 	@cp -R assets output/
 
-$(WINDOWS_TARGET): $(WINDOWS_OBJECTS) Makefile
+$(WINDOWS_TARGET): $(WINDOWS_OBJECTS) $(ASSETS) Makefile
 ifneq ($(MSYS2),)
 	@C:/msys64/usr/bin/mkdir.exe -p output
 else ifeq ($(OS),Windows_NT)
@@ -249,20 +261,7 @@ ifneq ($(MSYS2),)
 	@C:/msys64/usr/bin/cp.exe -R assets output/
 else ifeq ($(OS),Windows_NT)
 	@copy /Y "glfw3.dll" "output\glfw3.dll" >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libgcc_s_seh-1.dll" "output\libgcc_s_seh-1.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libstdc++-6.dll" "output\libstdc++-6.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libwinpthread-1.dll" "output\libwinpthread-1.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libfreetype-6.dll" "output\libfreetype-6.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libbrotlidec.dll" "output\libbrotlidec.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libbrotlicommon.dll" "output\libbrotlicommon.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libbz2-1.dll" "output\libbz2-1.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libharfbuzz-0.dll" "output\libharfbuzz-0.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libpng16-16.dll" "output\libpng16-16.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/zlib1.dll" "output\zlib1.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libglib-2.0-0.dll" "output\libglib-2.0-0.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libgraphite2.dll" "output\libgraphite2.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libintl-8.dll" "output\libintl-8.dll" >nul 2>nul || ver >nul
-	@copy /Y "$(WINDOWS_RUNTIME_DLL_DIR)/libpcre2-8-0.dll" "output\libpcre2-8-0.dll" >nul 2>nul || ver >nul
+	$(foreach dll,$(WINDOWS_RUNTIME_DLLS),$(COPY_DLL))
 	@if exist assets xcopy /E /I /Y assets output\assets >nul
 else
 	@cp -f glfw3.dll output/glfw3.dll
@@ -331,7 +330,7 @@ define LINUX_COMPILE_RULE
 $(call linux_object,$(1)): $(1) Makefile
 	$(MAKE_BUILD_DIRECTORY)
 	$(call PRINT_COMPILE_PROGRESS,$(1),$(2))
-	$(LINUX_CC) $(LINUX_CFLAGS) $(LINUX_FT_CFLAGS) -MMD -MP -c "$$<" -o "$$@"
+	$(LINUX_CC) $(LINUX_CFLAGS) $(LINUX_FT_CFLAGS) $(if $(filter ./include/%,$(1)),-w) -MMD -MP -c "$$<" -o "$$@"
 endef
 $(foreach source,$(SRC),$(eval LINUX_COMPILED_SOURCES += $(source))$(eval $(call LINUX_COMPILE_RULE,$(source),$(words $(LINUX_COMPILED_SOURCES)))))
 
@@ -340,7 +339,7 @@ define WINDOWS_COMPILE_RULE
 $(call windows_object,$(1)): $(1) Makefile
 	$(MAKE_BUILD_DIRECTORY)
 	$(call PRINT_COMPILE_PROGRESS,$(1),$(2))
-	$(WIN_CC) $(WIN_CFLAGS) $(WIN_FT_CFLAGS) -MMD -MP -c "$$<" -o "$$@"
+	$(WIN_CC) $(WIN_CFLAGS) $(WIN_FT_CFLAGS) $(if $(filter ./include/%,$(1)),-w) -MMD -MP -c "$$<" -o "$$@"
 endef
 $(foreach source,$(SRC),$(eval WINDOWS_COMPILED_SOURCES += $(source))$(eval $(call WINDOWS_COMPILE_RULE,$(source),$(words $(WINDOWS_COMPILED_SOURCES)))))
 

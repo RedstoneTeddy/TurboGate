@@ -1,0 +1,33 @@
+{
+    "format_version": 1,
+    "id": "40c33fa332b8ec8c",
+    "name": "Flip-Flop",
+    "next_id": 24,
+    "components": [
+        {"id":1,"type":"MODULE_INPUT","pos":[0,19],"rotation":"right","label":"D","bit_width":1,"order":0},
+        {"id":2,"type":"MODULE_INPUT","pos":[0,10],"rotation":"right","label":"Clock","bit_width":1,"order":1},
+        {"id":3,"type":"MODULE_OUTPUT","pos":[36,7],"rotation":"right","label":"Q","bit_width":1,"order":0},
+        {"id":4,"type":"NAND","pos":[10,0],"rotation":"right","label":"","bit_width":1,"input_count":2},
+        {"id":5,"type":"NAND","pos":[18,6],"rotation":"right","label":"","bit_width":1,"input_count":2},
+        {"id":6,"type":"NAND","pos":[18,12],"rotation":"right","label":"","bit_width":1,"input_count":3},
+        {"id":7,"type":"NAND","pos":[10,18],"rotation":"right","label":"","bit_width":1,"input_count":2},
+        {"id":8,"type":"NAND","pos":[28,6],"rotation":"right","label":"","bit_width":1,"input_count":2},
+        {"id":9,"type":"NAND","pos":[28,12],"rotation":"right","label":"","bit_width":1,"input_count":2}
+    ],
+    "wires": [
+        {"id":10,"from":[7,0],"to":[4,0],"bend_points":[[16,20],[16,16],[7,16],[7,1]]},
+        {"id":11,"from":[5,0],"to":[4,1],"bend_points":[[24,8],[24,5],[9,5],[9,3]]},
+        {"id":12,"from":[4,0],"to":[5,0],"bend_points":[[16,2],[16,7]]},
+        {"id":13,"from":[2,0],"to":[5,1],"bend_points":[[12,11],[12,9]]},
+        {"id":14,"from":[5,0],"to":[6,0],"bend_points":[[24,8],[24,11],[15,11],[15,13]]},
+        {"id":15,"from":[2,0],"to":[6,1],"bend_points":[[12,11],[12,14]]},
+        {"id":16,"from":[7,0],"to":[6,2],"bend_points":[[16,20],[16,15]]},
+        {"id":17,"from":[6,0],"to":[7,0],"bend_points":[[24,14],[24,17],[8,17],[8,19]]},
+        {"id":18,"from":[1,0],"to":[7,1],"bend_points":[]},
+        {"id":19,"from":[5,0],"to":[8,0],"bend_points":[[24,8],[24,7]]},
+        {"id":20,"from":[9,0],"to":[8,1],"bend_points":[[33,14],[33,11],[26,11],[26,9]]},
+        {"id":21,"from":[8,0],"to":[9,0],"bend_points":[[34,8],[34,10],[27,10],[27,13]]},
+        {"id":22,"from":[6,0],"to":[9,1],"bend_points":[[24,14],[24,15]]},
+        {"id":23,"from":[8,0],"to":[3,0],"bend_points":[]}
+    ]
+}
