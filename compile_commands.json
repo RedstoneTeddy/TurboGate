@@ -1,0 +1,34 @@
+[
+  {
+    "arguments": [
+      "/usr/bin/g++",
+      "-c",
+      "-Wall",
+      "-Wextra",
+      "-std=c++23",
+      "-Iinclude",
+      "-o",
+      "Program",
+      "main.cpp"
+    ],
+    "directory": "/Data/Daten/Programming/C++/Eigene Projekte/The lost archives/Code/The-Lost-Archives",
+    "file": "/Data/Daten/Programming/C++/Eigene Projekte/The lost archives/Code/The-Lost-Archives/main.cpp",
+    "output": "/Data/Daten/Programming/C++/Eigene Projekte/The lost archives/Code/The-Lost-Archives/The Lost Archives"
+  },
+  {
+    "arguments": [
+      "/usr/bin/g++",
+      "-c",
+      "-Wall",
+      "-Wextra",
+      "-std=c++23",
+      "-Iinclude",
+      "-o",
+      "Program",
+      "glad.c"
+    ],
+    "directory": "/Data/Daten/Programming/C++/Eigene Projekte/The lost archives/Code/The-Lost-Archives",
+    "file": "/Data/Daten/Programming/C++/Eigene Projekte/The lost archives/Code/The-Lost-Archives/glad.c",
+    "output": "/Data/Daten/Programming/C++/Eigene Projekte/The lost archives/Code/The-Lost-Archives/The Lost Archives"
+  }
+]
