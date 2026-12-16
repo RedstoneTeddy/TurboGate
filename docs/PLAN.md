@@ -1,0 +1,683 @@
+# Logic Gate Simulator: Plan
+
+This plan covers the architecture, the data structures and the build order. The code blocks are the intended headers. Details may change once we build them.
+
+Contents: [1 Overview](#1-overview) · [2 Folders](#2-folders) · [3 Code style](#3-code-style) · [4 Circuit data](#4-circuit-data-what-you-edit) · [5 Simulation](#5-simulation-what-runs) · [6 Threads](#6-threads) · [7 Window and rendering](#7-window-and-rendering) · [8 Editor](#8-editor) · [9 Files](#9-files) · [10 Milestones](#10-milestones) · [11 Open questions](#11-open-questions)
+
+
+## 1. Overview
+
+There are two separate representations of a circuit:
+
+```
+ CIRCUIT (what you edit)                      SIMULATION (what runs)
+ modules, components, wires,    Compiler      flat arrays of nodes,
+ positions, names             ------------>   no modules, no positions
+        ^                                             |
+        |  edits                                      |  snapshot of all values, once per frame
+        |                                             v
+ EDITOR + RENDERER  <---------------------------------+
+        |
+        +--- commands (run, pause, flip a switch) ---> SIMULATION THREAD
+```
+
+Rules of the simulation:
+
+| Topic | Decision |
+|---|---|
+| Values | Only 0 and 1. Every wire carries 1 to 64 bits. |
+| Delay | Every gate and every RAM/ROM takes exactly 1 tick. |
+| Free things | Wires, Splitters, Mergers and module borders take 0 ticks. |
+| Drivers | Every input pin has at most one wire. An output can feed many inputs. |
+| Unconnected input | Reads as 0. The editor shows a warning. |
+
+
+## 2. Folders
+
+```
+main.cpp            Window, main loop
+data_classes/       Plain data: enums and structs, almost no logic
+circuit/            Pins of a component, connection rules, module library
+simulation/         Compiler, simulator, simulation thread
+engine/             Window, callbacks, input, time
+renderer/           Shader, camera, shapes, text, canvas
+editor/             Selection, tools, undo, clipboard
+ui/                 ImGui panels: library, properties, toolbar, problems
+utilities/          Log, files, JSON save/load
+benchmark/          Own program: measures simulation speed
+tests/              Own program: checks that circuits behave correctly
+assets/             Shaders, fonts
+```
+
+**The most important rule:** `circuit/` and `simulation/` never include OpenGL, GLFW or ImGui. Only then can the benchmark and the tests run without a window.
+
+
+## 3. Code style
+
+This keeps the style of `old_project`:
+
+- one namespace per folder (`engine`, `render`, `util`), and data namespaces with a `d` prefix (`dCircuit`, `dSim`)
+- `PascalCase` types, `Upper_snake` functions, `snake_case` variables, `this->` for members
+- an `enum class` ends with `COUNT` when we loop over it
+- `util::Log_info("folder/file.cpp", "message")`
+
+A few things I would do differently this time:
+
+| Old project | New project | Why |
+|---|---|---|
+| Global `data` object used everywhere | Objects are passed as parameters. `main.cpp` owns them. | The simulation has its own thread. A global that two threads write to causes bugs that are very hard to find. |
+| `throw "text" + std::string(...)` | `throw std::runtime_error(...)` | The old version throws a `std::string`. Neither `catch (const char*)` nor `catch (const std::exception&)` catches that, so the program just crashes. |
+| `log_handler` includes glad | `Write_opengl_info` moves to `engine/` | Otherwise the benchmark needs OpenGL just to write a log. |
+| Log file is opened for every message | Log file stays open, protected by a mutex | Both threads write to the log. |
+
+Gate names are uppercase (`AND`, `OR`) for a reason: `and`, `or`, `not` and `xor` are reserved words in C++.
+
+
+## 4. Circuit data (what you edit)
+
+### 4.1 Ids and enums
+
+```cpp
+// data_classes/data_circuit.hpp
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+
+namespace dCircuit {
+
+    using ComponentId = std::uint32_t; // Unique inside one module, never reused
+    using WireId = std::uint32_t;      // Unique inside one module, never reused
+    using ModuleId = std::uint64_t;    // Random, so modules can be copied between projects
+
+    const int MAX_BIT_WIDTH = 64;
+
+    enum class ComponentType : std::uint8_t {
+        // Gates
+        AND,
+        OR,
+        XOR,
+        NAND,
+        NOR,
+        XNOR,
+        NOT,
+        BUFFER, // Output = input, useful as a delay of 1 tick
+        // Cables
+        SPLITTER,
+        MERGER,
+        // Sources
+        CONSTANT,
+        CLOCK,
+        // Memory
+        RAM,
+        ROM,
+        // Things to interact with
+        SWITCH,
+        BUTTON,
+        LAMP,
+        NUMBER_DISPLAY,
+        // Modules
+        MODULE_INPUT,  // A pin on the left border of this module
+        MODULE_OUTPUT, // A pin on the right border of this module
+        MODULE,        // An instance of another module
+        COUNT
+    };
+
+    enum class PinDirection : std::uint8_t {
+        INPUT,
+        OUTPUT
+    };
+
+    enum class Rotation : std::uint8_t {
+        right, // Default: inputs on the left, outputs on the right
+        down,
+        left,
+        up
+    };
+
+    struct GridPos { // Everything snaps to the grid, so integers are enough
+        int x = 0;
+        int y = 0;
+        bool operator==(const GridPos& other) const = default;
+    };
+```
+
+### 4.2 Components
+
+A component has common fields plus settings that depend on its type. The settings are a `std::variant`, like `TextItem` in the old project.
+
+```cpp
+    struct GateSettings {
+        int bit_width = 1;   // 8 = one gate that works on a whole 8-bit cable
+        int input_count = 2; // Always 1 for NOT and BUFFER
+    };
+
+    struct CableSettings { // SPLITTER and MERGER
+        std::vector<int> part_widths = {1, 1}; // {4, 4} splits an 8-bit cable into two 4-bit cables, lowest bits first
+    };
+
+    struct ConstantSettings {
+        int bit_width = 1;
+        std::uint64_t value = 0;
+    };
+
+    struct ClockSettings {
+        std::uint64_t half_period = 100; // Ticks between two flips
+    };
+
+    struct MemorySettings { // RAM and ROM
+        int address_bits = 8;  // 8 = 256 entries, maximum 24
+        int data_bits = 8;
+        std::string file_path; // Loaded when the simulation starts. Empty = all 0
+    };
+
+    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY
+        int bit_width = 1;
+    };
+
+    struct PortSettings { // MODULE_INPUT and MODULE_OUTPUT
+        int bit_width = 1;
+        int order = 0; // Position on the border of the module, from top to bottom
+    };
+
+    struct ModuleSettings {
+        ModuleId module_id = 0; // Which module this is an instance of
+    };
+
+    using ComponentSettings = std::variant<
+        GateSettings, CableSettings, ConstantSettings, ClockSettings,
+        MemorySettings, InteractionSettings, PortSettings, ModuleSettings
+    >;
+
+    struct Component {
+        ComponentId id = 0;
+        ComponentType type = ComponentType::AND;
+        GridPos pos;
+        Rotation rotation = Rotation::right;
+        std::string label; // Optional name shown on the canvas
+        ComponentSettings settings;
+    };
+```
+
+### 4.3 Pins and wires
+
+Pins are **not stored**. They are calculated from the component, because an AND gate with 4 inputs always has the same pins. That way they can never contradict the settings.
+
+```cpp
+    struct PinRef { // Points to one pin of one component
+        ComponentId component = 0;
+        PinDirection direction = PinDirection::INPUT;
+        std::uint32_t pin = 0; // Index for built-in components, see below for modules
+        bool operator==(const PinRef& other) const = default;
+    };
+
+    struct PinInfo { // Calculated by circuit/pins.hpp, never saved
+        PinRef ref;
+        GridPos pos;
+        int bit_width = 1;
+        std::string name;
+    };
+
+    struct Wire {
+        WireId id = 0;
+        PinRef from; // Always an OUTPUT pin
+        PinRef to;   // Always an INPUT pin
+        std::vector<GridPos> bend_points;
+    };
+```
+
+- **Module pins:** for a module instance, `PinRef::pin` is the `ComponentId` of the `MODULE_INPUT` or `MODULE_OUTPUT` inside that module. If you reorder or rename the pins of your ALU, every wire on every ALU stays connected correctly.
+- **Branching wires:** one output that feeds three inputs is three wires. If you start a wire in the middle of another one, the editor copies its path up to that point.
+
+### 4.4 Modules and the project
+
+A module is a **definition**. Placing it creates an instance, and editing the definition changes all instances. Your main circuit is a module too, so the editor only has to know one kind of thing.
+
+```cpp
+    struct Module {
+        ModuleId id = 0;
+        std::string name;
+        std::unordered_map<ComponentId, Component> components;
+        std::unordered_map<WireId, Wire> wires;
+        std::uint32_t next_id = 1; // Used for components and for wires
+    };
+
+    struct Project {
+        std::string name;
+        std::unordered_map<ModuleId, Module> modules;
+        ModuleId main_module = 0;
+    };
+}
+```
+
+Connection rules, checked in `circuit/validation.hpp`:
+
+1. A wire connects an output to an input with the same bit width.
+2. An input has at most one wire.
+3. A module can never contain itself, not even indirectly.
+4. Existing wires can break when a module changes, for example when a pin becomes wider. These are not deleted. They turn red and show up in the Problems panel.
+
+
+## 5. Simulation (what runs)
+
+### 5.1 Nodes
+
+After compiling, only **nodes** are left. Every gate, memory, clock, constant and switch becomes one node with exactly **one output value** of up to 64 bits. So the node index is also the index of its value: `values[node]`.
+
+Splitters, Mergers, wires and module borders disappear completely. Instead, every input knows which bits of which node it reads:
+
+```cpp
+// data_classes/data_simulation.hpp
+#include <cstdint>
+#include <vector>
+
+namespace dSim {
+
+    using NodeIndex = std::uint32_t;
+
+    const NodeIndex ZERO_NODE = 0; // Always 0. Unconnected inputs read from here
+
+    enum class NodeKind : std::uint8_t {
+        AND,
+        OR,
+        XOR,
+        MEMORY,
+        SOURCE, // Constant, clock, switch, button: never evaluated, only set from outside
+        COUNT
+    };
+
+    struct InputPart { // "Take these bits of that node"
+        std::uint64_t mask = 1;        // Which bits are left after shifting
+        NodeIndex node = ZERO_NODE;
+        std::uint8_t source_shift = 0; // First bit to read
+        std::uint8_t target_shift = 0; // Where these bits go in the input pin
+        bool ends_pin = true;          // false = the next part belongs to the same pin (Merger)
+    };
+
+    struct Reader { // "If one of these bits changes, evaluate that node"
+        std::uint64_t mask = 0;
+        NodeIndex node = ZERO_NODE;
+    };
+```
+
+Example: an input connected through a Splitter to bit 5 of an 8-bit register is `{mask = 1, node = register, source_shift = 5}`. A Merger with 8 cables becomes 8 parts. This is why cables are free, no matter how many Splitters you chain.
+
+`NOT`, `NAND`, `NOR` and `XNOR` need no own kind. They are `OR`, `AND`, `OR` and `XOR` with an inverted output, and `BUFFER` is an `OR` with one input.
+
+### 5.2 The compiled circuit
+
+```cpp
+    struct MemoryBlock {
+        NodeIndex node = ZERO_NODE;
+        int address_bits = 8;
+        int data_bits = 8;
+        bool writable = false;      // true = RAM, false = ROM
+        bool last_clock = false;    // To detect the rising edge
+        std::vector<std::uint64_t> words;
+    };
+
+    struct Clock {
+        NodeIndex node = ZERO_NODE;
+        std::uint64_t half_period = 100;
+        std::uint64_t next_flip = 100; // Tick of the next flip
+    };
+
+    struct CompiledCircuit {
+        // One entry per node
+        std::vector<NodeKind> kinds;
+        std::vector<std::uint64_t> output_masks; // 8-bit node = 0xFF
+        std::vector<std::uint64_t> invert_masks; // 0 = normal, output_mask = inverted
+        std::vector<std::uint64_t> start_values;
+
+        // The inputs of node n are inputs[first_input[n]] up to inputs[first_input[n + 1] - 1]
+        std::vector<std::uint32_t> first_input;
+        std::vector<InputPart> inputs;
+
+        // Same idea: who reads node n?
+        std::vector<std::uint32_t> first_reader;
+        std::vector<Reader> readers;
+
+        std::vector<MemoryBlock> memories;
+        std::vector<Clock> clocks;
+    };
+}
+```
+
+There is one big `inputs` array instead of one `std::vector` per node. With a vector per node, the inputs would be scattered all over the memory, and waiting for memory is what makes simulators slow.
+
+### 5.3 One tick
+
+```
+EVALUATE  for every node in the dirty list:
+              calculate its new value from values[]
+              if it is different: remember (node, new value)
+
+COMMIT    for every remembered change:
+              changed_bits = old value XOR new value
+              values[node] = new value
+              for every reader of the node:
+                  if changed_bits & reader.mask is not 0, and it is not in the list yet:
+                      add it to the dirty list of the next tick
+```
+
+During EVALUATE nobody writes to `values[]`, so all gates see the state of the previous tick and their order does not matter. That is exactly "1 tick per gate".
+
+**Free speed-up:** when the dirty list is empty, nothing can happen until the next clock flip. With unlimited speed we jump directly there. If your clock is slower than necessary, the waiting ticks cost nothing.
+
+### 5.4 RAM and ROM
+
+```
+addr[address_bits]  data_in[data_bits]  write_enable  clock   ->   data_out[data_bits]
+```
+
+- **Read:** `data_out` follows `addr` with 1 tick delay, without waiting for the clock.
+- **Write:** on the rising edge of `clock`, if `write_enable` is 1.
+- **ROM:** has only `addr` and `data_out`.
+- **Load and save:** both can be filled from a file, and the current content can be saved to a file at any time, also while the simulation is paused.
+
+### 5.5 Start state
+
+If everything starts at 0, a latch made of two NOR gates blinks forever, because both gates switch at exactly the same time. So before tick 0 there is a **settle phase**: gates are evaluated one after the other, and each result is visible immediately. One NOR gate is then first, like in real hardware, and the latch settles.
+
+- The order is fixed, so a circuit always starts the same way.
+- The phase has a limit, because some circuits (a NOT connected to itself) never settle.
+- It only helps at the start. If you release Set and Reset in the same tick later, the latch still blinks. In real hardware this is a forbidden input too.
+
+### 5.6 How fast will it be?
+
+**I have to correct myself here.** Earlier I said "millions of ticks per second" for a CPU with 10k to 50k gates. That was too optimistic. A more honest estimate:
+
+```
+event-driven:  about 50 to 100 million gate evaluations per second (estimate, to be measured)
+50 000 gates, 1 % active per tick  =  500 evaluations per tick
+                                   =  about 100 000 to 200 000 ticks per second
+```
+
+Small circuits will reach millions of ticks per second, a whole CPU probably will not. My bit-parallel numbers were also too good, because I ignored the time needed to collect the input bits.
+
+What really counts is **CPU clock cycles per second**, so the benchmark shows that number too. Possible improvements, in the order I would try them:
+
+1. **Bus-wide gates:** one 32-bit AND is 1 evaluation instead of 32. This is already part of the design.
+2. **Better memory layout:** number the nodes so that connected gates are close together.
+3. **Bit-parallel simulator** for circuits with a lot of activity.
+4. **Fast mode:** evaluate the logic between flip-flops once per clock cycle in the right order. This is probably the biggest win, but it gives up the exact 1-tick delay, so it would be an option and not the default.
+
+### 5.7 The simulator interface
+
+```cpp
+// simulation/simulator.hpp
+#include <cstdint>
+#include <span>
+
+namespace sim {
+
+    class Simulator { // So we can try a second simulator without changing the rest
+    public:
+        virtual ~Simulator() = default;
+
+        virtual void Load(dSim::CompiledCircuit circuit) = 0; // Also does the settle phase
+        virtual void Run_ticks(std::uint64_t count) = 0;
+        virtual void Set_source(dSim::NodeIndex node, std::uint64_t value) = 0; // Switches and buttons
+
+        virtual std::span<const std::uint64_t> Get_values() const = 0;
+        virtual std::uint64_t Get_tick() const = 0;
+        virtual std::uint64_t Get_evaluation_count() const = 0; // For the benchmark
+    };
+}
+```
+
+### 5.8 The compiler
+
+1. Walk through the main module and all module instances inside it. Every gate, memory and source gets a node.
+2. For every input pin, follow the wire backwards through Splitters, Mergers and module borders until a real node is reached. The result is a list of `InputPart`.
+3. Build the `readers` list from the `inputs` list.
+4. Report errors: cables that form a loop without any gate, broken wires, missing modules.
+
+The compiler also keeps a tree of all module instances. With it, the editor can answer "which node is this wire in `ALU 2 -> Adder 7`?", so you can open a running module and look inside.
+
+
+## 6. Threads
+
+| Thread | Does |
+|---|---|
+| Main | Window, input, editor, rendering at 60 fps (or your setting) |
+| Simulation | Owns the simulator, runs ticks in small batches |
+
+They share only two things, each protected by a mutex:
+
+- **Commands**, main to simulation: run, pause, single step, set speed, flip a switch, save RAM.
+- **Snapshot**, simulation to main: a copy of all values, made when the main thread asks for a new one.
+
+```cpp
+// data_classes/data_sim_control.hpp
+#include <cstdint>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace dSim {
+
+    enum class RunState : std::uint8_t {
+        STOPPED, // Circuit can be edited
+        PAUSED,
+        RUNNING
+    };
+
+    struct CommandSetState { RunState state = RunState::PAUSED; };
+    struct CommandStep { std::uint64_t ticks = 1; };
+    struct CommandSetSpeed { std::uint64_t ticks_per_second = 0; }; // 0 = unlimited
+    struct CommandSetSource { NodeIndex node = ZERO_NODE; std::uint64_t value = 0; };
+    struct CommandSaveMemory { NodeIndex node = ZERO_NODE; std::string file_path; };
+
+    using Command = std::variant<
+        CommandSetState, CommandStep, CommandSetSpeed, CommandSetSource, CommandSaveMemory
+    >;
+
+    struct Snapshot {
+        std::vector<std::uint64_t> values;
+        std::uint64_t tick = 0;
+        double ticks_per_second = 0.0; // Measured, not the setting
+    };
+}
+```
+
+In the first version you can only edit while the simulation is stopped. Editing a running circuit is possible later, but then we have to decide what happens to the old state.
+
+
+## 7. Window and rendering
+
+### 7.1 What we take from the old project
+
+| Part | Plan |
+|---|---|
+| `window`, `callbacks` | Same structure, OpenGL 4.3 core, but with MSAA on and without the global objects |
+| `shader` | Almost unchanged. Uniform locations are cached instead of asked for every time |
+| `mesh`, `file_handler`, `log_handler` | Almost unchanged |
+| `time` | Frame limiter stays, the performance measurement becomes smaller |
+| `input` | ImGui tells us first if it wants the mouse or keyboard, the rest goes to the editor |
+| `renderer`, `text_drawer` | New, see below |
+
+The old renderer was right for a pixel-art game, but three things do not fit here:
+
+- It calculates all vertices again on the CPU every frame. With 100 000 wires this gets slow.
+- Every text and every color is its own texture, and every texture is its own draw call.
+- Positions are rounded to whole pixels, which makes smooth zooming jump.
+
+### 7.2 Panels: Dear ImGui
+
+ImGui (docking version) draws everything around the canvas. It is a library of source files that we put into `include/imgui/`.
+
+```
++---------------------------------------------------------------+
+|  File  Edit  View      [Run] [Pause] [Step]   Speed: [ 100 ]  |
++------------+-------------------------------------+------------+
+| GATES      |  Main  |  ALU  |  Register  |       | PROPERTIES |
+|  AND       +-------------------------------------+  Type: AND |
+|  OR        |                                     |  Width: 8  |
+|  ...       |                                     |  Inputs: 2 |
+| MODULES    |          canvas (our OpenGL)        |            |
+|  ALU       |                                     |            |
+|  Adder     |                                     |            |
++------------+-------------------------------------+------------+
+|  PROBLEMS: 1 wire has the wrong width in "ALU"                |
++---------------------------------------------------------------+
+|  Tick 12 480 112      184 000 ticks/s      60 fps             |
++---------------------------------------------------------------+
+```
+
+### 7.3 Canvas: our own OpenGL
+
+The canvas is drawn into a texture, and ImGui shows this texture inside a tab. We use **instancing**: one small struct per shape, and the GPU makes the quad out of it.
+
+```cpp
+// renderer/canvas_types.hpp
+#include <cstdint>
+#include <glm/glm.hpp>
+
+namespace render {
+
+    enum class CanvasLayer {
+        GRID,
+        WIRES,
+        COMPONENTS,
+        PINS,
+        TEXT,
+        OVERLAY, // Selection box, wire that is being drawn
+        COUNT
+    };
+
+    struct ShapeInstance { // Gate bodies, pins, lamps. The shader rounds the corners
+        glm::vec2 pos;     // In grid units
+        glm::vec2 size;
+        std::uint32_t color;         // RGBA, 8 bits each
+        float corner_radius;         // Half of the size = circle
+        std::uint32_t signal_index;  // Which signal colors this shape, 0 = none
+    };
+
+    struct LineInstance { // One straight piece of a wire
+        glm::vec2 start;
+        glm::vec2 end;
+        float thickness;             // Multi-bit cables are thicker
+        std::uint32_t signal_index;
+    };
+
+    struct GlyphInstance { // One letter
+        glm::vec2 pos;
+        glm::vec2 size;
+        glm::vec2 uv_min; // Position in the font texture
+        glm::vec2 uv_max;
+        std::uint32_t color;
+    };
+
+    struct Camera { // One per open tab
+        glm::dvec2 center{0.0, 0.0}; // In grid units
+        double zoom = 20.0;          // Pixels per grid unit
+    };
+}
+```
+
+This is what makes it fast:
+
+- **Moving and zooming** only changes the camera uniform. No shape is uploaded again.
+- **Changing signals** only updates one small buffer with the state of each visible signal. The shader looks up the color with `signal_index`.
+- **Shapes are uploaded again** only when you edit something.
+- **Text** uses one font texture with all letters (made with FreeType, like before), so all text is one draw call.
+- **Zoomed far out**, text and pins are skipped.
+
+### 7.4 Gate sprites
+
+The gates use the curved American shapes, drawn as pixel art in `assets/gates/`. Everything else (wires, pins, lamps, switches, modules, RAM) is drawn by code.
+
+- One PNG per gate: `and`, `or`, `xor`, `nand`, `nor`, `xnor`, `not`, `buffer`.
+- 64x64 pixels = 4x4 grid units, so 1 grid unit = 16 pixels. The gate faces right.
+- Inputs are on the left edge at y = 16 and y = 48 (one input: y = 32). The output is on the right edge at y = 32.
+- The pin lines are drawn by code *below* the sprite, so they end correctly at the curved back of an OR.
+- With more than 3 inputs the sprite stays the same size, and code extends the back of the gate with a vertical line.
+- All sprites are packed into one texture at startup, so all gates are one draw call. They use the same layout as `GlyphInstance`.
+
+
+## 8. Editor
+
+```cpp
+// data_classes/data_editor.hpp
+#include <cstdint>
+#include <unordered_set>
+#include <vector>
+
+namespace dEditor {
+
+    enum class Tool : std::uint8_t {
+        SELECT,   // Click, drag, selection box
+        PLACE,    // A new component hangs on the mouse
+        WIRE,     // Draw a wire from a pin
+        PAN
+    };
+
+    struct Selection {
+        std::unordered_set<dCircuit::ComponentId> components;
+        std::unordered_set<dCircuit::WireId> wires;
+    };
+
+    struct Clipboard { // Components and the wires between them
+        std::vector<dCircuit::Component> components;
+        std::vector<dCircuit::Wire> wires;
+    };
+
+    struct UndoHistory { // One per module
+        std::vector<dCircuit::Module> undo_steps;
+        std::vector<dCircuit::Module> redo_steps;
+    };
+}
+```
+
+- **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps.
+- **Make a module from a selection:** the selected parts move into a new module. Every wire that crosses the border of the selection becomes a pin, and an instance of the module takes the old place.
+- **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
+
+
+## 9. Files
+
+A project is a folder, so it works well with git:
+
+```
+MyComputer/
+    project.json          name, main module, version of the file format
+    modules/
+        ALU.json          one file per module
+        Adder.json
+    memory/
+        program.bin       content of ROM and RAM
+```
+
+- **Modules** are JSON with a version number, so old projects can still be opened after we change something.
+- **Memory files** are raw bytes. Every entry uses as many full bytes as it needs (12 bits = 2 bytes), lowest byte first. This is easy to create from your own assembler later.
+
+
+## 10. Milestones
+
+Every milestone ends with something you can try out.
+
+| # | Content | Done when |
+|---|---|---|
+| **1** | **Simulator core.** Compiled circuit, event-driven simulator, RAM/ROM, tests and benchmark. No window. Circuits are built in C++ code. | Adder, SR latch, flip-flop, counter and RAM pass their tests. We have real speed numbers for 1k, 10k and 100k gates. |
+| **2** | **Circuit and compiler.** Circuit data, pins, validation, modules, Splitter/Merger, save and load. | A counter built from nested modules is loaded from a file and runs correctly. |
+| **3** | **Window and canvas.** Window, ImGui layout, camera, shapes, lines, text. | A loaded circuit is visible, and 100k gates can be moved and zoomed at 60 fps. |
+| **4** | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
+| **5** | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances. | You flip a switch and see the signal travel through the circuit. |
+| **6** | **Modules in the editor.** Library, tabs, module from selection, Problems panel. | You can build a 16-bit ALU from your own modules. |
+| **7** | **Comfort and speed.** Tests per module, memory viewer, optimizations from 5.6. | You build your computer, and we improve what is actually slow. |
+
+The Makefile needs two new targets for milestone 1, `make benchmark` and `make tests`. At the moment it links all `.cpp` files into one program, and that does not work with more than one `main()`.
+
+
+## 11. Open questions
+
+Decided:
+
+- **Gate symbols:** curved American shapes as pixel art, see 7.4.
+- **Flip-flop:** not built in. You build it from gates.
+
+Still open:
+
+1. **RAM reading:** should `data_out` follow the address immediately (as in 5.4) or only on the clock edge? Immediately is easier for a simple CPU.

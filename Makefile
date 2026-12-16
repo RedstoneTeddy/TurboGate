@@ -71,13 +71,14 @@ endif
 # CC     = the compiler program
 # CFLAGS = options for the compiler:
 #            -O2         optimize the code (faster game at run-time)
+#            -g          add debug information, so breakpoints work in VS Code
 #            -Wall -Wextra   show useful warnings
 #            -std=c++23  use the C++23 language standard
 #            -Iinclude   look for header files in the "include" folder
 
 # --- Linux ---
 LINUX_CC     = g++
-LINUX_CFLAGS = -O2 -Wall -Wextra -std=c++23 -Iinclude
+LINUX_CFLAGS = -O2 -g -Wall -Wextra -std=c++23 -Iinclude
 
 # FreeType (font library): ask pkg-config where its headers/libs are.
 # (Skipped on Windows, where pkg-config is usually not set up this way.)
@@ -88,7 +89,7 @@ endif
 
 # --- Windows (MinGW-w64) ---
 WIN_CC     = x86_64-w64-mingw32-g++
-WIN_CFLAGS = -O2 -Wall -Wextra -Wno-stringop-overflow -std=c++23 -Iinclude
+WIN_CFLAGS = -O2 -g -Wall -Wextra -Wno-stringop-overflow -std=c++23 -Iinclude
 MSYS2 := $(if $(filter MINGW% MSYS% UCRT% CLANG%,$(MSYSTEM)),yes,)
 
 # FreeType paths for MSYS2 / MinGW-w64. Adjust them if yours are elsewhere.
@@ -109,7 +110,8 @@ WIN_FT_LIBS   := -LC:/msys64/mingw64/lib -lfreetype
 rwildcard = $(foreach dir,$(wildcard $(1)/*),$(call rwildcard,$(dir),$(2)) $(filter $(subst *,%,$(2)),$(dir)))
 
 # SRC = every .cpp file in the project, plus glad.c (the OpenGL loader, plain C)
-SRC         := $(call rwildcard,.,*.cpp) glad.c
+# old_project/ is only there to look things up, so it is never compiled.
+SRC         := $(filter-out ./old_project/%,$(call rwildcard,.,*.cpp)) glad.c
 TOTAL_FILES := $(words $(SRC))
 
 # Where does the object file of a source file go?
@@ -173,13 +175,13 @@ help:
 # --- make linux ---
 # Step 1: all Linux object files get built (rules in section 9).
 # Step 2: the link rule below combines them into the executable.
-linux: $(LINUX_TARGET)
+linux: $(LINUX_TARGET) compile_commands.json
 	@mkdir -p output
 	@rm -rf output/assets
 	@cp -R assets output/
 
 # --- make windows ---
-windows: $(WINDOWS_TARGET)
+windows: $(WINDOWS_TARGET) compile_commands.json
 
 
 # -----------------------------------------------------------------------------
@@ -282,7 +284,7 @@ endif
 
 LINUX_COMPILED_SOURCES :=
 define LINUX_COMPILE_RULE
-$(call linux_object,$(1)): $(1)
+$(call linux_object,$(1)): $(1) Makefile
 	$(MAKE_BUILD_DIRECTORY)
 	$(call PRINT_COMPILE_PROGRESS,$(1),$(2))
 	$(LINUX_CC) $(LINUX_CFLAGS) $(LINUX_FT_CFLAGS) -MMD -MP -c "$$<" -o "$$@"
@@ -291,7 +293,7 @@ $(foreach source,$(SRC),$(eval LINUX_COMPILED_SOURCES += $(source))$(eval $(call
 
 WINDOWS_COMPILED_SOURCES :=
 define WINDOWS_COMPILE_RULE
-$(call windows_object,$(1)): $(1)
+$(call windows_object,$(1)): $(1) Makefile
 	$(MAKE_BUILD_DIRECTORY)
 	$(call PRINT_COMPILE_PROGRESS,$(1),$(2))
 	$(WIN_CC) $(WIN_CFLAGS) $(WIN_FT_CFLAGS) -MMD -MP -c "$$<" -o "$$@"
@@ -300,7 +302,30 @@ $(foreach source,$(SRC),$(eval WINDOWS_COMPILED_SOURCES += $(source))$(eval $(ca
 
 
 # -----------------------------------------------------------------------------
-# 10. make clean
+# 10. compile_commands.json
+# -----------------------------------------------------------------------------
+# Tells VS Code (IntelliSense, SonarLint) how each source file is compiled.
+# It is written again whenever a source file or this Makefile changed, so it
+# can not get out of date. $(file ...) is built into make, so this works the
+# same on Windows and on Linux.
+
+ifeq ($(OS),Windows_NT)
+  EDITOR_COMMAND = $(WIN_CC) $(WIN_CFLAGS) $(WIN_FT_CFLAGS)
+else
+  EDITOR_COMMAND = $(LINUX_CC) $(LINUX_CFLAGS) $(LINUX_FT_CFLAGS)
+endif
+
+comma := ,
+
+compile_commands.json: $(SRC) Makefile
+	$(file >$@,[)
+	$(foreach source,$(SRC),$(file >>$@,  {"directory": "$(CURDIR)", "command": "$(EDITOR_COMMAND) -c $(source)", "file": "$(source)"}$(if $(filter $(lastword $(SRC)),$(source)),,$(comma))))
+	$(file >>$@,])
+	@echo Updated compile_commands.json
+
+
+# -----------------------------------------------------------------------------
+# 11. make clean
 # -----------------------------------------------------------------------------
 # Removes both executables and the whole build/ folder (all object files).
 # Afterwards the next build compiles everything from scratch.
@@ -322,7 +347,7 @@ endif
 
 
 # -----------------------------------------------------------------------------
-# 11. Header dependencies
+# 12. Header dependencies
 # -----------------------------------------------------------------------------
 # Load the .d files written by the compiler (the leading "-" means: do not
 # complain if they do not exist yet, e.g. on the very first build).
