@@ -125,10 +125,10 @@ windows_object = build/windows/$(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(1)))
 # There are three programs, and each one has its own main(). So every program
 # only gets the files it needs:
 #   Logic Gate Simulator   everything except the folders of the other two
-#   tests, benchmark       their own folder, test_circuits/ and simulation/
+#   tests, benchmark       their own folder, test_circuits/, circuit/ and simulation/
 # tests and benchmark need no window, so they are also linked without OpenGL.
 APP_SRC       := $(filter-out ./tests/% ./benchmark/% ./test_circuits/%,$(SRC))
-HEADLESS_SRC  := $(filter ./simulation/% ./test_circuits/%,$(SRC))
+HEADLESS_SRC  := $(filter ./circuit/% ./simulation/% ./test_circuits/%,$(SRC))
 TESTS_SRC     := $(filter ./tests/%,$(SRC)) $(HEADLESS_SRC)
 BENCHMARK_SRC := $(filter ./benchmark/%,$(SRC)) $(HEADLESS_SRC)
 

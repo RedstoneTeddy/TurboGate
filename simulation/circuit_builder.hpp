@@ -30,7 +30,7 @@ namespace sim {
     /**
      * @brief Builds a CompiledCircuit step by step.
      *
-     * For loops (latches), create a gate without inputs first and connect it later with Connect().
+     * For loops (latches), create a gate or memory without inputs first and connect it later with Connect().
      */
     class CircuitBuilder {
     public:
@@ -39,17 +39,17 @@ namespace sim {
         Signal Add_source(int bit_width, std::uint64_t start_value = 0); // Constant, switch or button
         Signal Add_clock(std::uint64_t half_period);
         Signal Add_gate(dSim::NodeKind kind, bool inverted, int bit_width, const std::vector<Signal>& inputs = {});
+        Signal Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words = {}); // Without inputs
         Signal Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words);
         Signal Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable, const Signal& clock);
 
-        void Connect(const Signal& gate, const std::vector<Signal>& inputs); // Sets all inputs of a gate
+        void Connect(const Signal& output, const std::vector<Signal>& inputs); // Sets all inputs of the gate or memory with this output
 
         int Get_gate_count() const; // AND, OR and XOR nodes
         dSim::CompiledCircuit Build() const;
 
     private:
         dSim::NodeIndex Add_node(dSim::NodeKind kind, bool inverted, int bit_width, std::uint64_t start_value);
-        Signal Add_memory(dSim::MemoryBlock memory, const std::vector<Signal>& inputs);
 
         dSim::CompiledCircuit circuit;                // Without inputs and readers, Build() adds them
         std::vector<std::vector<Signal>> node_inputs; // One entry per node

@@ -1,0 +1,96 @@
+#include "editing.hpp"
+
+#include <random>
+#include <stdexcept>
+
+#include "validation.hpp"
+
+using dCircuit::ComponentType;
+
+namespace circuit {
+
+    dCircuit::ComponentSettings Get_default_settings(ComponentType type) {
+        switch (type) {
+            case ComponentType::NOT:
+            case ComponentType::BUFFER:
+                return dCircuit::GateSettings{1, 1};
+            case ComponentType::SPLITTER:
+            case ComponentType::MERGER:
+                return dCircuit::CableSettings{};
+            case ComponentType::CONSTANT:
+                return dCircuit::ConstantSettings{};
+            case ComponentType::CLOCK:
+                return dCircuit::ClockSettings{};
+            case ComponentType::RAM:
+            case ComponentType::ROM:
+                return dCircuit::MemorySettings{};
+            case ComponentType::SWITCH:
+            case ComponentType::BUTTON:
+            case ComponentType::LAMP:
+            case ComponentType::NUMBER_DISPLAY:
+                return dCircuit::InteractionSettings{};
+            case ComponentType::MODULE_INPUT:
+            case ComponentType::MODULE_OUTPUT:
+                return dCircuit::PortSettings{};
+            case ComponentType::MODULE:
+                return dCircuit::ModuleSettings{};
+            default: // All gates with 2 or more inputs
+                return dCircuit::GateSettings{};
+        }
+    }
+
+    dCircuit::Module& Add_module(dCircuit::Project& project, const std::string& name) {
+        static std::mt19937_64 random(
+            (static_cast<std::uint64_t>(std::random_device{}()) << 32) | std::random_device{}()
+        );
+        dCircuit::Module module;
+        do {
+            module.id = random();
+        } while (module.id == 0 || project.modules.contains(module.id));
+        module.name = name;
+        const dCircuit::ModuleId id = module.id;
+        return project.modules.emplace(id, std::move(module)).first->second;
+    }
+
+    dCircuit::ComponentId Add_component(dCircuit::Module& module, ComponentType type, const dCircuit::GridPos& pos,
+                                        const dCircuit::ComponentSettings& settings, const std::string& label) {
+        dCircuit::Component component;
+        component.id = module.next_id++;
+        component.type = type;
+        component.pos = pos;
+        component.settings = settings;
+        component.label = label;
+        module.components.emplace(component.id, component);
+        return component.id;
+    }
+
+    void Remove_component(dCircuit::Module& module, dCircuit::ComponentId id) {
+        std::erase_if(module.wires, [id](const auto& entry) {
+            return entry.second.from.component == id || entry.second.to.component == id;
+        });
+        module.components.erase(id);
+    }
+
+    dCircuit::WireId Add_wire(const dCircuit::Project& project, dCircuit::Module& module, const dCircuit::PinRef& from, const dCircuit::PinRef& to,
+                              const std::vector<dCircuit::GridPos>& bend_points) {
+        if (const std::string error = Check_wire(project, module, from, to); !error.empty()) {
+            throw std::invalid_argument(error);
+        }
+        for (const auto& [id, wire] : module.wires) {
+            if (wire.to == to) {
+                throw std::invalid_argument("This input is already connected to another wire");
+            }
+        }
+        const dCircuit::WireId id = module.next_id++;
+        module.wires.emplace(id, dCircuit::Wire{id, from, to, bend_points});
+        return id;
+    }
+
+    dCircuit::PinRef Input_pin(dCircuit::ComponentId component, std::uint32_t pin) {
+        return dCircuit::PinRef{component, dCircuit::PinDirection::INPUT, pin};
+    }
+
+    dCircuit::PinRef Output_pin(dCircuit::ComponentId component, std::uint32_t pin) {
+        return dCircuit::PinRef{component, dCircuit::PinDirection::OUTPUT, pin};
+    }
+}

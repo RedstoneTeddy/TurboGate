@@ -1,0 +1,211 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <variant>
+#include <vector>
+
+// The circuit how the user edits it: modules, components and wires.
+// See docs/PLAN.md, chapter 4.
+
+namespace dCircuit {
+
+    using ComponentId = std::uint32_t; // Unique inside one module, never reused
+    using WireId = std::uint32_t;      // Unique inside one module, never reused
+    using ModuleId = std::uint64_t;    // Random, so modules can be copied between projects
+
+    const int MAX_BIT_WIDTH = 64;
+    const int MAX_INPUT_COUNT = 64;
+    const int MAX_ADDRESS_BITS = 24;
+
+    enum class ComponentType : std::uint8_t {
+        // Gates
+        AND,
+        OR,
+        XOR,
+        NAND,
+        NOR,
+        XNOR,
+        NOT,
+        BUFFER, // Output = input, useful as a delay of 1 tick
+        // Cables
+        SPLITTER,
+        MERGER,
+        // Sources
+        CONSTANT,
+        CLOCK,
+        // Memory
+        RAM,
+        ROM,
+        // Things to interact with
+        SWITCH,
+        BUTTON,
+        LAMP,
+        NUMBER_DISPLAY,
+        // Modules
+        MODULE_INPUT,  // A pin on the left border of this module
+        MODULE_OUTPUT, // A pin on the right border of this module
+        MODULE,        // An instance of another module
+        COUNT
+    };
+
+    // This needs (!) to line up with ComponentType. The names are also used in the save files.
+    constexpr std::array<std::string_view, std::to_underlying(ComponentType::COUNT)> component_type_names = {
+        "AND", "OR", "XOR", "NAND", "NOR", "XNOR", "NOT", "BUFFER",
+        "SPLITTER", "MERGER",
+        "CONSTANT", "CLOCK",
+        "RAM", "ROM",
+        "SWITCH", "BUTTON", "LAMP", "NUMBER_DISPLAY",
+        "MODULE_INPUT", "MODULE_OUTPUT", "MODULE"
+    };
+
+    enum class PinDirection : std::uint8_t {
+        INPUT,
+        OUTPUT
+    };
+
+    enum class Rotation : std::uint8_t {
+        right, // Default: inputs on the left, outputs on the right
+        down,
+        left,
+        up,
+        COUNT
+    };
+
+    // This needs (!) to line up with Rotation
+    constexpr std::array<std::string_view, std::to_underlying(Rotation::COUNT)> rotation_names = {
+        "right", "down", "left", "up"
+    };
+
+    struct GridPos { // Everything snaps to the grid, so integers are enough
+        int x = 0;
+        int y = 0;
+        bool operator==(const GridPos& other) const = default;
+    };
+
+
+
+    // Settings, depending on the type of the component
+    struct GateSettings {
+        int bit_width = 1;   // 8 = one gate that works on a whole 8-bit cable
+        int input_count = 2; // Always 1 for NOT and BUFFER
+        bool operator==(const GateSettings& other) const = default;
+    };
+
+    struct CableSettings { // SPLITTER and MERGER
+        std::vector<int> part_widths = {1, 1}; // {4, 4} splits an 8-bit cable into two 4-bit cables, lowest bits first
+        bool operator==(const CableSettings& other) const = default;
+    };
+
+    struct ConstantSettings {
+        int bit_width = 1;
+        std::uint64_t value = 0;
+        bool operator==(const ConstantSettings& other) const = default;
+    };
+
+    struct ClockSettings {
+        std::uint64_t half_period = 100; // Ticks between two flips
+        bool operator==(const ClockSettings& other) const = default;
+    };
+
+    struct MemorySettings { // RAM and ROM
+        int address_bits = 8;  // 8 = 256 entries
+        int data_bits = 8;
+        std::string file_path; // Relative to the project folder, loaded when the simulation starts. Empty = all 0
+        bool operator==(const MemorySettings& other) const = default;
+    };
+
+    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY
+        int bit_width = 1;
+        bool operator==(const InteractionSettings& other) const = default;
+    };
+
+    struct PortSettings { // MODULE_INPUT and MODULE_OUTPUT, the name is the label of the component
+        int bit_width = 1;
+        int order = 0; // Position on the border of the module, from top to bottom
+        bool operator==(const PortSettings& other) const = default;
+    };
+
+    struct ModuleSettings {
+        ModuleId module_id = 0; // Which module this is an instance of
+        bool operator==(const ModuleSettings& other) const = default;
+    };
+
+    using ComponentSettings = std::variant<
+        GateSettings, CableSettings, ConstantSettings, ClockSettings,
+        MemorySettings, InteractionSettings, PortSettings, ModuleSettings
+    >;
+
+    struct Component {
+        ComponentId id = 0;
+        ComponentType type = ComponentType::AND;
+        GridPos pos; // Top left corner of the body
+        Rotation rotation = Rotation::right;
+        std::string label; // Optional name shown on the canvas
+        ComponentSettings settings;
+        bool operator==(const Component& other) const = default;
+    };
+
+
+
+    // Pins and wires
+    struct PinRef { // Points to one pin of one component
+        ComponentId component = 0;
+        PinDirection direction = PinDirection::INPUT;
+        std::uint32_t pin = 0; // Built-in components: 0, 1, 2... Instance of a module: id of the MODULE_INPUT or MODULE_OUTPUT inside
+        bool operator==(const PinRef& other) const = default;
+    };
+
+    struct PinInfo { // Calculated by circuit/pins.hpp, never saved
+        PinRef ref;
+        GridPos pos;
+        int bit_width = 1;
+        std::string name;
+    };
+
+    struct Wire {
+        WireId id = 0;
+        PinRef from; // Always an OUTPUT pin
+        PinRef to;   // Always an INPUT pin
+        std::vector<GridPos> bend_points;
+        bool operator==(const Wire& other) const = default;
+    };
+
+
+
+    struct Module {
+        ModuleId id = 0;
+        std::string name;
+        std::unordered_map<ComponentId, Component> components;
+        std::unordered_map<WireId, Wire> wires;
+        std::uint32_t next_id = 1; // Used for components and for wires
+        bool operator==(const Module& other) const = default;
+    };
+
+    struct Project {
+        std::string name;
+        std::unordered_map<ModuleId, Module> modules;
+        ModuleId main_module = 0;
+        bool operator==(const Project& other) const = default;
+    };
+
+
+
+    // Something that is wrong with the circuit, shown in the Problems panel
+    enum class ProblemLevel : std::uint8_t {
+        WARNING, // The circuit can still run
+        CRITICAL // It can not. (Not called ERROR, because windows.h defines a macro with this name)
+    };
+
+    struct Problem {
+        ProblemLevel level = ProblemLevel::CRITICAL;
+        std::string message;
+        ModuleId module_id = 0;
+        ComponentId component = 0; // 0 = not about a component
+        WireId wire = 0;           // 0 = not about a wire
+    };
+}

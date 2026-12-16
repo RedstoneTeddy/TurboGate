@@ -158,59 +158,67 @@ namespace sim {
         return output;
     }
 
-    Signal CircuitBuilder::Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words) {
-        dSim::MemoryBlock memory;
-        memory.address_bits = address_bits;
-        memory.data_bits = data_bits;
-        memory.words = std::move(words);
-        return this->Add_memory(std::move(memory), {address});
-    }
-
-    Signal CircuitBuilder::Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable, const Signal& clock) {
-        Check_input_width(data_in, data_bits);
-        Check_input_width(write_enable, 1);
-        Check_input_width(clock, 1);
-        dSim::MemoryBlock memory;
-        memory.address_bits = address_bits;
-        memory.data_bits = data_bits;
-        memory.writable = true;
-        return this->Add_memory(std::move(memory), {address, data_in, write_enable, clock});
-    }
-
-    Signal CircuitBuilder::Add_memory(dSim::MemoryBlock memory, const std::vector<Signal>& inputs) {
-        if (memory.address_bits < 1 || memory.address_bits > dSim::MAX_ADDRESS_BITS) {
-            throw std::invalid_argument("Invalid number of address bits: " + std::to_string(memory.address_bits));
+    Signal CircuitBuilder::Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words) {
+        if (address_bits < 1 || address_bits > dSim::MAX_ADDRESS_BITS) {
+            throw std::invalid_argument("Invalid number of address bits: " + std::to_string(address_bits));
         }
-        Check_input_width(inputs[0], memory.address_bits);
-
-        const std::size_t word_count = std::size_t{1} << memory.address_bits;
-        if (memory.words.size() > word_count) {
+        const std::size_t word_count = std::size_t{1} << address_bits;
+        if (words.size() > word_count) {
             throw std::invalid_argument("The content is too big for this memory");
         }
-        memory.node = this->Add_node(dSim::NodeKind::MEMORY, false, memory.data_bits, 0);
+
+        dSim::MemoryBlock memory;
+        memory.node = this->Add_node(dSim::NodeKind::MEMORY, false, data_bits, 0);
+        memory.address_bits = address_bits;
+        memory.data_bits = data_bits;
+        memory.writable = writable;
+        memory.words = std::move(words);
         memory.words.resize(word_count, 0);
         for (std::uint64_t& word : memory.words) {
-            word &= dSim::Get_bit_mask(memory.data_bits);
+            word &= dSim::Get_bit_mask(data_bits);
         }
-
-        this->node_inputs[memory.node] = inputs;
-        const Signal output{{SignalPart{memory.node, 0, memory.data_bits}}};
+        const Signal output{{SignalPart{memory.node, 0, data_bits}}};
         this->circuit.memories.push_back(std::move(memory));
         return output;
     }
 
-    void CircuitBuilder::Connect(const Signal& gate, const std::vector<Signal>& inputs) {
-        const dSim::NodeKind kind = this->circuit.nodes[gate.parts.at(0).node].kind;
-        if (gate.parts.size() != 1 || kind == dSim::NodeKind::SOURCE || kind == dSim::NodeKind::MEMORY) {
-            throw std::invalid_argument("Connect: this is not the output of a gate");
+    Signal CircuitBuilder::Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words) {
+        const Signal output = this->Add_memory(false, address_bits, data_bits, std::move(words));
+        this->Connect(output, {address});
+        return output;
+    }
+
+    Signal CircuitBuilder::Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable, const Signal& clock) {
+        const Signal output = this->Add_memory(true, address_bits, data_bits);
+        this->Connect(output, {address, data_in, write_enable, clock});
+        return output;
+    }
+
+    void CircuitBuilder::Connect(const Signal& output, const std::vector<Signal>& inputs) {
+        const dSim::NodeIndex node = output.parts.at(0).node;
+        const dSim::NodeKind kind = this->circuit.nodes[node].kind;
+        if (output.parts.size() != 1 || kind == dSim::NodeKind::SOURCE) {
+            throw std::invalid_argument("Connect: this is not the output of a gate or memory");
         }
-        if (inputs.empty()) {
-            throw std::invalid_argument("Connect: a gate needs at least one input");
+
+        // Which width does every input need?
+        std::vector<int> widths(inputs.size(), output.Get_width());
+        if (kind == dSim::NodeKind::MEMORY) {
+            const auto memory = std::find_if(this->circuit.memories.begin(), this->circuit.memories.end(), [node](const dSim::MemoryBlock& other) {
+                return other.node == node;
+            });
+            widths = {memory->address_bits};
+            if (memory->writable) {
+                widths.insert(widths.end(), {memory->data_bits, 1, 1});
+            }
         }
-        for (const Signal& input : inputs) {
-            Check_input_width(input, gate.Get_width());
+        if (inputs.empty() || inputs.size() != widths.size()) {
+            throw std::invalid_argument("Connect: wrong number of inputs");
         }
-        this->node_inputs[gate.parts[0].node] = inputs;
+        for (std::size_t i = 0; i < inputs.size(); i++) {
+            Check_input_width(inputs[i], widths[i]);
+        }
+        this->node_inputs[node] = inputs;
     }
 
     int CircuitBuilder::Get_gate_count() const {

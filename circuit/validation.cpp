@@ -1,0 +1,182 @@
+#include "validation.hpp"
+
+#include <algorithm>
+#include <map>
+#include <set>
+#include <unordered_set>
+#include <utility>
+
+#include "editing.hpp"
+#include "pins.hpp"
+
+using dCircuit::ComponentType;
+using dCircuit::PinDirection;
+using dCircuit::ProblemLevel;
+
+// "Library-private" functions
+namespace {
+    std::string Check_range(const std::string& name, std::int64_t value, std::int64_t min, std::int64_t max) {
+        if (value >= min && value <= max) {
+            return "";
+        }
+        return name + " is " + std::to_string(value) + ", but has to be between " + std::to_string(min) + " and " + std::to_string(max);
+    }
+
+    std::string Check_bit_width(int bit_width) {
+        return Check_range("The bit width", bit_width, 1, dCircuit::MAX_BIT_WIDTH);
+    }
+
+    // Adds everything inside of the module to "found"
+    void Collect_modules(const dCircuit::Project& project, dCircuit::ModuleId module_id, std::unordered_set<dCircuit::ModuleId>& found) {
+        const auto module = project.modules.find(module_id);
+        if (module == project.modules.end() || !found.insert(module_id).second) {
+            return; // Does not exist or was already here
+        }
+        for (const auto& [id, component] : module->second.components) {
+            if (const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings)) {
+                Collect_modules(project, settings->module_id, found);
+            }
+        }
+    }
+}
+
+
+namespace circuit {
+
+    std::string Check_settings(const dCircuit::Component& component) {
+        if (component.settings.index() != Get_default_settings(component.type).index()) {
+            return "The settings do not fit to the type of the component";
+        }
+
+        if (const auto* gate = std::get_if<dCircuit::GateSettings>(&component.settings)) {
+            if (component.type == ComponentType::NOT || component.type == ComponentType::BUFFER) {
+                if (gate->input_count != 1) {
+                    return "This gate can only have 1 input";
+                }
+            } else if (const std::string error = Check_range("The number of inputs", gate->input_count, 2, dCircuit::MAX_INPUT_COUNT); !error.empty()) {
+                return error;
+            }
+            return Check_bit_width(gate->bit_width);
+        }
+        if (const auto* cable = std::get_if<dCircuit::CableSettings>(&component.settings)) {
+            if (cable->part_widths.empty()) {
+                return "A Splitter or Merger needs at least one part";
+            }
+            std::int64_t total_width = 0;
+            for (const int width : cable->part_widths) {
+                if (const std::string error = Check_bit_width(width); !error.empty()) {
+                    return error;
+                }
+                total_width += width;
+            }
+            return Check_range("The total bit width", total_width, 1, dCircuit::MAX_BIT_WIDTH);
+        }
+        if (const auto* constant = std::get_if<dCircuit::ConstantSettings>(&component.settings)) {
+            if (const std::string error = Check_bit_width(constant->bit_width); !error.empty()) {
+                return error;
+            }
+            if (constant->bit_width < 64 && (constant->value >> constant->bit_width) != 0) {
+                return "The value " + std::to_string(constant->value) + " needs more than " + std::to_string(constant->bit_width) + " bits";
+            }
+            return "";
+        }
+        if (const auto* clock = std::get_if<dCircuit::ClockSettings>(&component.settings)) {
+            return clock->half_period == 0 ? "The half period of a clock has to be at least 1 tick" : "";
+        }
+        if (const auto* memory = std::get_if<dCircuit::MemorySettings>(&component.settings)) {
+            if (const std::string error = Check_range("The number of address bits", memory->address_bits, 1, dCircuit::MAX_ADDRESS_BITS); !error.empty()) {
+                return error;
+            }
+            return Check_bit_width(memory->data_bits);
+        }
+        if (const auto* interaction = std::get_if<dCircuit::InteractionSettings>(&component.settings)) {
+            return Check_bit_width(interaction->bit_width);
+        }
+        if (const auto* port = std::get_if<dCircuit::PortSettings>(&component.settings)) {
+            return Check_bit_width(port->bit_width);
+        }
+        return ""; // ModuleSettings are checked in Find_problems
+    }
+
+    std::string Check_wire(const dCircuit::Project& project, const dCircuit::Module& module, const dCircuit::PinRef& from, const dCircuit::PinRef& to) {
+        if (from.direction != PinDirection::OUTPUT || to.direction != PinDirection::INPUT) {
+            return "A wire has to connect an output with an input";
+        }
+        for (const dCircuit::PinRef& ref : {from, to}) {
+            const auto component = module.components.find(ref.component);
+            if (component != module.components.end() && !Check_settings(component->second).empty()) {
+                return "The wire is connected to a component with invalid settings";
+            }
+        }
+        const auto from_pin = Find_pin(project, module, from);
+        const auto to_pin = Find_pin(project, module, to);
+        if (!from_pin || !to_pin) {
+            return "The wire is connected to a pin that does not exist";
+        }
+        if (from_pin->bit_width != to_pin->bit_width) {
+            return "The wire connects an output with " + std::to_string(from_pin->bit_width) + " bit to an input with " + std::to_string(to_pin->bit_width) + " bit";
+        }
+        return "";
+    }
+
+    bool Contains_module(const dCircuit::Project& project, dCircuit::ModuleId outer, dCircuit::ModuleId inner) {
+        std::unordered_set<dCircuit::ModuleId> found;
+        Collect_modules(project, outer, found);
+        return found.contains(inner);
+    }
+
+    std::vector<dCircuit::ModuleId> Get_used_modules(const dCircuit::Project& project, dCircuit::ModuleId module_id) {
+        std::unordered_set<dCircuit::ModuleId> found;
+        Collect_modules(project, module_id, found);
+        std::vector<dCircuit::ModuleId> result(found.begin(), found.end());
+        std::sort(result.begin(), result.end());
+        return result;
+    }
+
+    std::vector<dCircuit::Problem> Find_problems(const dCircuit::Project& project, const dCircuit::Module& module) {
+        std::vector<dCircuit::Problem> problems;
+        const auto add_problem = [&](ProblemLevel level, const std::string& message, dCircuit::ComponentId component, dCircuit::WireId wire) {
+            problems.push_back(dCircuit::Problem{level, message, module.id, component, wire});
+        };
+
+        // Sorted, so the list does not jump around in the Problems panel
+        const std::map<dCircuit::ComponentId, dCircuit::Component> components(module.components.begin(), module.components.end());
+        const std::map<dCircuit::WireId, dCircuit::Wire> wires(module.wires.begin(), module.wires.end());
+
+        // Wires
+        std::set<std::pair<dCircuit::ComponentId, std::uint32_t>> connected_inputs;
+        for (const auto& [id, wire] : wires) {
+            if (const std::string error = Check_wire(project, module, wire.from, wire.to); !error.empty()) {
+                add_problem(ProblemLevel::CRITICAL, error, 0, id);
+            }
+            if (!connected_inputs.insert({wire.to.component, wire.to.pin}).second) {
+                add_problem(ProblemLevel::CRITICAL, "This input is already connected to another wire", wire.to.component, id);
+            }
+        }
+
+        // Components
+        for (const auto& [id, component] : components) {
+            if (const std::string error = Check_settings(component); !error.empty()) {
+                add_problem(ProblemLevel::CRITICAL, error, id, 0);
+                continue;
+            }
+            if (const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings)) {
+                if (!project.modules.contains(settings->module_id)) {
+                    add_problem(ProblemLevel::CRITICAL, "This module does not exist anymore", id, 0);
+                    continue;
+                }
+                if (Contains_module(project, settings->module_id, module.id)) {
+                    add_problem(ProblemLevel::CRITICAL, "A module can not contain itself", id, 0);
+                    continue;
+                }
+            }
+            for (const dCircuit::PinInfo& pin : Get_pins(project, component)) {
+                if (pin.ref.direction == PinDirection::INPUT && !connected_inputs.contains({id, pin.ref.pin})) {
+                    const std::string name = pin.name.empty() ? "An input" : "The input \"" + pin.name + "\"";
+                    add_problem(ProblemLevel::WARNING, name + " is not connected, so it is always 0", id, 0);
+                }
+            }
+        }
+        return problems;
+    }
+}

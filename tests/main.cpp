@@ -12,20 +12,15 @@
 #include "../simulation/memory_file.hpp"
 #include "../test_circuits/mini_cpu.hpp"
 #include "../test_circuits/parts.hpp"
+#include "test_tools.hpp"
 
-// Run with "make tests". Every test throws an exception if something is wrong.
+// Run with "make tests". This file tests the simulator, circuit_tests.cpp tests the rest.
 
 using circuits::Parts;
 using dSim::NodeKind;
 using sim::Signal;
 
 namespace {
-
-    void Check_equal(const std::string& what, std::uint64_t actual, std::uint64_t expected) {
-        if (actual != expected) {
-            throw std::runtime_error(what + " is " + std::to_string(actual) + ", expected " + std::to_string(expected));
-        }
-    }
 
     void Set(sim::Simulator& simulator, const Signal& source, std::uint64_t value) {
         simulator.Set_source(source.parts[0].node, value);
@@ -455,11 +450,7 @@ namespace {
 
 
 int main() {
-    struct Test {
-        std::string name;
-        std::function<void()> function;
-    };
-    const std::vector<Test> tests = {
+    std::vector<Test> tests = {
         {"Gates", Test_gates},
         {"Delay", Test_delay},
         {"Splitter and Merger", Test_cables},
@@ -476,6 +467,8 @@ int main() {
         {"Mini CPU, bus-wide gates", [] { Test_mini_cpu(true); }},
         {"Random circuits", Test_random_circuits}
     };
+    const std::vector<Test> circuit_tests = Get_circuit_tests();
+    tests.insert(tests.end(), circuit_tests.begin(), circuit_tests.end());
 
     int failed_count = 0;
     for (const Test& test : tests) {

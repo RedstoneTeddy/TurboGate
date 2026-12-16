@@ -37,13 +37,13 @@ Rules of the simulation:
 ```
 main.cpp            Window, main loop
 data_classes/       Plain data: enums and structs, almost no logic
-circuit/            Pins of a component, connection rules, module library
+circuit/            Pins, connection rules, editing functions, save and load
 simulation/         Compiler, simulator, simulation thread
 engine/             Window, callbacks, input, time
 renderer/           Shader, camera, shapes, text, canvas
 editor/             Selection, tools, undo, clipboard
 ui/                 ImGui panels: library, properties, toolbar, problems
-utilities/          Log, files, JSON save/load
+utilities/          Log, files
 benchmark/          Own program: measures simulation speed (make benchmark)
 tests/              Own program: checks that circuits behave correctly (make tests)
 test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
@@ -589,7 +589,11 @@ This is what makes it fast:
 - **Text** uses one font texture with all letters (made with FreeType, like before), so all text is one draw call.
 - **Zoomed far out**, text and pins are skipped.
 
-### 7.4 Gate sprites
+### 7.4 Colors
+
+The canvas has a **white background**, so the dark sprites are easy to see. The ImGui panels use a light theme too. The signal colors have to be visible on white: gray for 0 and a strong color for 1.
+
+### 7.5 Gate sprites
 
 The gates use the curved American shapes, drawn as pixel art in `assets/gates/`. Everything else (wires, pins, lamps, switches, modules, RAM) is drawn by code.
 
@@ -655,6 +659,7 @@ MyComputer/
 ```
 
 - **Modules** are JSON with a version number, so old projects can still be opened after we change something.
+- **Saving is safe:** a new file is written first and then replaces the old one, so a crash never destroys your project.
 - **Memory files** are raw bytes. Every entry uses as many full bytes as it needs (12 bits = 2 bytes), lowest byte first. This is easy to create from your own assembler later.
 
 
@@ -665,7 +670,7 @@ Every milestone ends with something you can try out.
 | # | Content | Done when |
 |---|---|---|
 | **1** (done) | **Simulator core.** Compiled circuit, event-driven simulator, RAM/ROM, tests and benchmark. No window. Circuits are built in C++ code. | Adder, SR latch, flip-flop, counter and RAM pass their tests. We have real speed numbers for 1k, 10k and 100k gates. |
-| **2** | **Circuit and compiler.** Circuit data, pins, validation, modules, Splitter/Merger, save and load. | A counter built from nested modules is loaded from a file and runs correctly. |
+| **2** (done) | **Circuit and compiler.** Circuit data, pins, validation, modules, Splitter/Merger, save and load. | A counter built from nested modules is loaded from a file and runs correctly. |
 | **3** | **Window and canvas.** Window, ImGui layout, camera, shapes, lines, text. | A loaded circuit is visible, and 100k gates can be moved and zoomed at 60 fps. |
 | **4** | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances. | You flip a switch and see the signal travel through the circuit. |
@@ -677,7 +682,7 @@ Every milestone ends with something you can try out.
 
 Decided:
 
-- **Gate symbols:** curved American shapes as pixel art, see 7.4.
+- **Gate symbols:** curved American shapes as pixel art, see 7.5.
 - **Flip-flop:** not built in. You build it from gates.
 
 Still open:
