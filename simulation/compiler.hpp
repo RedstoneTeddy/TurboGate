@@ -24,7 +24,7 @@ namespace sim {
         dCircuit::ModuleId module_id = 0;
         InstanceIndex parent = MAIN_INSTANCE;  // The instance where this one is placed
         dCircuit::ComponentId component = 0;   // Which component it is in the parent
-        std::unordered_map<dCircuit::ComponentId, dSim::NodeIndex> nodes;  // Gates, memories and sources
+        std::unordered_map<dCircuit::ComponentId, dSim::NodeIndex> nodes;  // Gates, memories, sources and meters
         std::unordered_map<dCircuit::ComponentId, InstanceIndex> children; // Modules inside this one
     };
 

@@ -5,6 +5,7 @@
 #include <functional>
 #include <queue>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "simulator.hpp"
@@ -22,6 +23,8 @@ namespace sim {
 
         std::span<const std::uint64_t> Get_values() const override { return this->values; }
         const dSim::MemoryBlock& Get_memory(dSim::NodeIndex node) const override;
+        const MeterRecording& Get_meter(dSim::NodeIndex node) const override;
+        std::vector<MeterRecording> Take_meters() override { return std::move(this->meters); }
         std::uint64_t Get_tick() const override { return this->tick; }
         bool Is_settled() const { return this->dirty_count == 0 && this->circuit.clocks.empty() && this->delayed_changes.empty(); } // Nothing can change anymore without Set_source
         std::uint64_t Get_evaluation_count() const override { return this->evaluation_count; }
@@ -43,13 +46,14 @@ namespace sim {
         void Run_one_tick();
         void Handle_events(); // Clocks and delays whose time has come
         void Flip_clocks();
-        std::uint64_t Evaluate_special(dSim::NodeIndex node); // MEMORY and DELAY
+        std::uint64_t Evaluate_special(dSim::NodeIndex node); // MEMORY, DELAY and METER
         std::uint64_t Evaluate_memory(dSim::NodeIndex node, bool allow_write);
         void Set_value(dSim::NodeIndex node, std::uint64_t value); // Also puts the readers in the dirty list
 
         dSim::CompiledCircuit circuit;
         std::vector<std::uint64_t> values;       // One per node
-        std::vector<std::uint32_t> special_index; // One per node. MEMORY: index in circuit.memories, DELAY: index in circuit.delays
+        std::vector<std::uint32_t> special_index; // One per node. MEMORY: index in circuit.memories, DELAY: index in circuit.delays, METER: index in meters
+        std::vector<MeterRecording> meters;
 
         // The dirty list: nodes which have to be evaluated in the next tick
         std::vector<dSim::NodeIndex> dirty_nodes; // Always has space for all nodes

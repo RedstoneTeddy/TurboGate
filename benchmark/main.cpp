@@ -86,7 +86,7 @@ namespace {
         sim::Compiler compiler;
         compiler.Compile(counter.project, "");
         const std::vector<dSim::Node>& nodes = compiler.Get_circuit().nodes;
-        const auto gate_count = std::count_if(nodes.begin(), nodes.end(), [](const dSim::Node& node) { return node.kind != dSim::NodeKind::SOURCE; });
+        const auto gate_count = std::count_if(nodes.begin(), nodes.end(), [](const dSim::Node& node) { return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::METER; });
         sim::EventSimulator simulator;
         simulator.Load(compiler.Get_circuit());
         simulator.Run_ticks(40 * circuits::COUNTER_HALF_PERIOD); // Warm up

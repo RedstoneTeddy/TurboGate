@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <unordered_map>
 #include <utility>
 
@@ -27,7 +29,8 @@ namespace editor {
             if (component.rotation == dCircuit::Rotation::down || component.rotation == dCircuit::Rotation::up) {
                 std::swap(size.x, size.y);
             }
-            geometry.components.push_back({id, component.pos, GridPos{component.pos.x + size.x, component.pos.y + size.y}});
+            auto& shapes = component.type == dCircuit::ComponentType::GROUP ? geometry.groups : geometry.components;
+            shapes.push_back({id, component.pos, GridPos{component.pos.x + size.x, component.pos.y + size.y}});
 
             const std::vector<PinInfo> pins = circuit::Get_pins(project, component);
             pin_ranges[id] = {geometry.pins.size(), geometry.pins.size() + pins.size()};
@@ -63,6 +66,11 @@ namespace editor {
                 places.components.push_back(i);
             }
         }
+        for (std::size_t i = 0; i < geometry.groups.size(); i++) {
+            if (moving.components.contains(geometry.groups[i].id)) {
+                places.groups.push_back(i);
+            }
+        }
         for (std::size_t i = 0; i < geometry.pins.size(); i++) {
             if (moving.components.contains(geometry.pins[i].ref.component)) {
                 places.pins.push_back(i);
@@ -89,6 +97,13 @@ namespace editor {
             offsets[shape.id] = offset;
             move(shape.min, offset);
             move(shape.max, offset);
+        }
+        for (const std::size_t i : places.groups) {
+            dEditor::ComponentShape& shape = geometry.groups[i];
+            const dCircuit::Component& group = module.components.at(shape.id);
+            const GridPos size = circuit::Get_size(project, group); // It can also have a new size
+            shape.min = group.pos;
+            shape.max = GridPos{group.pos.x + size.x, group.pos.y + size.y};
         }
         for (const std::size_t i : places.pins) {
             move(geometry.pins[i].pos, offsets.at(geometry.pins[i].ref.component));
@@ -142,6 +157,53 @@ namespace editor {
         return nearest;
     }
 
+    std::optional<dEditor::GroupHit> Find_group_at(const dEditor::Geometry& geometry, const Point& point, double edge_reach) {
+        std::optional<dEditor::GroupHit> found;
+        std::int64_t smallest_area = std::numeric_limits<std::int64_t>::max(); // If a group is inside of another one, the inner one is in front
+        for (const dEditor::ComponentShape& shape : geometry.groups) {
+            const GridPos size = {shape.max.x - shape.min.x, shape.max.y - shape.min.y};
+            const double title_height = circuit::Get_group_title_height(size);
+            const double reach = std::min(edge_reach, title_height * 0.25); // There always has to be something left of the title
+            if (point.x < shape.min.x - reach || point.x > shape.max.x + reach || point.y < shape.min.y - reach || point.y > shape.max.y + reach) {
+                continue;
+            }
+            dEditor::GroupHit hit;
+            hit.id = shape.id;
+            hit.left = point.x <= shape.min.x + reach;
+            hit.right = point.x >= shape.max.x - reach;
+            hit.top = point.y <= shape.min.y + reach;
+            hit.bottom = point.y >= shape.max.y - reach;
+            const std::int64_t area = std::int64_t{size.x} * size.y;
+            if ((hit.Is_edge() || point.y <= shape.min.y + title_height) && area < smallest_area) {
+                smallest_area = area;
+                found = hit;
+            }
+        }
+        return found;
+    }
+
+    void Add_group_contents(const dEditor::Geometry& geometry, std::unordered_set<dCircuit::ComponentId>& ids) {
+        std::vector<dEditor::ComponentShape> groups;
+        for (const dEditor::ComponentShape& group : geometry.groups) {
+            if (ids.contains(group.id)) {
+                groups.push_back(group);
+            }
+        }
+        if (groups.empty()) {
+            return;
+        }
+        for (const auto* shapes : {&geometry.components, &geometry.groups}) {
+            for (const dEditor::ComponentShape& shape : *shapes) {
+                const bool is_inside = std::any_of(groups.begin(), groups.end(), [&shape](const dEditor::ComponentShape& group) {
+                    return shape.min.x >= group.min.x && shape.min.y >= group.min.y && shape.max.x <= group.max.x && shape.max.y <= group.max.y;
+                });
+                if (is_inside) {
+                    ids.insert(shape.id);
+                }
+            }
+        }
+    }
+
     dEditor::Selection Find_in_rectangle(const dEditor::Geometry& geometry, const Point& corner, const Point& other_corner) {
         const auto [min_x, max_x] = std::minmax(corner.x, other_corner.x);
         const auto [min_y, max_y] = std::minmax(corner.y, other_corner.y);
@@ -149,6 +211,11 @@ namespace editor {
         dEditor::Selection found;
         for (const dEditor::ComponentShape& shape : geometry.components) {
             if (shape.max.x >= min_x && shape.min.x <= max_x && shape.max.y >= min_y && shape.min.y <= max_y) {
+                found.components.insert(shape.id);
+            }
+        }
+        for (const dEditor::ComponentShape& shape : geometry.groups) {
+            if (shape.min.x >= min_x && shape.max.x <= max_x && shape.min.y >= min_y && shape.max.y <= max_y) {
                 found.components.insert(shape.id);
             }
         }

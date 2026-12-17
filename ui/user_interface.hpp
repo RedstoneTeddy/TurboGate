@@ -14,6 +14,7 @@
 #include "../simulation/simulation.hpp"
 #include "canvas_tab.hpp"
 #include "memory_panel.hpp"
+#include "meters_panel.hpp"
 #include "properties_panel.hpp"
 #include "settings.hpp"
 #include "tests_panel.hpp"
@@ -120,6 +121,7 @@ namespace ui {
         PropertiesPanel properties;
         TestsPanel tests;
         MemoryPanel memories;
+        MetersPanel meters;
         bool is_dragging_from_library = false; // The mouse button is still down
 
         Settings settings;

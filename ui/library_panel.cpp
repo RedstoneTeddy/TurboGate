@@ -29,9 +29,10 @@ namespace {
         }},
         {"Cables", {ComponentType::SPLITTER, ComponentType::MERGER}},
         {"Sources", {ComponentType::CONSTANT, ComponentType::CLOCK, ComponentType::SWITCH, ComponentType::BUTTON}},
-        {"Outputs", {ComponentType::LAMP, ComponentType::NUMBER_DISPLAY}},
+        {"Outputs", {ComponentType::LAMP, ComponentType::NUMBER_DISPLAY, ComponentType::METER}},
         {"Memory", {ComponentType::RAM, ComponentType::ROM}},
-        {"Module Pins", {ComponentType::MODULE_INPUT, ComponentType::MODULE_OUTPUT}}
+        {"Module Pins", {ComponentType::MODULE_INPUT, ComponentType::MODULE_OUTPUT}},
+        {"Organization", {ComponentType::GROUP}}
     };
 
     std::vector<const dCircuit::Module*> Get_sorted_modules(const dCircuit::Project& project) {

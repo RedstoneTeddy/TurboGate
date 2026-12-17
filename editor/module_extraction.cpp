@@ -158,7 +158,8 @@ namespace editor {
             result.components.insert(id);
             result.content.components.emplace(id, component->second);
         }
-        if (result.components.empty()) {
+        const bool has_gates = std::any_of(result.content.components.begin(), result.content.components.end(), [](const auto& entry) { return entry.second.type != ComponentType::GROUP; });
+        if (!has_gates) {
             result.error = "Select the gates for the new module first. Switches, lamps and module pins always stay outside";
             return result;
         }
@@ -201,9 +202,11 @@ namespace editor {
         const dEditor::Geometry geometry = Build_geometry(project, result.content);
         int min_x = geometry.components.front().min.x;
         int max_x = geometry.components.front().max.x;
-        for (const dEditor::ComponentShape& shape : geometry.components) {
-            min_x = std::min(min_x, shape.min.x);
-            max_x = std::max(max_x, shape.max.x);
+        for (const auto* shapes : {&geometry.components, &geometry.groups}) {
+            for (const dEditor::ComponentShape& shape : *shapes) {
+                min_x = std::min(min_x, shape.min.x);
+                max_x = std::max(max_x, shape.max.x);
+            }
         }
         for (const dEditor::WireShape& shape : geometry.wires) {
             for (const GridPos& point : shape.path) {
@@ -237,10 +240,13 @@ namespace editor {
         // The middle of the old components
         GridPos min = module.components.at(*extracted.components.begin()).pos;
         GridPos max = min;
-        for (const dEditor::ComponentShape& shape : Build_geometry(project, module).components) {
-            if (extracted.components.contains(shape.id)) {
-                min = GridPos{std::min(min.x, shape.min.x), std::min(min.y, shape.min.y)};
-                max = GridPos{std::max(max.x, shape.max.x), std::max(max.y, shape.max.y)};
+        const dEditor::Geometry geometry = Build_geometry(project, module);
+        for (const auto* shapes : {&geometry.components, &geometry.groups}) {
+            for (const dEditor::ComponentShape& shape : *shapes) {
+                if (extracted.components.contains(shape.id)) {
+                    min = GridPos{std::min(min.x, shape.min.x), std::min(min.y, shape.min.y)};
+                    max = GridPos{std::max(max.x, shape.max.x), std::max(max.y, shape.max.y)};
+                }
             }
         }
 

@@ -22,6 +22,7 @@ namespace dEditor {
         PRESSED,        // On a component or wire, but the mouse did not move yet
         MOVE,           // Dragging the selected components
         MOVE_LINE,      // Dragging one straight piece of a wire
+        RESIZE_GROUP,   // Dragging the edge of a group
         SELECTION_BOX,
         WIRE,           // Drawing a new wire
         FLOATING        // New or pasted components hang on the mouse
@@ -62,7 +63,8 @@ namespace dEditor {
     };
 
     struct Geometry {
-        std::vector<ComponentShape> components;
+        std::vector<ComponentShape> components; // Without the groups
+        std::vector<ComponentShape> groups;
         std::vector<dCircuit::PinInfo> pins;
         std::vector<WireShape> wires;
     };
@@ -71,6 +73,15 @@ namespace dEditor {
         std::unordered_set<dCircuit::ComponentId> components;
         std::unordered_set<dCircuit::WireId> wires;
         std::unordered_set<dCircuit::WireId> cables; // All wires from the same outputs. They share their label and the dots where they split up
+    };
+
+    struct GroupHit { // A position on the title or on the edge of a group
+        dCircuit::ComponentId id = 0;
+        bool left = false; // Two of them can be true, then it is a corner
+        bool right = false;
+        bool top = false;
+        bool bottom = false;
+        bool Is_edge() const { return this->left || this->right || this->top || this->bottom; } // Otherwise it is the title
     };
 
     struct WireHit { // A position on a wire

@@ -1,7 +1,11 @@
 #include "simulation.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <stdexcept>
+#include <tuple>
+
+#include "../circuit/instances.hpp"
 
 using dCircuit::ComponentType;
 using dSim::RunState;
@@ -72,10 +76,12 @@ namespace sim {
 
         const std::vector<dSim::Node>& nodes = this->compiler.Get_circuit().nodes;
         this->gate_count = static_cast<std::size_t>(std::count_if(nodes.begin(), nodes.end(), [](const dSim::Node& node) {
-            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY;
+            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY && node.kind != dSim::NodeKind::METER;
         }));
         const auto values = finished->simulator->Get_values();
-        this->snapshot = dSim::Snapshot{.values = {values.begin(), values.end()}, .memories = {}};
+        this->snapshot = dSim::Snapshot{.values = {values.begin(), values.end()}, .memories = {}, .meters = {}};
+        this->Forget_meters(); // The ones of the last simulation
+        this->Find_meters(finished->project);
         this->thread = std::make_unique<SimulationThread>(std::move(finished->simulator));
         this->state = RunState::PAUSED;
         this->start_count++;
@@ -95,7 +101,16 @@ namespace sim {
     // Controls
     void Simulation::Stop() {
         this->startup.reset();
-        this->thread.reset();
+        if (this->thread != nullptr) { // Keep the recordings, so the user can look at them
+            const std::unique_ptr<Simulator> simulator = this->thread->Stop();
+            this->recorded_ticks = simulator->Get_tick();
+            for (MeterRecording& recording : simulator->Take_meters()) {
+                const dSim::NodeIndex node = recording.Get_node();
+                this->recordings.emplace(node, std::move(recording));
+            }
+            this->watched_meters = {}; // So the next request is not ignored
+            this->thread.reset();
+        }
         this->source_values.clear();
         this->watched_memories.clear();
         this->state = RunState::STOPPED;
@@ -193,6 +208,84 @@ namespace sim {
         std::future<dSim::MemoryBlock> memory = result->get_future();
         this->Send(dSim::CommandCopyMemory{node, result});
         return memory.get();
+    }
+
+
+
+    // Signal meters
+    void Simulation::Find_meters(const dCircuit::Project& project) {
+        if (this->compiler.Get_circuit().meters.empty()) {
+            return; // Nobody needs all these names
+        }
+        const std::vector<ModuleInstance>& instances = this->compiler.Get_instances();
+        std::unordered_map<InstanceIndex, std::string> places = {{MAIN_INSTANCE, ""}};
+        const std::function<const std::string&(InstanceIndex)> get_place = [&](InstanceIndex index) -> const std::string& {
+            if (const auto known = places.find(index); known != places.end()) {
+                return known->second;
+            }
+            const ModuleInstance& instance = instances[index];
+            const dCircuit::Module& parent = project.modules.at(instances[instance.parent].module_id);
+            const auto numbers = circuit::Get_instance_numbers(parent);
+            const auto number = numbers.find(instance.component);
+            const std::string title = circuit::Get_instance_title(project, parent.components.at(instance.component), number == numbers.end() ? 0 : number->second);
+            return places[index] = get_place(instance.parent) + title + " > ";
+        };
+
+        std::unordered_map<dCircuit::ModuleId, std::vector<const dCircuit::Component*>> module_meters;
+        for (const auto& [id, module] : project.modules) {
+            std::vector<const dCircuit::Component*>& found = module_meters[id];
+            for (const auto& [component_id, component] : module.components) {
+                if (component.type == ComponentType::METER) {
+                    found.push_back(&component);
+                }
+            }
+            std::sort(found.begin(), found.end(), [](const dCircuit::Component* left, const dCircuit::Component* right) {
+                return std::tie(left->pos.y, left->pos.x, left->id) < std::tie(right->pos.y, right->pos.x, right->id);
+            });
+        }
+        const auto get_name = [](const dCircuit::Module& module, const dCircuit::Component& meter) -> std::string {
+            if (!meter.label.empty()) {
+                return meter.label;
+            }
+            for (const auto& [id, wire] : module.wires) { // Maybe at least the cable has a name
+                if (wire.to.component == meter.id && !wire.label.empty()) {
+                    return wire.label;
+                }
+            }
+            return "Meter";
+        };
+        for (InstanceIndex i = 0; i < instances.size(); i++) {
+            for (const dCircuit::Component* meter : module_meters.at(instances[i].module_id)) {
+                const int bit_width = std::get<dCircuit::InteractionSettings>(meter->settings).bit_width;
+                this->meters.push_back(MeterInfo{instances[i].nodes.at(meter->id), bit_width, get_name(project.modules.at(instances[i].module_id), *meter), get_place(i)});
+            }
+        }
+    }
+
+    void Simulation::Forget_meters() {
+        this->meters.clear();
+        this->watched_meters = {};
+        this->recordings.clear();
+        this->recorded_views.clear();
+        this->recorded_ticks = 0;
+    }
+
+    void Simulation::Watch_meters(const dSim::MeterRequest& request) {
+        if (request == this->watched_meters) {
+            return;
+        }
+        this->watched_meters = request;
+        if (this->thread != nullptr) {
+            this->Send(dSim::CommandWatchMeters{request});
+        } else {
+            this->recorded_views = Get_meter_views(request, this->recorded_ticks, [this](dSim::NodeIndex node) -> const MeterRecording& { return this->recordings.at(node); });
+        }
+    }
+
+    const dSim::MeterView* Simulation::Get_meter_view(dSim::NodeIndex node) const {
+        const std::vector<dSim::MeterView>& views = this->thread != nullptr ? this->snapshot.meters : this->recorded_views;
+        const auto found = std::find_if(views.begin(), views.end(), [node](const dSim::MeterView& view) { return view.node == node; });
+        return found == views.end() ? nullptr : &*found;
     }
 
 

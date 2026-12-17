@@ -21,6 +21,7 @@ namespace dSim {
         XOR,
         MEMORY,
         DELAY,  // Output = input, but more than 1 tick later
+        METER,  // Records every change of its input. Its value is the last one it has recorded
         SOURCE, // Constant, clock, switch, button: never evaluated, only set from outside
         COUNT
     };
@@ -81,6 +82,7 @@ namespace dSim {
         std::vector<MemoryBlock> memories;
         std::vector<Clock> clocks;
         std::vector<Delay> delays;
+        std::vector<NodeIndex> meters;
         std::vector<NodeIndex> settle_order; // Which node is the first one in the settle phase. Empty = like in "nodes"
     };
 

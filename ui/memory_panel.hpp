@@ -7,15 +7,9 @@
 
 #include "../data_classes/data_circuit.hpp"
 #include "../simulation/simulation.hpp"
+#include "widgets.hpp"
 
 namespace ui {
-
-    enum class NumberFormat : std::uint8_t {
-        HEXADECIMAL,
-        DECIMAL,
-        BINARY,
-        COUNT
-    };
 
     /**
      * @brief Windows that show the content of a RAM or ROM while the simulation is active. Every memory has its own one.

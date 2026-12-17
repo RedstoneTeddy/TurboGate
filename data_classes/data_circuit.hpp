@@ -23,6 +23,8 @@ namespace dCircuit {
     const int MAX_INPUT_COUNT = 64;
     const int MAX_ADDRESS_BITS = 24;
     const int MAX_DELAY = 1000000; // Ticks
+    const int MIN_GROUP_SIZE = 4;  // Grid units
+    const int MAX_GROUP_SIZE = 100000;
 
     enum class ComponentType : std::uint8_t {
         // Gates
@@ -48,10 +50,13 @@ namespace dCircuit {
         BUTTON,
         LAMP,
         NUMBER_DISPLAY,
+        METER, // Records when its input changes, to look at it later
         // Modules
         MODULE_INPUT,  // A pin on the left border of this module
         MODULE_OUTPUT, // A pin on the right border of this module
         MODULE,        // An instance of another module
+        // Only for the eye
+        GROUP, // A colored rectangle behind the circuit
         COUNT
     };
 
@@ -61,8 +66,24 @@ namespace dCircuit {
         "SPLITTER", "MERGER",
         "CONSTANT", "CLOCK",
         "RAM", "ROM",
-        "SWITCH", "BUTTON", "LAMP", "NUMBER_DISPLAY",
-        "MODULE_INPUT", "MODULE_OUTPUT", "MODULE"
+        "SWITCH", "BUTTON", "LAMP", "NUMBER_DISPLAY", "METER",
+        "MODULE_INPUT", "MODULE_OUTPUT", "MODULE",
+        "GROUP"
+    };
+
+    // The user can give a cable or a group one of these colors. How they look is in renderer/cable_colors.cpp.
+    enum class CableColor : std::uint8_t {
+        NONE,
+        RED, DARK_RED, ORANGE, PEACH, YELLOW, BROWN, OLIVE, LIME,
+        TEAL, TURQUOISE, SKY, BLUE, NAVY, PURPLE, PINK, MAGENTA,
+        COUNT
+    };
+
+    // This needs (!) to line up with CableColor
+    constexpr std::array<std::string_view, std::to_underlying(CableColor::COUNT)> cable_color_names = {
+        "none",
+        "red", "dark red", "orange", "peach", "yellow", "brown", "olive", "lime",
+        "teal", "turquoise", "sky", "blue", "navy", "purple", "pink", "magenta"
     };
 
     enum class PinDirection : std::uint8_t {
@@ -122,7 +143,7 @@ namespace dCircuit {
         bool operator==(const MemorySettings& other) const = default;
     };
 
-    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY
+    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY, METER
         int bit_width = 1; // Always 1 for a BUTTON. A SWITCH with more bits is a number that the user can type.
         bool operator==(const InteractionSettings& other) const = default;
     };
@@ -138,9 +159,16 @@ namespace dCircuit {
         bool operator==(const ModuleSettings& other) const = default;
     };
 
+    struct GroupSettings { // The name is the label of the component. A group is never rotated, only its width and height are swapped
+        int width = 24;
+        int height = 16;
+        CableColor color = CableColor::ORANGE;
+        bool operator==(const GroupSettings& other) const = default;
+    };
+
     using ComponentSettings = std::variant<
         GateSettings, CableSettings, ConstantSettings, ClockSettings,
-        MemorySettings, InteractionSettings, PortSettings, ModuleSettings
+        MemorySettings, InteractionSettings, PortSettings, ModuleSettings, GroupSettings
     >;
 
     struct Component {
@@ -168,21 +196,6 @@ namespace dCircuit {
         GridPos pos;
         int bit_width = 1;
         std::string name;
-    };
-
-    // The user can give a cable one of these colors. How they look is in renderer/cable_colors.cpp.
-    enum class CableColor : std::uint8_t {
-        NONE,
-        RED, DARK_RED, ORANGE, PEACH, YELLOW, BROWN, OLIVE, LIME,
-        TEAL, TURQUOISE, SKY, BLUE, NAVY, PURPLE, PINK, MAGENTA,
-        COUNT
-    };
-
-    // This needs (!) to line up with CableColor
-    constexpr std::array<std::string_view, std::to_underlying(CableColor::COUNT)> cable_color_names = {
-        "none",
-        "red", "dark red", "orange", "peach", "yellow", "brown", "olive", "lime",
-        "teal", "turquoise", "sky", "blue", "navy", "purple", "pink", "magenta"
     };
 
     // All wires from the same output are one cable, so they always have the same label and color

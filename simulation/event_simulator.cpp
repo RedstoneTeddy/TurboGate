@@ -9,6 +9,8 @@
 // "Library-private" functions
 namespace {
     const std::uint64_t NEVER = std::numeric_limits<std::uint64_t>::max();
+    const std::size_t MAX_SAMPLES_PER_METER = 1'000'000; // 16 MB
+    const std::size_t MAX_SAMPLES = 16'000'000;          // Of all meters together
     const std::uint64_t SETTLE_ROUNDS = 100; // Average evaluations per node before the settle phase gives up
 
     // Reads one input pin and moves "part" to the first part of the next pin
@@ -75,6 +77,13 @@ namespace sim {
         this->delayed_changes = {};
 
         this->Settle();
+
+        this->meters.clear();
+        for (const dSim::NodeIndex node : this->circuit.meters) {
+            this->special_index[node] = static_cast<std::uint32_t>(this->meters.size());
+            this->meters.emplace_back(node, std::min(MAX_SAMPLES_PER_METER, std::max<std::size_t>(MAX_SAMPLES / this->circuit.meters.size(), 1)));
+            this->meters.back().Add(0, this->values[node]);
+        }
     }
 
     /**
@@ -108,7 +117,7 @@ namespace sim {
             const dSim::Node& node = this->circuit.nodes[index];
             const std::uint64_t new_value = node.kind == dSim::NodeKind::MEMORY
                 ? this->Evaluate_memory(index, false)
-                : Evaluate_gate(node, this->circuit.inputs.data(), this->values.data()); // For a DELAY this is just its input
+                : Evaluate_gate(node, this->circuit.inputs.data(), this->values.data()); // For a DELAY or METER this is just its input
 
             const std::uint64_t changed_bits = new_value ^ this->values[index];
             this->values[index] = new_value;
@@ -229,8 +238,15 @@ namespace sim {
         if (this->circuit.nodes[node].kind == dSim::NodeKind::MEMORY) {
             return this->Evaluate_memory(node, true);
         }
-        // DELAY: remember the new input for later. The output stays the same for now.
         const dSim::InputPart* part = this->circuit.inputs.data() + this->circuit.nodes[node].first_input;
+        if (this->circuit.nodes[node].kind == dSim::NodeKind::METER) {
+            const std::uint64_t value = Read_pin(part, this->values.data());
+            if (value != this->values[node]) {
+                this->meters[this->special_index[node]].Add(this->tick, value); // The input has this value since the current tick
+            }
+            return value;
+        }
+        // DELAY: remember the new input for later. The output stays the same for now.
         const std::uint64_t change_tick = this->tick + this->circuit.delays[this->special_index[node]].ticks;
         this->delayed_changes.push(DelayedChange{change_tick, Read_pin(part, this->values.data()), node});
         this->next_event = std::min(this->next_event, change_tick);
@@ -278,5 +294,12 @@ namespace sim {
             throw std::invalid_argument("Get_memory: node " + std::to_string(node) + " is not a memory");
         }
         return this->circuit.memories[this->special_index[node]];
+    }
+
+    const MeterRecording& EventSimulator::Get_meter(dSim::NodeIndex node) const {
+        if (node >= this->values.size() || this->circuit.nodes[node].kind != dSim::NodeKind::METER) {
+            throw std::invalid_argument("Get_meter: node " + std::to_string(node) + " is not a meter");
+        }
+        return this->meters[this->special_index[node]];
     }
 }

@@ -11,6 +11,8 @@ namespace circuit {
     dCircuit::GridPos Get_size(const dCircuit::Project& project, const dCircuit::Component& component); // Without rotation
     std::vector<dCircuit::PinInfo> Get_pins(const dCircuit::Project& project, const dCircuit::Component& component); // Inputs first
 
+    int Get_group_title_height(const dCircuit::GridPos& size); // "size" is the size of the group
+
     // Returns nothing if the component or the pin does not exist
     std::optional<dCircuit::PinInfo> Find_pin(const dCircuit::Project& project, const dCircuit::Module& module, const dCircuit::PinRef& ref);
 

@@ -28,12 +28,19 @@ namespace sim {
     }
 
     SimulationThread::~SimulationThread() {
+        this->Stop();
+    }
+
+    std::unique_ptr<Simulator> SimulationThread::Stop() {
         {
             const std::lock_guard lock(this->mutex);
             this->should_stop = true;
         }
         this->wake_up.notify_one();
-        this->thread.join();
+        if (this->thread.joinable()) {
+            this->thread.join();
+        }
+        return std::move(this->simulator);
     }
 
     void SimulationThread::Send(const dSim::Command& command) {
@@ -121,6 +128,8 @@ namespace sim {
                 const auto values = this->simulator->Get_values();
                 this->shared_snapshot.values.assign(values.begin(), values.end());
                 this->Copy_watched_memories(this->shared_snapshot.memories);
+                this->shared_snapshot.meters = Get_meter_views(this->watched_meters, this->simulator->Get_tick(),
+                    [this](dSim::NodeIndex node) -> const MeterRecording& { return this->simulator->Get_meter(node); });
                 this->shared_snapshot.tick = this->simulator->Get_tick();
                 this->shared_snapshot.ticks_per_second = this->measured_speed;
                 this->snapshot_is_wanted = false;
@@ -159,6 +168,10 @@ namespace sim {
             [this](const dSim::CommandWatchMemories& watch) {
                 this->watched_memories = watch.ranges;
                 this->has_new_values = true; // So they are also visible while it is paused
+            },
+            [this](const dSim::CommandWatchMeters& watch) {
+                this->watched_meters = watch.request;
+                this->has_new_values = true;
             },
             [this](const dSim::CommandCopyMemory& copy) {
                 try {

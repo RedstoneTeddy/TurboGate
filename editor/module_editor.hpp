@@ -37,7 +37,11 @@ namespace editor {
         void Delete_selected();
         void Rotate(); // What hangs on the mouse, or the selection
         void Move_selected(const dCircuit::GridPos& offset);
-        dEditor::Fragment Copy_selected() const;
+        // A selected group stands for everything inside of it, except for Delete_selected
+        std::unordered_set<dCircuit::ComponentId> Get_selected_with_contents();
+        dEditor::Fragment Copy_selected();
+        dEditor::Fragment Cut_selected();
+        void Make_group(); // Around the selection
         void Start_floating(const dEditor::Fragment& fragment); // Hangs it on the mouse. The next click places it.
         void Place_floating(bool keep);
         bool Change_component(const dCircuit::Component& component); // Same id, new settings. Returns false if they are not allowed.
@@ -59,6 +63,7 @@ namespace editor {
         const dEditor::Point& Get_mouse() const { return this->mouse; }
         const dEditor::Point& Get_press_pos() const { return this->press_pos; }
         const std::optional<dCircuit::PinInfo>& Get_hovered_pin() const { return this->hovered_pin; }
+        const std::optional<dEditor::GroupHit>& Get_hovered_group() const { return this->hovered_group; } // Its title or its edge
         const dEditor::WireDraft& Get_wire_draft() const { return this->wire_draft; }
         std::vector<dCircuit::GridPos> Get_wire_draft_path() const;
         const dEditor::Fragment& Get_floating() const { return this->floating; }
@@ -71,7 +76,7 @@ namespace editor {
         std::uint64_t Get_floating_revision() const { return this->floating_revision; }
         std::uint64_t Get_edit_count() const { return this->edit_count; }                 // Finished edits, including undo and redo
 
-        bool Is_dragging() const { return this->mode == dEditor::Mode::MOVE || this->mode == dEditor::Mode::MOVE_LINE; }
+        bool Is_dragging() const { return this->mode == dEditor::Mode::MOVE || this->mode == dEditor::Mode::MOVE_LINE || this->mode == dEditor::Mode::RESIZE_GROUP; }
         const dEditor::MovingParts& Get_moving_parts() const { return this->moving_parts; } // Only valid while dragging
         std::uint64_t Get_drag_number() const { return this->drag_number; }                 // Changes with every new drag
         bool Can_undo() const { return !this->undo_steps.empty(); }
@@ -106,10 +111,12 @@ namespace editor {
         dEditor::Point press_pos; // Where the mouse button went down
         double wire_reach = 0.3;
         std::optional<dCircuit::PinInfo> hovered_pin;
+        std::optional<dEditor::GroupHit> hovered_group;
 
         // While dragging
         dCircuit::ComponentId pressed_component = 0;
         std::optional<dEditor::WireHit> pressed_wire;
+        std::optional<dEditor::GroupHit> pressed_edge; // Of a group
         dCircuit::GridPos drag_offset;
         dCircuit::Module before_drag; // To calculate every step from the start, and to cancel
         dEditor::MovingParts moving_parts;

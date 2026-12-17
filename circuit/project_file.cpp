@@ -27,7 +27,7 @@ namespace {
     //   1: the first one
     //   2: a RAM has no clock, a Button always has 1 bit, no module pins in the main module, cables can have a label and a color
     //   3: modules can have tests
-    const int FORMAT_VERSION = 3;
+    const int FORMAT_VERSION = 4;
 
     // Files
     std::string Read_text(const std::filesystem::path& path) {
@@ -187,6 +187,17 @@ namespace {
     }
     void Load_settings(const Json& json, dCircuit::ModuleSettings& settings) {
         settings.module_id = Text_to_module_id(json.at("module").get<std::string>());
+    }
+
+    void Save_settings(Json& json, const dCircuit::GroupSettings& settings) {
+        json["width"] = settings.width;
+        json["height"] = settings.height;
+        json["color"] = dCircuit::cable_color_names[std::to_underlying(settings.color)];
+    }
+    void Load_settings(const Json& json, dCircuit::GroupSettings& settings) {
+        json.at("width").get_to(settings.width);
+        json.at("height").get_to(settings.height);
+        settings.color = Text_to_enum<dCircuit::CableColor>(json.at("color").get<std::string>(), dCircuit::cable_color_names);
     }
 
 

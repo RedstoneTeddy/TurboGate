@@ -237,7 +237,7 @@ namespace editor {
     std::string Document::Make_module(dCircuit::ModuleId module_id, const std::string& name) {
         ModuleEditor& module_editor = this->Get_editor(module_id);
         module_editor.Cancel();
-        ExtractedModule extracted = Extract_module(this->project, module_editor.Get_module(), module_editor.Get_selection().components);
+        ExtractedModule extracted = Extract_module(this->project, module_editor.Get_module(), module_editor.Get_selected_with_contents());
         if (!extracted.error.empty()) {
             return extracted.error;
         }

@@ -80,6 +80,13 @@ namespace render {
         }
     }
 
+    void CanvasRenderer::Draw_groups(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target) {
+        this->Use_shader(this->shape_shader, camera, target);
+        this->shape_shader.Set_int("uSignalCount", 0);
+        mesh.groups.Draw();
+        this->Draw_text(mesh.group_titles, camera, target); // At every zoom, because the titles of big groups are big
+    }
+
     void CanvasRenderer::Draw_mesh(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target, const SignalColors* signals) {
         const GLint signal_count = signals == nullptr ? 0 : signals->Get_count(); // 0 = the shaders use the normal colors
         if (signal_count > 0) {
@@ -105,11 +112,15 @@ namespace render {
             mesh.pins.Draw();
         }
         if (camera.zoom >= MIN_ZOOM_FOR_TEXT) {
-            this->Use_shader(this->text_shader, camera, target);
-            this->text_shader.Set_int("uFont", 0);
-            this->font.Bind();
-            mesh.glyphs.Draw();
+            this->Draw_text(mesh.glyphs, camera, target);
         }
+    }
+
+    void CanvasRenderer::Draw_text(const InstanceBuffer& glyphs, const Camera& camera, const Framebuffer& target) {
+        this->Use_shader(this->text_shader, camera, target);
+        this->text_shader.Set_int("uFont", 0);
+        this->font.Bind();
+        glyphs.Draw();
     }
 
     void CanvasRenderer::End() {

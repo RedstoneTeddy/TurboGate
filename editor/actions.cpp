@@ -52,6 +52,10 @@ namespace {
     void Rotate_component(const Project& project, Component& component, const Rectangle& area) {
         const GridPos size = Get_rotated_size(project, component);
         component.pos = Rotate_pos(GridPos{component.pos.x, component.pos.y + size.y}, area); // This corner is the new top left one
+        if (auto* group = std::get_if<dCircuit::GroupSettings>(&component.settings)) { // Its title should always be at the top
+            std::swap(group->width, group->height);
+            return;
+        }
         component.rotation = static_cast<dCircuit::Rotation>((std::to_underlying(component.rotation) + 1) % std::to_underlying(dCircuit::Rotation::COUNT));
     }
 
@@ -220,6 +224,21 @@ namespace editor {
         }
         wire.bend_points.assign(path.begin() + 1, path.end() - 1);
         Clean_bend_points(wire, from->pos, to->pos);
+    }
+
+    void Resize_group(Component& group, const dEditor::GroupHit& edges, const GridPos& offset) {
+        auto& settings = std::get<dCircuit::GroupSettings>(group.settings);
+        const auto resize = [](int& pos, int& size, bool is_start, bool is_end, int change) {
+            if (is_start) { // The other edge stays where it is
+                const int new_size = std::clamp(size - change, dCircuit::MIN_GROUP_SIZE, dCircuit::MAX_GROUP_SIZE);
+                pos += size - new_size;
+                size = new_size;
+            } else if (is_end) {
+                size = std::clamp(size + change, dCircuit::MIN_GROUP_SIZE, dCircuit::MAX_GROUP_SIZE);
+            }
+        };
+        resize(group.pos.x, settings.width, edges.left, edges.right, offset.x);
+        resize(group.pos.y, settings.height, edges.top, edges.bottom, offset.y);
     }
 
     void Clean_wire(const Project& project, Module& module, dCircuit::WireId id) {

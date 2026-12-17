@@ -19,6 +19,13 @@
 
 namespace sim {
 
+    struct MeterInfo { // One signal meter in one instance of its module
+        dSim::NodeIndex node = dSim::ZERO_NODE;
+        int bit_width = 1;
+        std::string name;
+        std::string place; // Empty in the main module, "Adder #2 > " in the second adder
+    };
+
     /**
      * @brief The simulation of the open project, how the window uses it: start, stop, flip switches, read values.
      */
@@ -63,6 +70,13 @@ namespace sim {
         const dSim::MemoryView* Get_memory_view(dSim::NodeIndex node) const; // nullptr = not watched, or not there yet
         dSim::MemoryBlock Copy_memory(dSim::NodeIndex node) const;           // Everything. Waits for the simulation, usually a few ms
 
+        // Signal meters. The recordings are still there after the simulation was stopped, until the next start.
+        const std::vector<MeterInfo>& Get_meters() const { return this->meters; } // In every module from top to bottom
+        std::uint64_t Get_recorded_ticks() const { return this->Is_active() ? this->snapshot.tick : this->recorded_ticks; } // Everything before this tick is known
+        void Watch_meters(const dSim::MeterRequest& request); // Like Watch_memories
+        const dSim::MeterView* Get_meter_view(dSim::NodeIndex node) const; // nullptr = not watched, or not there yet
+        void Forget_meters(); // For another project
+
         // Instances
         const ModuleInstance& Get_instance(InstanceIndex instance) const { return this->compiler.Get_instances().at(instance); }
         std::optional<InstanceIndex> Get_child(InstanceIndex instance, dCircuit::ComponentId component) const { return this->compiler.Get_child(instance, component); }
@@ -88,6 +102,7 @@ namespace sim {
         };
 
         void Finish_start();
+        void Find_meters(const dCircuit::Project& project);
         void Send(const dSim::Command& command) const;
 
         std::unique_ptr<Startup> startup; // Only while it is starting
@@ -104,6 +119,11 @@ namespace sim {
         std::uint64_t start_count = 0;
         std::uint64_t values_revision = 1;
         std::vector<dSim::MemoryRange> watched_memories;
+        std::vector<MeterInfo> meters;
+        dSim::MeterRequest watched_meters;
+        std::unordered_map<dSim::NodeIndex, MeterRecording> recordings; // Only while it is stopped. Before that, the simulator has them.
+        std::vector<dSim::MeterView> recorded_views;
+        std::uint64_t recorded_ticks = 0;
         std::unordered_map<dSim::NodeIndex, std::uint64_t> source_values; // Only the ones the user has changed
         std::vector<dCircuit::Problem> problems;
     };

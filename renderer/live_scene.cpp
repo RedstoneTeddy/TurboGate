@@ -37,7 +37,7 @@ namespace {
             scene.shapes.push_back(render::ShapeInstance{live.pos + SPACE, inner_size, radius, 0.0f, color, color});
         };
         const auto add_text = [&](const std::string& text, const render::Color& color) {
-            font.Add_text(scene.glyphs, text, middle, 1.0f, render::TextAlignment::CENTER, color, live.size.x - 1.0f);
+            font.Add_text(scene.glyphs, text, middle, 1.0f, render::TextAlignment::CENTER, color, std::max(live.size.x, live.size.y) - 1.0f, live.component->rotation);
         };
         const std::string number = std::to_string(live.value);
 

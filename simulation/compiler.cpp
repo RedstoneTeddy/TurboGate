@@ -190,6 +190,9 @@ namespace sim {
             case ComponentType::BUTTON:
                 output = this->builder.Add_source(std::get<dCircuit::InteractionSettings>(component.settings).bit_width);
                 break;
+            case ComponentType::METER:
+                output = this->builder.Add_meter(std::get<dCircuit::InteractionSettings>(component.settings).bit_width);
+                break;
             default:
                 return; // Splitters, lamps, module pins... are no nodes
         }
@@ -214,6 +217,9 @@ namespace sim {
                     input_widths.insert(input_widths.end(), {memory->data_bits, 1});
                 }
                 output_width = memory->data_bits;
+            } else if (component.type == ComponentType::METER) {
+                output_width = std::get<dCircuit::InteractionSettings>(component.settings).bit_width;
+                input_widths = {output_width};
             } else {
                 continue;
             }

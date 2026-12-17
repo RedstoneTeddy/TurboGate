@@ -40,14 +40,16 @@ namespace render {
     public:
         CanvasRenderer();
 
-        // First Begin, then Draw_mesh as often as you want, then End
+        // First Begin, then Draw_groups and Draw_mesh as often as you want, then End
         void Begin(const Camera& camera, const Framebuffer& target, bool show_grid);
+        void Draw_groups(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target); // Before all other things, because they are behind them
         // With "signals", wires and pins have the color of their value
         void Draw_mesh(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target, const SignalColors* signals = nullptr);
         void End();
         const Font& Get_font() const { return this->font; }
 
     private:
+        void Draw_text(const InstanceBuffer& glyphs, const Camera& camera, const Framebuffer& target);
         void Use_shader(Shader& shader, const Camera& camera, const Framebuffer& target);
 
         Shader grid_shader;

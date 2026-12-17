@@ -290,6 +290,75 @@ namespace {
     }
 
     // Tests that the user writes for a module: a latch, so the steps depend on each other
+    void Test_meters() {
+        // Two instances of a module with a meter inside, and one meter in the main module
+        dCircuit::Project project;
+        const dCircuit::ModuleId inner_id = circuit::Add_module(project, "Inner").id;
+        const dCircuit::ModuleId main_id = circuit::Add_module(project, "Main").id;
+        project.main_module = main_id;
+        dCircuit::Module& inner = project.modules.at(inner_id);
+        dCircuit::Module& main = project.modules.at(main_id);
+        const ComponentId port = circuit::Add_component(inner, ComponentType::MODULE_INPUT, {}, dCircuit::PortSettings{8, 0}, "In");
+        const ComponentId inner_meter = circuit::Add_component(inner, ComponentType::METER, {}, dCircuit::InteractionSettings{8}, "Inside");
+        circuit::Add_wire(project, inner, Output_pin(port), Input_pin(inner_meter));
+        const ComponentId source = circuit::Add_component(main, ComponentType::SWITCH, {}, dCircuit::InteractionSettings{8});
+        const ComponentId main_meter = circuit::Add_component(main, ComponentType::METER, {}, dCircuit::InteractionSettings{8});
+        main.wires.at(circuit::Add_wire(project, main, Output_pin(source), Input_pin(main_meter))).label = "Bus";
+        for (int i = 0; i < 2; i++) {
+            const ComponentId instance = circuit::Add_component(main, ComponentType::MODULE, {}, dCircuit::ModuleSettings{inner_id});
+            circuit::Add_wire(project, main, Output_pin(source), Input_pin(instance, port));
+        }
+
+        sim::Simulation simulation;
+        Check("the circuit can run", Start(simulation, project));
+        const std::vector<sim::MeterInfo> meters = simulation.Get_meters();
+        Check_equal("number of meters", meters.size(), 3);
+        Check("the name of the cable is used", meters[0].place + meters[0].name == "Bus");
+        Check("the instance is in the name", meters[1].place + meters[1].name == "Inner #1 > Inside" && meters[2].place + meters[2].name == "Inner #2 > Inside");
+        Check_equal("gates", simulation.Get_gate_count(), 0);
+
+        const dSim::NodeIndex node = Get_source(simulation, project, source);
+        for (std::uint64_t i = 1; i <= 3; i++) { // The value is i from tick 10 * i on
+            simulation.Step(10);
+            Wait_until("the steps", simulation, [&] { return simulation.Get_tick() >= 10 * i; });
+            simulation.Set_source(node, i);
+        }
+        simulation.Step(10);
+        Wait_until("the last steps", simulation, [&] { return simulation.Get_tick() >= 40; });
+
+        const auto check_view = [&](const std::string& when) {
+            for (const sim::MeterInfo& meter : meters) {
+                const dSim::MeterView* view = simulation.Get_meter_view(meter.node);
+                Check(when + ": the view is there", view != nullptr);
+                Check_equal(when + ": segments", view->segments.size(), 4);
+                for (std::uint64_t i = 0; i < 4; i++) {
+                    Check_equal(when + ": value", view->segments[i].value, i);
+                    Check_equal(when + ": tick", view->segments[i].tick, 10 * i);
+                }
+            }
+        };
+        dSim::MeterRequest request;
+        for (const sim::MeterInfo& meter : meters) {
+            request.nodes.push_back(meter.node);
+        }
+        request.follow = true;
+        request.tick_count = 100;
+        simulation.Watch_meters(request);
+        Wait_until("the views", simulation, [&] { return simulation.Get_meter_view(meters[0].node) != nullptr; });
+        check_view("paused");
+
+        simulation.Stop();
+        Check_equal("ticks after stopping", simulation.Get_recorded_ticks(), 40);
+        simulation.Watch_meters(request);
+        check_view("stopped");
+
+        Check("it can start again", Start(simulation, project));
+        Check_equal("number of meters after the new start", simulation.Get_meters().size(), 3);
+        simulation.Watch_meters(request);
+        Wait_until("the new views", simulation, [&] { return simulation.Get_meter_view(meters[0].node) != nullptr; });
+        Check("the old changes are forgotten", simulation.Get_meter_view(meters[0].node)->segments.empty());
+    }
+
     void Test_module_tests() {
         dCircuit::Project project;
         project.main_module = circuit::Add_module(project, "Main").id;
@@ -377,6 +446,7 @@ std::vector<Test> Get_simulation_tests() {
         {"Simulation: instances", Test_instances},
         {"Simulation: start and stop", Test_start},
         {"Simulation: memory", Test_memory},
+        {"Simulation: signal meters", Test_meters},
         {"Tests of a module", Test_module_tests},
         {"Changing the tests of a module", Test_edit_tests},
         {"Instance numbers", Test_instance_numbers},

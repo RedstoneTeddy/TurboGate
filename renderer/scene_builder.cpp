@@ -133,6 +133,7 @@ namespace {
 
     private:
         render::CanvasScene Finish(const std::vector<const dCircuit::Wire*>& wires) {
+            this->Add_groups();
             this->Add_wires(wires);
             if (this->min.x <= this->max.x) { // Not true if the module is empty
                 this->scene.min = this->min;
@@ -188,28 +189,36 @@ namespace {
             this->scene.lines.push_back(render::LineInstance{start, end, thickness, color, signal, stripe_color});
         }
 
-        void Add_text(const std::string& text, const glm::vec2& pos, float size, render::TextAlignment alignment, const render::Color& color, float max_width) {
-            this->font.Add_text(this->scene.glyphs, text, pos, size, alignment, color, max_width);
+        void Add_text(const std::string& text, const glm::vec2& pos, float size, render::TextAlignment alignment, const render::Color& color, float max_width, Rotation rotation = Rotation::right) {
+            this->font.Add_text(this->scene.glyphs, text, pos, size, alignment, color, max_width, rotation);
         }
 
 
 
         // Components
         void Add_component(const Component& component) {
+            if (component.type == ComponentType::GROUP) {
+                this->groups.push_back(&component);
+                return;
+            }
             const std::vector<PinInfo> pins = circuit::Get_pins(this->project, component);
             const glm::vec2 size = To_vec2(circuit::Get_size(this->project, component));
             const bool is_turned = component.rotation == Rotation::down || component.rotation == Rotation::up;
             const glm::vec2 canvas_size = is_turned ? glm::vec2(size.y, size.x) : size;
             const glm::vec2 corner = To_vec2(component.pos);
-            this->Add_to_bounds(corner - glm::vec2(0.0f, 1.5f)); // With space for the title
+            this->Add_to_bounds(corner);
+            this->Add_to_bounds(is_turned ? To_canvas(component, size, {0.0f, -1.5f}) : corner - glm::vec2(0.0f, 1.5f)); // With space for the title
             this->Add_to_bounds(corner + canvas_size);
 
             std::string title = component.label;
             if (const auto sprite = render::Get_sprite(component.type)) {
-                this->Add_gate_lines(component, size);
+                const auto* gate = std::get_if<dCircuit::GateSettings>(&component.settings); // nullptr = a meter
+                if (gate != nullptr) {
+                    this->Add_gate_lines(component, size);
+                }
                 this->scene.sprites.push_back(render::SpriteInstance{corner, canvas_size, *sprite, static_cast<std::uint32_t>(component.rotation)});
-                if (const int delay = std::get<dCircuit::GateSettings>(component.settings).delay; delay != 1) {
-                    const std::string delay_text = std::to_string(delay) + " ticks";
+                if (gate != nullptr && gate->delay != 1) {
+                    const std::string delay_text = std::to_string(gate->delay) + " ticks";
                     title = title.empty() ? delay_text : title + " (" + delay_text + ")";
                 }
             } else if (component.type == ComponentType::SPLITTER || component.type == ComponentType::MERGER) {
@@ -218,8 +227,9 @@ namespace {
                 title = this->Add_block(component, corner, canvas_size, pins);
             }
             if (!title.empty()) {
-                const glm::vec2 title_pos = corner + glm::vec2(canvas_size.x * 0.5f, -0.75f);
-                this->Add_text(title, title_pos, TEXT_SIZE, render::TextAlignment::CENTER, TEXT_COLOR, std::max(canvas_size.x * 2.0f, 8.0f));
+                // Above the component. If it is turned, the pins are there, so then the title is turned too.
+                const glm::vec2 title_pos = is_turned ? To_canvas(component, size, {size.x * 0.5f, -0.75f}) : corner + glm::vec2(size.x * 0.5f, -0.75f);
+                this->Add_text(title, title_pos, TEXT_SIZE, render::TextAlignment::CENTER, TEXT_COLOR, std::max(size.x * 2.0f, 8.0f), component.rotation);
             }
 
             for (const PinInfo& pin : pins) {
@@ -281,26 +291,48 @@ namespace {
             const glm::vec2 min = glm::min(corner, other_corner);
             this->scene.shapes.push_back(render::ShapeInstance{min, glm::abs(corner - other_corner), 0.3f, 0.15f, CABLE_BODY_COLOR, DARK});
 
-            const bool is_turned = component.rotation == Rotation::down || component.rotation == Rotation::up;
             const PinDirection part_direction = component.type == ComponentType::SPLITTER ? PinDirection::OUTPUT : PinDirection::INPUT;
             for (const PinInfo& pin : pins) {
                 if (pin.ref.direction != part_direction) {
                     continue;
                 }
                 const glm::vec2 middle = To_canvas(component, size, {size.x * 0.5f, static_cast<float>(pin.ref.pin) + 1.0f});
-                const std::size_t minus = pin.name.find('-');
-                if (is_turned && minus != std::string::npos) { // The pins are side by side, so "12-15" only fits in two rows
-                    const glm::vec2 row(0.0f, 0.3f);
-                    this->Add_text(pin.name.substr(0, minus + 1), middle - row, 0.6f, render::TextAlignment::CENTER, CABLE_TEXT_COLOR, 0.9f);
-                    this->Add_text(pin.name.substr(minus + 1), middle + row, 0.6f, render::TextAlignment::CENTER, CABLE_TEXT_COLOR, 0.9f);
-                } else {
-                    this->Add_text(pin.name, middle, PIN_TEXT_SIZE, render::TextAlignment::CENTER, CABLE_TEXT_COLOR, is_turned ? 0.9f : size.x - 0.75f);
-                }
+                this->Add_text(pin.name, middle, PIN_TEXT_SIZE, render::TextAlignment::CENTER, CABLE_TEXT_COLOR, size.x - 0.75f, component.rotation);
+            }
+        }
+
+        void Add_groups() {
+            const auto get_area = [](const Component* group) {
+                const auto& settings = std::get<dCircuit::GroupSettings>(group->settings);
+                return static_cast<std::int64_t>(settings.width) * settings.height;
+            };
+            std::sort(this->groups.begin(), this->groups.end(), [&](const Component* left, const Component* right) { // Small ones in front of big ones
+                return std::tuple(get_area(right), left->id) < std::tuple(get_area(left), right->id);
+            });
+            for (const Component* group : this->groups) {
+                const auto& settings = std::get<dCircuit::GroupSettings>(group->settings);
+                const glm::vec2 pos = To_vec2(group->pos);
+                const glm::vec2 size(settings.width, settings.height);
+                const float title_height = static_cast<float>(circuit::Get_group_title_height({settings.width, settings.height}));
+                const bool has_color = settings.color != dCircuit::CableColor::NONE;
+                const auto get_color = [&](std::uint8_t alpha) {
+                    render::Color color = has_color ? render::Get_cable_color(settings.color) : WIRE_COLOR;
+                    color.a = alpha;
+                    return color;
+                };
+                this->scene.groups.push_back(render::ShapeInstance{pos, size, 0.5f, 0.15f, get_color(45), get_color(220)});
+                this->scene.groups.push_back(render::ShapeInstance{pos, glm::vec2(size.x, title_height), 0.5f, 0.0f, get_color(100), get_color(100)});
+                this->font.Add_text(this->scene.group_titles, group->label, pos + glm::vec2(0.35f, 0.5f) * title_height, title_height * 0.65f,
+                                    render::TextAlignment::LEFT, TEXT_COLOR, size.x - 0.7f * title_height);
+                this->Add_to_bounds(pos);
+                this->Add_to_bounds(pos + size);
             }
         }
 
         // Everything that is just a box. Returns the title, which is drawn above it.
         std::string Add_block(const Component& component, const glm::vec2& corner, const glm::vec2& size, const std::vector<PinInfo>& pins) {
+            const bool is_turned = component.rotation == Rotation::down || component.rotation == Rotation::up;
+            const float width = is_turned ? size.y : size.x; // Along the text
             std::string title = component.label;
             std::string text; // Inside of the box
             render::Color color = BLOCK_COLOR;
@@ -346,20 +378,22 @@ namespace {
 
             this->scene.shapes.push_back(render::ShapeInstance{corner, size, radius, 0.2f, color, DARK});
             if (!text.empty()) {
-                this->Add_text(text, corner + size * 0.5f, TEXT_SIZE * 0.9f, render::TextAlignment::CENTER, TEXT_COLOR, size.x - 1.0f);
+                this->Add_text(text, corner + size * 0.5f, TEXT_SIZE * 0.9f, render::TextAlignment::CENTER, TEXT_COLOR, width - 1.0f, component.rotation);
             }
 
             // The names of the pins, inside of the box next to the pin
             for (const PinInfo& pin : pins) {
                 const glm::vec2 pos = To_vec2(pin.pos);
-                const float max_width = size.x * 0.5f - 0.8f;
-                if (pos.x == corner.x) {
+                const float max_width = width * 0.5f - 0.8f;
+                if (is_turned) { // The text goes from the inputs to the outputs, like always
+                    const bool is_input = pin.ref.direction == PinDirection::INPUT;
+                    const float to_outputs = component.rotation == Rotation::down ? 1.0f : -1.0f;
+                    const glm::vec2 offset(0.0f, is_input ? 0.5f * to_outputs : -0.5f * to_outputs);
+                    this->Add_text(pin.name, pos + offset, PIN_TEXT_SIZE, is_input ? render::TextAlignment::LEFT : render::TextAlignment::RIGHT, PIN_TEXT_COLOR, max_width, component.rotation);
+                } else if (pos.x == corner.x) {
                     this->Add_text(pin.name, pos + glm::vec2(0.5f, 0.0f), PIN_TEXT_SIZE, render::TextAlignment::LEFT, PIN_TEXT_COLOR, max_width);
-                } else if (pos.x == corner.x + size.x) {
+                } else {
                     this->Add_text(pin.name, pos - glm::vec2(0.5f, 0.0f), PIN_TEXT_SIZE, render::TextAlignment::RIGHT, PIN_TEXT_COLOR, max_width);
-                } else { // Top or bottom, because the component is rotated
-                    const float direction = pos.y == corner.y ? 1.0f : -1.0f;
-                    this->Add_text(pin.name, pos + glm::vec2(0.0f, 0.7f * direction), PIN_TEXT_SIZE, render::TextAlignment::CENTER, PIN_TEXT_COLOR, 0.9f);
                 }
             }
             return title;
@@ -485,6 +519,7 @@ namespace {
         const render::Font& font;
         const dEditor::MovingParts* moving; // Or nullptr
         render::CanvasScene scene;
+        std::vector<const Component*> groups;
 
         std::unordered_map<dCircuit::ComponentId, int> instance_numbers;
 

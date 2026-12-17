@@ -174,6 +174,16 @@ namespace sim {
         return output;
     }
 
+    Signal CircuitBuilder::Add_meter(int bit_width, const std::vector<Signal>& inputs) {
+        const dSim::NodeIndex node = this->Add_node(dSim::NodeKind::METER, false, bit_width, 0);
+        this->circuit.meters.push_back(node);
+        const Signal output{{SignalPart{node, 0, bit_width}}};
+        if (!inputs.empty()) {
+            this->Connect(output, inputs);
+        }
+        return output;
+    }
+
     Signal CircuitBuilder::Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words) {
         if (address_bits < 1 || address_bits > dSim::MAX_ADDRESS_BITS) {
             throw std::invalid_argument("Invalid number of address bits: " + std::to_string(address_bits));
@@ -214,7 +224,7 @@ namespace sim {
         const dSim::NodeIndex node = output.parts.at(0).node;
         const dSim::NodeKind kind = this->circuit.nodes[node].kind;
         if (output.parts.size() != 1 || kind == dSim::NodeKind::SOURCE) {
-            throw std::invalid_argument("Connect: this is not the output of a gate, delay or memory");
+            throw std::invalid_argument("Connect: this is not the output of a gate, delay, meter or memory");
         }
 
         // Which width does every input need?
@@ -227,7 +237,7 @@ namespace sim {
             if (memory->writable) {
                 widths.insert(widths.end(), {memory->data_bits, 1});
             }
-        } else if (kind == dSim::NodeKind::DELAY) {
+        } else if (kind == dSim::NodeKind::DELAY || kind == dSim::NodeKind::METER) {
             widths = {output.Get_width()};
         }
         if (inputs.empty() || inputs.size() != widths.size()) {
@@ -241,7 +251,7 @@ namespace sim {
 
     int CircuitBuilder::Get_gate_count() const {
         return static_cast<int>(std::count_if(this->circuit.nodes.begin(), this->circuit.nodes.end(), [](const dSim::Node& node) {
-            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY;
+            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY && node.kind != dSim::NodeKind::METER;
         }));
     }
 

@@ -27,6 +27,7 @@ namespace {
     const char* const PROPERTIES_TITLE = "Properties";
     const char* const PROBLEMS_TITLE = "Problems###problems";
     const char* const TESTS_TITLE = "Tests";
+    const char* const METERS_TITLE = "Signal Meters";
     const char* const OPEN_TITLE = "Open Project";
     const char* const SAVE_TITLE = "Save Project As";
     const char* const UNSAVED_TITLE = "Unsaved Changes";
@@ -39,17 +40,8 @@ namespace {
     const std::uint64_t MAX_STEP_SIZE = 1'000'000;
     const std::vector<std::uint64_t> speeds = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 100000, 1000000, dSim::UNLIMITED_SPEED}; // Ticks per second
 
-    // 1234567 -> "1 234 567"
-    std::string Format_number(std::uint64_t number) {
-        std::string text = std::to_string(number);
-        for (std::size_t i = text.size(); i > 3; i -= 3) {
-            text.insert(i - 3, " ");
-        }
-        return text;
-    }
-
     std::string Format_speed(std::uint64_t speed) {
-        return speed == dSim::UNLIMITED_SPEED ? "Unlimited" : Format_number(speed) + " ticks/s";
+        return speed == dSim::UNLIMITED_SPEED ? "Unlimited" : ui::Format_number(speed) + " ticks/s";
     }
 
     // A button with an icon in the menu bar. The shortcut is only shown, not handled.
@@ -217,6 +209,8 @@ namespace ui {
             if (const dCircuit::ModuleId module_id = this->tests.Draw(TESTS_TITLE, this->document, this->current_module, this->simulation.Can_edit()); module_id != 0) {
                 this->Open_module(module_id);
             }
+            ImGui::SetNextWindowDockID(this->problems_dock_id, ImGuiCond_FirstUseEver);
+            this->meters.Draw(METERS_TITLE, this->simulation);
         }
         // These can close tabs, so they come before the tabs are drawn
         this->Draw_open_popup();
@@ -280,6 +274,7 @@ namespace ui {
         ImGui::DockBuilderDockWindow(PROPERTIES_TITLE, right);
         ImGui::DockBuilderDockWindow(PROBLEMS_TITLE, bottom);
         ImGui::DockBuilderDockWindow(TESTS_TITLE, bottom);
+        ImGui::DockBuilderDockWindow(METERS_TITLE, bottom);
         ImGui::DockBuilderFinish(dock_space);
     }
 
@@ -377,25 +372,28 @@ namespace ui {
         if (module_editor == nullptr || module_editor->Get_selection().components.empty()) {
             return; // Keep what was copied before
         }
-        this->document.clipboard = module_editor->Copy_selected();
-        if (delete_original) {
-            module_editor->Delete_selected();
-        }
+        this->document.clipboard = delete_original ? module_editor->Cut_selected() : module_editor->Copy_selected();
     }
 
     void UserInterface::Ask_to_make_module() {
-        const editor::ModuleEditor* module_editor = this->Get_current_editor();
+        editor::ModuleEditor* module_editor = this->Get_current_editor();
         if (module_editor == nullptr) {
             return;
         }
         const dCircuit::Module& module = module_editor->Get_module();
-        const std::unordered_set<dCircuit::ComponentId>& selected = module_editor->Get_selection().components;
+        const std::unordered_set<dCircuit::ComponentId> selected = module_editor->Get_selected_with_contents();
         const editor::ExtractedModule preview = editor::Extract_module(this->document.Get_project(), module, selected); // Changes nothing
         if (!preview.error.empty()) {
             this->Show_message(preview.error, true);
             return;
         }
         this->new_module_name = "New Module";
+        if (const auto& clicked = module_editor->Get_selection().components; clicked.size() == 1) { // Out of a group: use its name
+            const dCircuit::Component& component = module.components.at(*clicked.begin());
+            if (component.type == dCircuit::ComponentType::GROUP && !component.label.empty()) {
+                this->new_module_name = component.label;
+            }
+        }
         this->new_module_info = std::format("{} will be replaced by one module with {} and {}.", Count_text(preview.components.size(), "component"),
                                             Count_text(preview.inputs.size(), "input"), Count_text(preview.outputs.size(), "output"));
         if (preview.components.size() < selected.size()) {
@@ -582,6 +580,8 @@ namespace ui {
             this->Start_floating(this->document.clipboard);
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
             this->Start_floating(module_editor->Copy_selected());
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G)) {
+            module_editor->Make_group();
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_G)) {
             this->Ask_to_make_module();
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_A)) {
@@ -772,6 +772,9 @@ namespace ui {
         ImGui::Separator();
         if (ImGui::MenuItem("Make Module...", "Ctrl+G", false, has_components)) {
             this->Ask_to_make_module();
+        }
+        if (ImGui::MenuItem("Make Group", "Ctrl+Shift+G", false, has_components)) {
+            module_editor->Make_group();
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Rotate", "R", false, has_components)) {
@@ -1052,6 +1055,8 @@ namespace ui {
         this->failed_revision = 0;
         this->tabs.clear();
         this->memories.Close_all();
+        this->meters.Reset();
+        this->simulation.Forget_meters();
         this->file_error.clear();
         this->path_text.clear();
         this->is_dragging_from_library = false;

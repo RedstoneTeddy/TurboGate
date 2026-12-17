@@ -6,6 +6,7 @@
 #include <format>
 #include <utility>
 
+#include "../data_classes/data_simulation.hpp"
 #include "../renderer/cable_colors.hpp"
 
 // "Library-private" functions
@@ -16,9 +17,13 @@ namespace {
         "Splitter", "Merger",
         "Constant", "Clock",
         "RAM", "ROM",
-        "Switch", "Button", "Lamp", "Number Display",
-        "Module Input", "Module Output", "Module"
+        "Switch", "Button", "Lamp", "Number Display", "Meter",
+        "Module Input", "Module Output", "Module",
+        "Group"
     };
+
+    // This needs (!) to line up with ui::NumberFormat
+    constexpr std::array<const char*, std::to_underlying(ui::NumberFormat::COUNT)> format_names = {"Hex", "Decimal", "Binary"};
 
     // Makes the string longer while the user types. ImGui itself only knows char arrays.
     int Resize_text(ImGuiInputTextCallbackData* data) {
@@ -75,6 +80,34 @@ namespace ui {
         }
         ImGui::EndDisabled();
         return clicked;
+    }
+
+    void Number_format_combo(const char* label, NumberFormat& format) {
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+        if (ImGui::BeginCombo(label, format_names[std::to_underlying(format)])) {
+            for (std::size_t i = 0; i < format_names.size(); i++) {
+                if (ImGui::Selectable(format_names[i], i == std::to_underlying(format))) {
+                    format = static_cast<NumberFormat>(i);
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
+
+    std::string Format_number(std::uint64_t number) {
+        std::string text = std::to_string(number);
+        for (std::size_t i = text.size(); i > 3; i -= 3) {
+            text.insert(i - 3, " ");
+        }
+        return text;
+    }
+
+    std::string Format_word(std::uint64_t word, int bit_width, NumberFormat format) {
+        switch (format) {
+            case NumberFormat::HEXADECIMAL: return std::format("{:0{}X}", word, (bit_width + 3) / 4);
+            case NumberFormat::BINARY: return std::format("{:0{}b}", word, bit_width);
+            default: return std::format("{:>{}}", word, std::to_string(dSim::Get_bit_mask(bit_width)).size());
+        }
     }
 
     std::string Format_value(std::uint64_t value, int bit_width) {

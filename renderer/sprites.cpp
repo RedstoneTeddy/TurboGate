@@ -17,7 +17,7 @@ namespace {
         const char* file_name;
     };
 
-    const std::array<Sprite, 8> sprites = {{
+    const std::array<Sprite, 9> sprites = {{
         {ComponentType::AND, "gates/and.png"},
         {ComponentType::OR, "gates/or.png"},
         {ComponentType::XOR, "gates/xor.png"},
@@ -25,7 +25,8 @@ namespace {
         {ComponentType::NOR, "gates/nor.png"},
         {ComponentType::XNOR, "gates/xnor.png"},
         {ComponentType::NOT, "gates/not.png"},
-        {ComponentType::BUFFER, "gates/buffer.png"}
+        {ComponentType::BUFFER, "gates/buffer.png"},
+        {ComponentType::METER, "gates/meter.png"}
     }};
 }
 

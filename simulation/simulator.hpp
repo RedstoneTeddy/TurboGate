@@ -2,8 +2,10 @@
 
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include "../data_classes/data_simulation.hpp"
+#include "meter_recording.hpp"
 
 namespace sim {
 
@@ -22,6 +24,8 @@ namespace sim {
 
         virtual std::span<const std::uint64_t> Get_values() const = 0;
         virtual const dSim::MemoryBlock& Get_memory(dSim::NodeIndex node) const = 0;
+        virtual const MeterRecording& Get_meter(dSim::NodeIndex node) const = 0;
+        virtual std::vector<MeterRecording> Take_meters() = 0; // Do not use the simulator anymore after this
         virtual std::uint64_t Get_tick() const = 0;
         virtual std::uint64_t Get_evaluation_count() const = 0; // For the benchmark
     };

@@ -21,6 +21,9 @@ namespace editor {
     // Moves one straight piece of a wire up and down or left and right
     void Move_wire_line(const dCircuit::Project& project, dCircuit::Module& module, const dEditor::WireHit& hit, const dCircuit::GridPos& offset);
 
+    // Moves the edges of a group. It never gets too small.
+    void Resize_group(dCircuit::Component& group, const dEditor::GroupHit& edges, const dCircuit::GridPos& offset);
+
     // Removes useless bend points, for example in the middle of a straight line
     void Clean_wire(const dCircuit::Project& project, dCircuit::Module& module, dCircuit::WireId id);
 

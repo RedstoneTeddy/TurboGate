@@ -118,10 +118,13 @@ namespace dCircuit {
         BUTTON,
         LAMP,
         NUMBER_DISPLAY,
+        METER, // Records when its input changes, to look at it later
         // Modules
         MODULE_INPUT,  // A pin on the left border of this module
         MODULE_OUTPUT, // A pin on the right border of this module
         MODULE,        // An instance of another module
+        // Only for the eye
+        GROUP, // A colored rectangle behind the circuit
         COUNT
     };
 
@@ -187,9 +190,15 @@ A component has common fields plus settings that depend on its type. The setting
         ModuleId module_id = 0; // Which module this is an instance of
     };
 
+    struct GroupSettings { // The name is the label
+        int width = 24;
+        int height = 16;
+        CableColor color = CableColor::ORANGE;
+    };
+
     using ComponentSettings = std::variant<
         GateSettings, CableSettings, ConstantSettings, ClockSettings,
-        MemorySettings, InteractionSettings, PortSettings, ModuleSettings
+        MemorySettings, InteractionSettings, PortSettings, ModuleSettings, GroupSettings
     >;
 
     struct Component {
@@ -286,6 +295,7 @@ namespace dSim {
         XOR,
         MEMORY,
         DELAY,  // Output = input, but more than 1 tick later
+        METER,  // Records every change of its input. Its value is the last one it has recorded
         SOURCE, // Constant, clock, switch, button: never evaluated, only set from outside
         COUNT
     };
@@ -349,6 +359,7 @@ Example: an input connected through a Splitter to bit 5 of an 8-bit register is 
         std::vector<MemoryBlock> memories;
         std::vector<Clock> clocks;
         std::vector<Delay> delays;
+        std::vector<NodeIndex> meters;
         std::vector<NodeIndex> settle_order; // See 5.5
     };
 }
@@ -437,6 +448,8 @@ namespace sim {
 
         virtual std::span<const std::uint64_t> Get_values() const = 0;
         virtual const dSim::MemoryBlock& Get_memory(dSim::NodeIndex node) const = 0;
+        virtual const MeterRecording& Get_meter(dSim::NodeIndex node) const = 0;
+        virtual std::vector<MeterRecording> Take_meters() = 0; // Do not use the simulator anymore after this
         virtual std::uint64_t Get_tick() const = 0;
         virtual std::uint64_t Get_evaluation_count() const = 0; // For the benchmark
     };
@@ -462,6 +475,17 @@ Every module except the main module can have tests (`simulation/module_tests`, p
 - **How it works:** the module is put alone into a new main module with a switch at every input. This runs in the background with a copy of the project.
 - The tests are saved in the file of the module. They know the pins by their id, so you can rename and sort the pins.
 
+### 5.10 Signal meters
+
+A Meter is connected to a cable and records every change of the signal with its exact tick (`simulation/meter_recording`). The panel "Signal Meters" (`ui/meters_panel`) shows all of them below each other, with the time from left to right, like the waveforms of a Verilog simulator.
+
+- **Name:** the one of the meter, or of its cable. A meter inside a module records every instance on its own: "Adder #2 > Carry".
+- **Width:** a meter gets the width of the cable when you connect it.
+- **How it works:** a meter is a node without readers. It is only evaluated when its input changes, so a signal that does not change costs nothing.
+- **Memory:** every meter keeps its newest 1 000 000 changes (16 MB), and all together not more than 16 000 000.
+- **Window:** it only asks for the visible rows and ticks. Changes that are closer together than one pixel are sent as one block.
+- After stopping, the recordings stay until the next start. They are not saved in the project.
+
 
 ## 6. Threads
 
@@ -473,7 +497,7 @@ Every module except the main module can have tests (`simulation/module_tests`, p
 They share only two things, both protected by the same mutex:
 
 - **Commands**, window to simulation: run, pause, steps, speed, flip a switch.
-- **Snapshot**, simulation to window: a copy of all values and of the visible words of open memories. It is made when the window has used the last one, so it is never made for nothing.
+- **Snapshot**, simulation to window: a copy of all values and of the visible words of open memories, and the visible part of the signal meters. It is made when the window has used the last one, so it is never made for nothing.
 
 The structs are in `data_classes/data_sim_control.hpp`.
 
@@ -555,11 +579,12 @@ The structs are in `renderer/canvas_types.hpp`. Every list is one draw call, and
 
 | List | What |
 |---|---|
+| `ShapeInstance`, `GlyphInstance` (groups) | The colored rectangles of the groups and their names, behind everything else |
 | `LineInstance` | One straight piece of a wire. Multi-bit cables are thicker and blue |
 | `ShapeInstance` | A box with round corners and a border: switches, modules, RAM... |
 | `SpriteInstance` | A gate, with its rotation |
 | `ShapeInstance` (pins) | Pins and the dots where a wire splits up |
-| `GlyphInstance` | One letter |
+| `GlyphInstance` | One letter, with its rotation |
 
 `renderer/scene_builder` turns a module into these lists. There is no MSAA: the shaders calculate smooth edges themselves.
 
@@ -570,7 +595,9 @@ This is what makes it fast:
 - **Switches, lamps and displays** change their shape and text, so `renderer/live_scene` builds them again in every frame. But only the visible ones.
 - **Shapes are uploaded again** only when you edit something. While you drag something, only the moving parts and their cables.
 - **Text** uses one font texture with all letters (made with FreeType, stored as distances to the edge, so it stays sharp at every zoom), so all text is one draw call.
-- **Zoomed far out**, text and pins are skipped.
+- **Zoomed far out**, text and pins are skipped. Only the names of groups stay.
+
+If a component is rotated by 90° or 270°, all of its texts are rotated with it, so they have as much space as before. By 180° they stay normal, because nobody reads upside down.
 
 Measured on your PC: 100 000 gates with 199 200 wires take 1.4 ms per frame, and 2.0 ms while the simulation runs. 60 fps allows 16.7 ms.
 
@@ -586,7 +613,7 @@ The canvas has a **white background**, so the dark sprites are easy to see. The 
 
 The gates use the curved American shapes, drawn as pixel art in `assets/gates/`. Everything else (wires, pins, lamps, switches, modules, RAM) is drawn by code.
 
-- One PNG per gate: `and`, `or`, `xor`, `nand`, `nor`, `xnor`, `not`, `buffer`.
+- One PNG per gate: `and`, `or`, `xor`, `nand`, `nor`, `xnor`, `not`, `buffer`, and `meter`.
 - 32x32 pixels = 4x4 grid units, so 1 grid unit = 8 pixels. The gate faces right.
 - Inputs are on the left edge at y = 8 and y = 24 (one input: y = 16). The output is on the right edge at y = 16.
 - The pin lines are drawn by code *below* the sprite, so they end correctly at the curved back of an OR.
@@ -620,11 +647,14 @@ How it works:
 | Drag a selected wire | Moves this piece of it |
 | Drag a component, or the arrow keys | Moves the selection, the wires follow |
 | Drag on an empty place | Selection box |
+| Drag the title of a group | Moves the group and everything inside of it |
+| Drag the edge or corner of a group | Changes its size |
 | Double-click on a module | Opens it |
 | Click with the right mouse button | Menu: open, rotate, duplicate, copy, cut, delete, paste |
 | `R`, `Del`, `Esc`, `F` | Rotate, delete, cancel, show everything |
 | `Ctrl` + `Z` `Y` `C` `X` `V` `D` `A` | Undo, redo, copy, cut, paste, duplicate, select all |
 | `Ctrl` + `G` | Make a module from the selection |
+| `Ctrl` + `Shift` + `G` | Make a group around the selection |
 | `Ctrl` + `N` `O` `S` | New, open, save |
 
 - **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps, and to fewer for huge modules.
@@ -634,6 +664,7 @@ How it works:
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
 - **Make a module from a selection:** the selected parts move into a new module, and an instance of it takes their place. Every signal that crosses the border of the selection becomes one pin, named after the cable label or what it was connected to. Switches, buttons, lamps, displays and module pins stay outside. Undo brings the old parts back, but the new module stays in the library.
+- **Groups** are colored rectangles with a name, to keep a big circuit organized. They change nothing in the simulation. A component belongs to a group if it is completely inside, nothing else is saved. Moving, rotating and copying a group takes its content with it, deleting it only removes the rectangle. Only the title and the edges react to the mouse, the inside is like an empty canvas. Groups can be inside of other groups.
 - **Delete a module:** right-click on it in the library. Its instances disappear from all other modules. If you undo that in one of them, the module comes back, but the other ones need their own undo. A module that is not used anywhere can not be brought back. The main module can not be deleted.
 - **Sort the pins of a module:** drag them in the properties while nothing is selected, or use the arrows or "Sort by Position". The wires on all instances stay connected.
 
@@ -671,7 +702,7 @@ Every milestone ends with something you can try out.
 | **4** (done) | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** (done) | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
 | **6** (done) | **Modules in the editor.** Module from selection, deleting modules, sorting pins. | You can build a 16-bit ALU from your own modules. |
-| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
+| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
 
 
 ## 11. Open questions

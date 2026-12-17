@@ -247,6 +247,25 @@ namespace {
         Check_equal("Number of wires", editor.Get_module().wires.size(), wire_count);
     }
 
+    void Test_meter_width() {
+        Document document;
+        ModuleEditor& editor = document.Get_editor(document.Get_project().main_module);
+        const ComponentId source = Place(document, editor, ComponentType::BUFFER, {0, 0});
+        const ComponentId meter = Place(document, editor, ComponentType::METER, {20, 0});
+        dCircuit::Component component = editor.Get_module().components.at(source);
+        component.settings = dCircuit::GateSettings{8, 1};
+        editor.Change_component(component);
+        const auto get_width = [&] { return std::get<dCircuit::InteractionSettings>(editor.Get_module().components.at(meter).settings).bit_width; };
+
+        Draw_wire(document, editor, Output_pin(source), Input_pin(meter));
+        Check_equal("The meter is connected", editor.Get_module().wires.size(), 1);
+        Check_equal("It has the width of the cable", get_width(), 8);
+        editor.Undo();
+        Check("Undo removes both in one step", editor.Get_module().wires.empty() && get_width() == 1);
+        Draw_wire(document, editor, Input_pin(meter), Output_pin(source)); // In the other direction
+        Check_equal("It has the width again", get_width(), 8);
+    }
+
     void Test_selecting_and_moving() {
         Document document;
         ModuleEditor& editor = document.Get_editor(document.Get_project().main_module);
@@ -666,6 +685,9 @@ namespace {
             for (const dEditor::ComponentShape& shape : geometry.components) {
                 content[{0, shape.id}] = {shape.min, shape.max};
             }
+            for (const dEditor::ComponentShape& shape : geometry.groups) {
+                content[{3, shape.id}] = {shape.min, shape.max};
+            }
             for (const dCircuit::PinInfo& pin : geometry.pins) {
                 content[{1, pin.ref.component, std::to_underlying(pin.ref.direction), pin.ref.pin}] = {pin.pos};
             }
@@ -731,6 +753,106 @@ namespace {
         }
     }
 
+    // A group is a colored rectangle behind the circuit. Dragging its title moves everything inside of it.
+    void Test_groups() {
+        Document document;
+        const dCircuit::ModuleId main = document.Get_project().main_module;
+        ModuleEditor& editor = document.Get_editor(main);
+        const ComponentId input = Place(document, editor, ComponentType::SWITCH, {0, 10});
+        const ComponentId gate = Place(document, editor, ComponentType::NOT, {20, 10});
+        const ComponentId lamp = Place(document, editor, ComponentType::LAMP, {60, 10});
+        Draw_wire(document, editor, Output_pin(input), Input_pin(gate));
+        Draw_wire(document, editor, Output_pin(gate), Input_pin(lamp));
+        const auto get = [&](ComponentId id) { return editor.Get_module().components.at(id); };
+        const auto is_fresh = [&] { return Is_same_geometry(editor.Get_geometry(), editor::Build_geometry(document.Get_project(), editor.Get_module())); };
+
+        // Make Group goes around the selection
+        editor.Select(dEditor::Selection{{input, gate}, {}});
+        editor.Make_group();
+        Check("The new group is selected", editor.Get_selection().components.size() == 1);
+        const ComponentId group = *editor.Get_selection().components.begin();
+        const auto get_size = [&] { const auto settings = std::get<dCircuit::GroupSettings>(get(group).settings); return GridPos{settings.width, settings.height}; };
+        Check("It is a group", get(group).type == ComponentType::GROUP);
+        Check("Both components are inside", editor.Get_selected_with_contents() == std::unordered_set<ComponentId>{group, input, gate});
+        Check("The module is still valid", circuit::Find_problems(document.Get_project(), editor.Get_module()).empty());
+
+        // Its inside behaves like the empty canvas, and things in it can still be clicked
+        const GridPos corner = get(group).pos;
+        const GridPos size = get_size();
+        Click(editor, {corner.x + size.x * 0.5, corner.y + size.y - 1.0});
+        Check("A click inside selects nothing", editor.Get_selection().components.empty());
+        Click(editor, {20, 10});
+        Check("A gate in a group can be clicked", editor.Get_selection().components == std::unordered_set<ComponentId>{gate});
+
+        // Dragging the title
+        const Module before = editor.Get_module();
+        const Point title = {corner.x + size.x * 0.5, corner.y + 1.0};
+        editor.Mouse_move(title);
+        Check("The title is found", editor.Get_hovered_group() && !editor.Get_hovered_group()->Is_edge());
+        editor.Mouse_down(title, WIRE_REACH, false);
+        editor.Mouse_move({title.x + 3, title.y + 7});
+        Check("The positions are up to date", is_fresh());
+        editor.Mouse_up({title.x + 3, title.y + 7}, false);
+        Check("The group moved", get(group).pos == GridPos{corner.x + 3, corner.y + 7});
+        Check("The gate moved too", get(gate).pos == GridPos{before.components.at(gate).pos.x + 3, before.components.at(gate).pos.y + 7});
+        Check("The lamp is not inside", get(lamp).pos == before.components.at(lamp).pos);
+        Check("The positions are up to date after dragging", is_fresh());
+        editor.Undo();
+        Check("One undo brings everything back", editor.Get_module() == before);
+
+        // Dragging the edges
+        Drag(editor, {corner.x + size.x + 0.0, corner.y + size.y - 2.0}, {corner.x + size.x + 5.0, corner.y + size.y - 2.0});
+        Check("The right edge moved", get(group).pos == corner && get_size() == GridPos{size.x + 5, size.y});
+        Check("Resizing does not move the gate", get(gate).pos == before.components.at(gate).pos && is_fresh());
+        Drag(editor, To_point(corner), {corner.x - 2.0, corner.y - 3.0});
+        Check("The corner moved", get(group).pos == GridPos{corner.x - 2, corner.y - 3} && get_size() == GridPos{size.x + 7, size.y + 3});
+        Drag(editor, {corner.x - 2.0, corner.y + size.y - 2.0}, {corner.x + 500.0, corner.y + size.y - 2.0});
+        Check("It does not get too small", get_size().x == dCircuit::MIN_GROUP_SIZE && get(group).pos.x == corner.x + size.x + 5 - dCircuit::MIN_GROUP_SIZE);
+        editor.Undo();
+        editor.Undo();
+        editor.Undo();
+        Check("Undo works for the size too", editor.Get_module() == before);
+
+        // Rotating, with everything inside
+        editor.Select(dEditor::Selection{{group}, {}});
+        editor.Rotate();
+        Check("The size is swapped", get_size() == GridPos{size.y, size.x} && get(group).rotation == dCircuit::Rotation::right);
+        Check("The gate is rotated and still inside", get(gate).rotation == dCircuit::Rotation::down && editor.Get_selected_with_contents().contains(gate));
+        editor.Undo();
+
+        // Copying takes the content, deleting does not
+        editor.Select(dEditor::Selection{{group}, {}});
+        Check("The copy has everything", editor.Copy_selected().components.size() == 3 && editor.Copy_selected().wires.size() == 1);
+        editor.Delete_selected();
+        Check("Only the group is deleted", editor.Get_module().components.size() == 3 && editor.Get_module().wires.size() == 2);
+        editor.Undo();
+
+        // Saving and loading, with a name and a color
+        dCircuit::Component changed = get(group);
+        changed.label = "ALU";
+        std::get<dCircuit::GroupSettings>(changed.settings).color = dCircuit::CableColor::TEAL;
+        editor.Change_component(changed);
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / "logic_gate_simulator_group_test";
+        circuit::Save_project(document.Get_project(), folder);
+        Check("Loading gives the same circuit", circuit::Load_project(folder).modules.at(main).components == editor.Get_module().components);
+        std::filesystem::remove_all(folder);
+
+        // It does not change the simulation
+        dCircuit::Project without = document.Get_project();
+        without.modules.at(main).components.erase(group);
+        sim::Compiler compiler;
+        sim::Compiler compiler_without;
+        Check("A circuit with a group can run", compiler.Compile(document.Get_project(), "") && compiler_without.Compile(without, ""));
+        Check("The simulation does not know groups", compiler.Get_problems().empty() && compiler.Get_circuit().nodes.size() == compiler_without.Get_circuit().nodes.size());
+
+        // A module out of a group
+        Check("A group alone is not enough", !editor::Extract_module(document.Get_project(), editor.Get_module(), {group}).error.empty());
+        editor.Select(dEditor::Selection{{group}, {}});
+        Check("The group becomes a module", document.Make_module(main, "ALU").empty());
+        Check("Switch, lamp and module are left", editor.Get_module().components.size() == 3 && !editor.Get_module().components.contains(group));
+        Check("The project is valid", circuit::Find_problems(document.Get_project(), editor.Get_module()).empty());
+    }
+
     // Random mouse movements and actions. The module always has to stay valid, and undo has to find the way back.
     void Test_random_edits() {
         for (unsigned int seed = 0; seed < 150; seed++) {
@@ -759,13 +881,17 @@ namespace {
                     const std::vector<GridPos>& path = geometry.wires[random() % geometry.wires.size()].path;
                     return To_point(path[random() % path.size()]);
                 }
+                if (random() % 3 == 0 && !geometry.groups.empty()) { // The title or a corner
+                    const dEditor::ComponentShape& group = geometry.groups[random() % geometry.groups.size()];
+                    return random() % 2 == 0 ? Point{group.min.x + 2.0, group.min.y + 1.0} : To_point(group.max);
+                }
                 return Point{static_cast<double>(random() % 600) / 10.0 - 5.0, static_cast<double>(random() % 500) / 10.0 - 5.0};
             };
             std::uint64_t undo_count = 0;
             for (int step = 0; step < 60; step++) {
                 const std::uint64_t edits_before = editor.Get_edit_count();
                 const std::set<std::vector<std::uint32_t>> connections = Get_connections(editor.Get_module());
-                const std::uint32_t action = random() % 14;
+                const std::uint32_t action = random() % 15;
                 switch (action) {
                     case 0: editor.Mouse_down(random_point(), WIRE_REACH, random() % 3 == 0); break;
                     case 1: editor.Mouse_move(random_point()); break;
@@ -778,6 +904,7 @@ namespace {
                     case 11: editor.Start_floating(editor.Copy_selected()); break;
                     case 12: editor.Start_floating(editor::Create_fragment(editor.Get_module(), static_cast<ComponentType>(random() % 20))); break;
                     case 13: random() % 5 == 0 ? editor.Select_all() : editor.Cancel(); break;
+                    case 14: editor.Make_group(); break;
                 }
                 document.Update();
                 undo_count += editor.Get_edit_count() - edits_before;
@@ -818,12 +945,14 @@ std::vector<Test> Get_editor_tests() {
         {"Drawing wires", Test_wiring},
         {"Wires do not lie on top of each other", Test_free_ways},
         {"Selecting, moving, rotating, copying", Test_selecting_and_moving},
+        {"Width of a signal meter", Test_meter_width},
         {"Cable labels, colors and parts", Test_cables_and_parts},
         {"New modules and saving", Test_document},
         {"16-bit ALU out of own modules", Test_alu},
         {"Deleting modules", Test_delete_module},
         {"Sorting the pins of a module", Test_sort_pins},
         {"Dragging", Test_dragging},
+        {"Groups", Test_groups},
         {"Random edits", Test_random_edits}
     };
 }

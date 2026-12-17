@@ -31,8 +31,9 @@ namespace render {
         float Get_text_width(const std::string& text, float text_size) const;
 
         // "pos" is the middle of the text in y direction. If the text is wider than max_width, it gets smaller.
+        // "rotation" turns it around "pos", but text is never upside down: "left" is the same as "right".
         void Add_text(std::vector<GlyphInstance>& glyphs, const std::string& text, glm::vec2 pos, float text_size, TextAlignment alignment,
-                      const Color& color, float max_width = 1e9f) const;
+                      const Color& color, float max_width = 1e9f, dCircuit::Rotation rotation = dCircuit::Rotation::right) const;
 
     private:
         struct Glyph { // Everything for a text size of 1

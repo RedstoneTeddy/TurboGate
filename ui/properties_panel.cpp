@@ -285,6 +285,16 @@ namespace ui {
             }
         } else if (auto* port = std::get_if<dCircuit::PortSettings>(&this->component.settings)) {
             has_changed |= Number_row("Bit width", port->bit_width);
+        } else if (auto* group = std::get_if<dCircuit::GroupSettings>(&this->component.settings)) {
+            has_changed |= Number_row("Width", group->width);
+            has_changed |= Number_row("Height", group->height);
+            Begin_row("Color");
+            ImGui::BeginGroup();
+            if (const auto color = Color_palette(group->color)) {
+                group->color = *color;
+                has_changed = true;
+            }
+            ImGui::EndGroup();
         } else if (const auto* settings = std::get_if<dCircuit::ModuleSettings>(&this->component.settings)) {
             const auto module = document.Get_project().modules.find(settings->module_id);
             Text_row("Module", module == document.Get_project().modules.end() ? "does not exist anymore" : module->second.name);

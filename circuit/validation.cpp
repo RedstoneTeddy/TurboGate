@@ -106,6 +106,12 @@ namespace circuit {
         if (const auto* port = std::get_if<dCircuit::PortSettings>(&component.settings)) {
             return Check_bit_width(port->bit_width);
         }
+        if (const auto* group = std::get_if<dCircuit::GroupSettings>(&component.settings)) {
+            if (const std::string error = Check_range("The width", group->width, dCircuit::MIN_GROUP_SIZE, dCircuit::MAX_GROUP_SIZE); !error.empty()) {
+                return error;
+            }
+            return Check_range("The height", group->height, dCircuit::MIN_GROUP_SIZE, dCircuit::MAX_GROUP_SIZE);
+        }
         return ""; // ModuleSettings are checked in Find_problems
     }
 

@@ -55,6 +55,7 @@ namespace render {
         glm::vec2 uv_min; // Position in the font texture
         glm::vec2 uv_max;
         Color color;
+        std::uint32_t rotation = 0; // Same numbers as dCircuit::Rotation
     };
 
     struct SceneSignal {
@@ -66,6 +67,8 @@ namespace render {
      * @brief Everything that is visible in one module. The vectors are drawn in this order.
      */
     struct CanvasScene {
+        std::vector<ShapeInstance> groups; // These two are drawn with Draw_groups, behind everything else
+        std::vector<GlyphInstance> group_titles;
         std::vector<LineInstance> lines;
         std::vector<ShapeInstance> shapes;
         std::vector<SpriteInstance> sprites;

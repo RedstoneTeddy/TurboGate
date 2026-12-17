@@ -1,7 +1,6 @@
 #include "memory_panel.hpp"
 
 #include <algorithm>
-#include <array>
 #include <format>
 #include <utility>
 
@@ -18,18 +17,6 @@ namespace {
     const int MAX_WORDS_PER_ROW = 16;
     const ImU32 CURRENT_WORD_COLOR = IM_COL32(255, 220, 90, 255);
     const ImU32 MARKED_WORD_COLOR = IM_COL32(170, 205, 255, 255);
-
-    // This needs (!) to line up with ui::NumberFormat
-    constexpr std::array<const char*, std::to_underlying(ui::NumberFormat::COUNT)> format_names = {"Hex", "Decimal", "Binary"};
-
-    // All words of a memory have the same length
-    std::string Format_word(std::uint64_t word, int bit_width, ui::NumberFormat format) {
-        switch (format) {
-            case ui::NumberFormat::HEXADECIMAL: return std::format("{:0{}X}", word, (bit_width + 3) / 4);
-            case ui::NumberFormat::BINARY: return std::format("{:0{}b}", word, bit_width);
-            default: return std::format("{:>{}}", word, std::to_string(dSim::Get_bit_mask(bit_width)).size());
-        }
-    }
 
     std::string Format_address(std::uint64_t address, int address_bits) {
         return std::format("{:0{}X}", address, (address_bits + 3) / 4);
@@ -143,16 +130,7 @@ namespace ui {
 
     void MemoryPanel::Draw_toolbar(MemoryWindow& window, const FoundMemory& memory) {
         const auto& settings = std::get<dCircuit::MemorySettings>(memory.component->settings);
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
-        if (ImGui::BeginCombo("##format", format_names[std::to_underlying(window.format)])) {
-            for (std::size_t i = 0; i < format_names.size(); i++) {
-                const NumberFormat format = static_cast<NumberFormat>(i);
-                if (ImGui::Selectable(format_names[i], format == window.format)) {
-                    window.format = format;
-                }
-            }
-            ImGui::EndCombo();
-        }
+        Number_format_combo("##format", window.format);
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);

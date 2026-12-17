@@ -90,6 +90,72 @@ namespace {
         Check_equal("Output after 10 ticks", Read(simulator, output), 1);
     }
 
+    // Has to know every change of a signal, with the exact tick
+    void Test_meter() {
+        sim::CircuitBuilder builder;
+        const Signal clock = builder.Add_clock(7);
+        const Signal input = builder.Add_source(4, 3);
+        const Signal clock_meter = builder.Add_meter(1, {clock});
+        const Signal both_meter = builder.Add_meter(6, {sim::Merge({clock, input, clock})}); // Bits from several places
+        sim::EventSimulator simulator;
+        simulator.Load(builder.Build());
+
+        std::mt19937_64 random(1);
+        std::vector<std::uint64_t> clock_values; // The correct value in every tick
+        std::vector<std::uint64_t> both_values;
+        for (int tick = 0; tick < 1000; tick++) {
+            if (random() % 5 == 0) {
+                Set(simulator, input, random() & 0xF);
+            }
+            clock_values.push_back(Read(simulator, clock));
+            both_values.push_back(Read(simulator, clock) * 0b100001 + (Read(simulator, input) << 1));
+            simulator.Run_ticks(1);
+        }
+
+        const auto check = [&](const Signal& meter, const std::vector<std::uint64_t>& expected) {
+            const sim::MeterRecording& recording = simulator.Get_meter(meter.parts[0].node);
+            const std::deque<dSim::MeterSample>& samples = recording.Get_samples();
+            std::size_t change_count = 1;
+            for (std::size_t tick = 1; tick < expected.size(); tick++) {
+                change_count += expected[tick] != expected[tick - 1];
+            }
+            Check_equal("Number of samples", samples.size(), change_count);
+            for (std::size_t i = 0; i < samples.size(); i++) {
+                const std::uint64_t end = i + 1 < samples.size() ? samples[i + 1].tick : expected.size();
+                for (std::uint64_t tick = samples[i].tick; tick < end; tick++) {
+                    Check_equal("Recorded value in tick " + std::to_string(tick), samples[i].value, expected[tick]);
+                }
+            }
+
+            // What the window shows has to fit to it too, at every zoom
+            for (const double ticks_per_column : {0.1, 1.0, 3.0, 10.0, 200.0}) {
+                const dSim::MeterView view = recording.Get_view(100, 900, ticks_per_column);
+                Check_equal("Start of the view", view.segments.front().tick, 100);
+                Check("Not more than it can show", ticks_per_column <= 1.0 || static_cast<double>(view.segments.size()) <= 2.0 * 800.0 / ticks_per_column + 2.0);
+                for (std::size_t i = 0; i < view.segments.size(); i++) {
+                    const dSim::MeterSegment& segment = view.segments[i];
+                    const std::uint64_t end = i + 1 < view.segments.size() ? view.segments[i + 1].tick : view.end_tick;
+                    Check("The segments are sorted", segment.tick < end);
+                    Check("Everything is exact when it is big enough", !segment.is_busy || ticks_per_column > 1.0);
+                    for (std::uint64_t tick = segment.tick; tick < end && !segment.is_busy; tick++) {
+                        Check_equal("Shown value in tick " + std::to_string(tick), segment.value, expected[tick]);
+                    }
+                }
+            }
+        };
+        check(clock_meter, clock_values);
+        check(both_meter, both_values);
+
+        // It only keeps the newest samples
+        sim::MeterRecording small(1, 10);
+        for (std::uint64_t tick = 0; tick < 100; tick++) {
+            small.Add(tick, tick % 2);
+        }
+        const dSim::MeterView view = small.Get_view(0, 100, 1.0);
+        Check_equal("Forgotten ticks", view.known_from, 90);
+        Check_equal("Kept samples", view.segments.size(), 10);
+    }
+
     // One buffer with a delay has to do exactly the same as many buffers in a row
     void Test_long_delay() {
         std::mt19937_64 random(1);
@@ -552,6 +618,7 @@ int main() {
         {"Gates", Test_gates},
         {"Delay", Test_delay},
         {"Buffer with a longer delay", Test_long_delay},
+        {"Signal meter", Test_meter},
         {"Splitter and Merger", Test_cables},
         {"Adder", [] { Test_adder(false); }},
         {"Adder, bus-wide gates", [] { Test_adder(true); }},

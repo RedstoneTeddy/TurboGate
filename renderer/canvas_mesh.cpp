@@ -58,7 +58,7 @@ namespace render {
 
 
     CanvasMesh::CanvasMesh()
-        : lines(sizeof(LineInstance)), shapes(sizeof(ShapeInstance)), sprites(sizeof(SpriteInstance)),
+        : groups(sizeof(ShapeInstance)), group_titles(sizeof(GlyphInstance)), lines(sizeof(LineInstance)), shapes(sizeof(ShapeInstance)), sprites(sizeof(SpriteInstance)),
           pins(sizeof(ShapeInstance)), glyphs(sizeof(GlyphInstance)) {
         this->lines.Add_floats(2, offsetof(LineInstance, start));
         this->lines.Add_floats(2, offsetof(LineInstance, end));
@@ -67,7 +67,7 @@ namespace render {
         this->lines.Add_uint(offsetof(LineInstance, signal));
         this->lines.Add_color(offsetof(LineInstance, stripe_color));
 
-        for (InstanceBuffer* buffer : {&this->shapes, &this->pins}) {
+        for (InstanceBuffer* buffer : {&this->groups, &this->shapes, &this->pins}) {
             buffer->Add_floats(2, offsetof(ShapeInstance, pos));
             buffer->Add_floats(2, offsetof(ShapeInstance, size));
             buffer->Add_floats(1, offsetof(ShapeInstance, corner_radius));
@@ -82,14 +82,19 @@ namespace render {
         this->sprites.Add_uint(offsetof(SpriteInstance, sprite));
         this->sprites.Add_uint(offsetof(SpriteInstance, rotation));
 
-        this->glyphs.Add_floats(2, offsetof(GlyphInstance, pos));
-        this->glyphs.Add_floats(2, offsetof(GlyphInstance, size));
-        this->glyphs.Add_floats(2, offsetof(GlyphInstance, uv_min));
-        this->glyphs.Add_floats(2, offsetof(GlyphInstance, uv_max));
-        this->glyphs.Add_color(offsetof(GlyphInstance, color));
+        for (InstanceBuffer* buffer : {&this->group_titles, &this->glyphs}) {
+            buffer->Add_floats(2, offsetof(GlyphInstance, pos));
+            buffer->Add_floats(2, offsetof(GlyphInstance, size));
+            buffer->Add_floats(2, offsetof(GlyphInstance, uv_min));
+            buffer->Add_floats(2, offsetof(GlyphInstance, uv_max));
+            buffer->Add_color(offsetof(GlyphInstance, color));
+            buffer->Add_uint(offsetof(GlyphInstance, rotation));
+        }
     }
 
     void CanvasMesh::Upload(const CanvasScene& scene) {
+        this->groups.Upload(scene.groups);
+        this->group_titles.Upload(scene.group_titles);
         this->lines.Upload(scene.lines);
         this->shapes.Upload(scene.shapes);
         this->sprites.Upload(scene.sprites);

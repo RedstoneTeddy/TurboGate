@@ -28,12 +28,15 @@ namespace circuit {
             case ComponentType::BUTTON:
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
+            case ComponentType::METER:
                 return dCircuit::InteractionSettings{};
             case ComponentType::MODULE_INPUT:
             case ComponentType::MODULE_OUTPUT:
                 return dCircuit::PortSettings{};
             case ComponentType::MODULE:
                 return dCircuit::ModuleSettings{};
+            case ComponentType::GROUP:
+                return dCircuit::GroupSettings{};
             default: // All gates with 2 or more inputs
                 return dCircuit::GateSettings{};
         }

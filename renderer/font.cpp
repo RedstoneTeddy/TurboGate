@@ -142,14 +142,14 @@ namespace render {
     }
 
     void Font::Add_text(std::vector<GlyphInstance>& output, const std::string& text, glm::vec2 pos, float text_size, TextAlignment alignment,
-                        const Color& color, float max_width) const {
+                        const Color& color, float max_width, dCircuit::Rotation rotation) const {
         float width = this->Get_text_width(text, text_size);
         if (width > max_width) {
             text_size *= max_width / width;
             width = max_width;
         }
 
-        glm::vec2 cursor(pos.x, pos.y + this->middle * text_size);
+        glm::vec2 cursor(0.0f, this->middle * text_size); // Relative to "pos", without the rotation
         if (alignment == TextAlignment::CENTER) {
             cursor.x -= width * 0.5f;
         } else if (alignment == TextAlignment::RIGHT) {
@@ -158,7 +158,15 @@ namespace render {
         for (const char32_t letter : Decode_utf8(text)) {
             const Glyph& glyph = this->Get_glyph(letter);
             if (glyph.size.x > 0.0f) {
-                output.push_back(GlyphInstance{cursor + glyph.offset * text_size, glyph.size * text_size, glyph.uv_min, glyph.uv_max, color});
+                const glm::vec2 corner = cursor + glyph.offset * text_size;
+                const glm::vec2 size = glyph.size * text_size;
+                GlyphInstance instance{pos + corner, size, glyph.uv_min, glyph.uv_max, color};
+                if (rotation == dCircuit::Rotation::down || rotation == dCircuit::Rotation::up) {
+                    instance.pos = pos + (rotation == dCircuit::Rotation::down ? glm::vec2(-corner.y - size.y, corner.x) : glm::vec2(corner.y, -corner.x - size.x));
+                    instance.size = glm::vec2(size.y, size.x);
+                    instance.rotation = static_cast<std::uint32_t>(rotation);
+                }
+                output.push_back(instance);
             }
             cursor.x += glyph.advance * text_size;
         }

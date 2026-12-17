@@ -89,6 +89,10 @@ namespace sim {
         for (dSim::Delay& delay : result.delays) {
             delay.node = new_numbers[delay.node];
         }
+        result.meters = std::move(circuit.meters);
+        for (NodeIndex& meter : result.meters) {
+            meter = new_numbers[meter];
+        }
         result.settle_order = std::move(circuit.settle_order);
         if (result.settle_order.empty()) { // It was the order of the old numbers
             result.settle_order = new_numbers;

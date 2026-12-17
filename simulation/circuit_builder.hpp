@@ -40,11 +40,12 @@ namespace sim {
         Signal Add_clock(std::uint64_t half_period);
         Signal Add_gate(dSim::NodeKind kind, bool inverted, int bit_width, const std::vector<Signal>& inputs = {});
         Signal Add_delay(int bit_width, int ticks, const std::vector<Signal>& inputs = {}); // A buffer, does the same as several buffers in a row
+        Signal Add_meter(int bit_width, const std::vector<Signal>& inputs = {}); // Has exactly one input
         Signal Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words = {}); // Without inputs
         Signal Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words);
         Signal Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable);
 
-        void Connect(const Signal& output, const std::vector<Signal>& inputs); // Sets all inputs of the gate, delay or memory with this output
+        void Connect(const Signal& output, const std::vector<Signal>& inputs); // Sets all inputs of the gate, delay, meter or memory with this output
 
         int Get_gate_count() const; // AND, OR, XOR and DELAY nodes
         dSim::CompiledCircuit Build() const;

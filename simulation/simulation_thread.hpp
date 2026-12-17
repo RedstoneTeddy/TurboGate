@@ -25,6 +25,8 @@ namespace sim {
         SimulationThread(const SimulationThread&) = delete;
         SimulationThread& operator=(const SimulationThread&) = delete;
 
+        std::unique_ptr<Simulator> Stop(); // Ends the thread and gives you the simulator. Nothing else works after this.
+
         void Send(const dSim::Command& command); // Never waits for the simulation
 
         // Gives you the newest values and asks for the next ones. Never waits for the simulation.
@@ -50,6 +52,7 @@ namespace sim {
         bool has_new_values = false; // Since the last snapshot
         std::vector<dSim::CommandSetSource> waiting_sources; // They change after the next tick
         std::vector<dSim::MemoryRange> watched_memories;
+        dSim::MeterRequest watched_meters;
         std::uint64_t batch_size = 1;                        // For unlimited speed: ticks until we look at the commands again
         Clock::time_point timing_start;                      // For limited speed: when we started counting...
         std::uint64_t timing_ticks = 0;                      // ...and how many ticks we did since then

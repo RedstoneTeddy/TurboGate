@@ -40,6 +40,11 @@ namespace {
     render::CanvasScene Build_selection_scene(const dEditor::Geometry& geometry, const dEditor::Selection& selection) {
         render::CanvasScene scene;
         const float space = 0.35f;
+        for (const dEditor::ComponentShape& shape : geometry.groups) { // Not filled, so you still see its color
+            if (selection.components.contains(shape.id)) {
+                scene.shapes.push_back(render::ShapeInstance{To_vec2(shape.min), To_vec2(shape.max) - To_vec2(shape.min), 0.5f, 0.3f, NO_COLOR, SELECTION_COLOR});
+            }
+        }
         for (const dEditor::ComponentShape& shape : geometry.components) {
             if (selection.components.contains(shape.id)) {
                 const glm::vec2 pos = To_vec2(shape.min) - space;
@@ -196,6 +201,10 @@ namespace ui {
             this->live_view.Update_colors(simulation, module_editor.Get_geometry(), this->scene_signals);
         }
         renderer.Begin(this->camera, this->framebuffer, show_grid);
+        renderer.Draw_groups(this->circuit_mesh, this->camera, this->framebuffer);
+        if (module_editor.Is_dragging()) {
+            renderer.Draw_groups(this->moving_mesh, this->camera, this->framebuffer);
+        }
         if (is_live) {
             this->live_view.Draw(simulation, renderer, this->circuit_mesh, this->camera, this->framebuffer);
         } else {
@@ -209,6 +218,7 @@ namespace ui {
             const GridPos offset = module_editor.Get_floating_offset();
             render::Camera floating_camera = this->camera; // Moving the camera is much cheaper than moving all the shapes
             floating_camera.center -= glm::dvec2(offset.x, offset.y);
+            renderer.Draw_groups(this->floating_mesh, floating_camera, this->framebuffer);
             renderer.Draw_mesh(this->floating_mesh, floating_camera, this->framebuffer);
         }
         if (can_edit) {
@@ -279,6 +289,14 @@ namespace ui {
             module_editor.Mouse_move(mouse);
         }
 
+        const auto& group = module_editor.Get_hovered_group();
+        if (this->is_hovered && group) {
+            const bool is_falling = (group->left && group->top) || (group->right && group->bottom); // From the top left to the bottom right
+            const bool is_corner = (group->left || group->right) && (group->top || group->bottom);
+            ImGui::SetMouseCursor(!group->Is_edge() ? ImGuiMouseCursor_ResizeAll : is_corner ? (is_falling ? ImGuiMouseCursor_ResizeNWSE : ImGuiMouseCursor_ResizeNESW)
+                                  : (group->left || group->right) ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+        }
+
         // A short click with the right button stops what the mouse is doing, or opens the context menu
         const bool was_dragged = io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] > io.MouseDragThreshold * io.MouseDragThreshold;
         if (!this->is_hovered || !ImGui::IsMouseReleased(ImGuiMouseButton_Right) || was_dragged) {
@@ -300,6 +318,11 @@ namespace ui {
             if (selection.wires.contains(wire->id)) {
                 clicked = selection;
             }
+        } else if (const auto group = editor::Find_group_at(module_editor.Get_geometry(), mouse, wire_reach)) {
+            clicked.components.insert(group->id);
+            if (selection.components.contains(group->id)) {
+                clicked = selection;
+            }
         }
         module_editor.Select(clicked);
         ImGui::OpenPopup(CONTEXT_MENU);
@@ -318,6 +341,15 @@ namespace ui {
                     }
                     ImGui::Separator();
                 }
+                if (const auto* group = std::get_if<dCircuit::GroupSettings>(&component.settings)) {
+                    if (const auto color = Color_palette(group->color)) {
+                        dCircuit::Component new_group = component;
+                        std::get<dCircuit::GroupSettings>(new_group.settings).color = *color;
+                        module_editor.Change_component(new_group);
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::Separator();
+                }
             }
             if (!selection.components.empty()) {
                 if (ImGui::MenuItem("Rotate", "R")) {
@@ -330,12 +362,14 @@ namespace ui {
                     document.clipboard = module_editor.Copy_selected();
                 }
                 if (ImGui::MenuItem("Cut", "Ctrl+X")) {
-                    document.clipboard = module_editor.Copy_selected();
-                    module_editor.Delete_selected();
+                    document.clipboard = module_editor.Cut_selected();
                 }
                 ImGui::Separator();
                 if (ImGui::MenuItem("Make Module...", "Ctrl+G")) {
                     this->wants_to_make_module = true;
+                }
+                if (ImGui::MenuItem("Make Group", "Ctrl+Shift+G")) {
+                    module_editor.Make_group();
                 }
                 ImGui::Separator();
             }
@@ -425,10 +459,12 @@ namespace ui {
                 max = glm::max(max, glm::dvec2(pos.x, pos.y));
             };
             const dEditor::Selection& selection = module_editor.Get_selection();
-            for (const dEditor::ComponentShape& shape : module_editor.Get_geometry().components) {
-                if (selection.components.contains(shape.id)) {
-                    add_point(shape.min);
-                    add_point(shape.max);
+            for (const auto* shapes : {&module_editor.Get_geometry().components, &module_editor.Get_geometry().groups}) {
+                for (const dEditor::ComponentShape& shape : *shapes) {
+                    if (selection.components.contains(shape.id)) {
+                        add_point(shape.min);
+                        add_point(shape.max);
+                    }
                 }
             }
             for (const dEditor::WireShape& wire : module_editor.Get_geometry().wires) {

@@ -16,8 +16,8 @@ namespace {
     const int SMALL_BLOCK_WIDTH = 4; // Switches, lamps, ports...
     const int BIG_BLOCK_WIDTH = 8;   // RAM, ROM and modules
 
-    bool Is_gate(const dCircuit::Component& component) {
-        return std::holds_alternative<dCircuit::GateSettings>(component.settings);
+    bool Is_gate(const dCircuit::Component& component) { // Everything with a sprite
+        return std::holds_alternative<dCircuit::GateSettings>(component.settings) || component.type == ComponentType::METER;
     }
 
     // The pins without positions
@@ -92,6 +92,7 @@ namespace {
                 break;
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
+            case ComponentType::METER:
                 add_input(std::get<dCircuit::InteractionSettings>(component.settings).bit_width, "");
                 break;
             case ComponentType::MODULE_INPUT: // Seen from inside the module, an input is a source
@@ -115,6 +116,7 @@ namespace {
                 }
                 break;
             }
+            case ComponentType::GROUP:
             case ComponentType::COUNT:
                 break;
         }
@@ -124,6 +126,9 @@ namespace {
     GridPos Calculate_size(const dCircuit::Component& component, const PinList& pins) {
         if (Is_gate(component)) {
             return GridPos{GATE_SIZE, GATE_SIZE};
+        }
+        if (const auto* group = std::get_if<dCircuit::GroupSettings>(&component.settings)) {
+            return GridPos{group->width, group->height};
         }
         int width = SMALL_BLOCK_WIDTH;
         if (component.type == ComponentType::SPLITTER || component.type == ComponentType::MERGER) {
@@ -158,6 +163,10 @@ namespace circuit {
 
     GridPos Get_size(const dCircuit::Project& project, const dCircuit::Component& component) {
         return Calculate_size(component, Get_pin_list(project, component));
+    }
+
+    int Get_group_title_height(const GridPos& size) {
+        return std::clamp(std::min(size.x, size.y) / 10, 2, 6); // Big groups have a big title, so you can read it from far away
     }
 
     std::vector<PinInfo> Get_pins(const dCircuit::Project& project, const dCircuit::Component& component) {

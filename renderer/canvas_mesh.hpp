@@ -48,6 +48,8 @@ namespace render {
         CanvasMesh();
         void Upload(const CanvasScene& scene);
 
+        InstanceBuffer groups;
+        InstanceBuffer group_titles;
         InstanceBuffer lines;
         InstanceBuffer shapes;
         InstanceBuffer sprites;

@@ -36,6 +36,34 @@ namespace dSim {
         std::vector<std::uint64_t> words;
     };
 
+    // Signal meters
+    struct MeterSample {
+        std::uint64_t tick = 0; // Since then, the signal has this value
+        std::uint64_t value = 0;
+    };
+
+    struct MeterRequest { // Which part of which recordings the window wants to see
+        std::vector<NodeIndex> nodes;
+        bool follow = false;          // Always the newest ticks, then first_tick is not used
+        std::uint64_t first_tick = 0;
+        std::uint64_t tick_count = 0;
+        double ticks_per_column = 1.0; // Ticks per pixel. Changes that are closer together are not listed one by one
+        bool operator==(const MeterRequest& other) const = default;
+    };
+
+    struct MeterSegment { // Until the next segment starts
+        std::uint64_t tick = 0;
+        std::uint64_t value = 0;
+        bool is_busy = false; // The signal changes faster than the window can show
+    };
+
+    struct MeterView {
+        NodeIndex node = ZERO_NODE;
+        std::uint64_t known_from = 0; // Older changes were forgotten, because there were too many
+        std::uint64_t end_tick = 0;   // Where the last segment ends
+        std::vector<MeterSegment> segments;
+    };
+
     // Window -> simulation
     struct CommandRun {};
     struct CommandPause {}; // Also cancels steps that are not done yet
@@ -47,17 +75,19 @@ namespace dSim {
         bool wait_for_tick = false; // Keep the old value for at least one tick, so even the shortest click on a button is seen
     };
     struct CommandWatchMemories { std::vector<MemoryRange> ranges; }; // From now on, every snapshot contains these
+    struct CommandWatchMeters { MeterRequest request; };
     struct CommandCopyMemory { // The whole memory, at one moment
         NodeIndex node = ZERO_NODE;
         std::shared_ptr<std::promise<MemoryBlock>> result; // shared_ptr, because commands are copied
     };
 
-    using Command = std::variant<CommandRun, CommandPause, CommandStep, CommandSetSpeed, CommandSetSource, CommandWatchMemories, CommandCopyMemory>;
+    using Command = std::variant<CommandRun, CommandPause, CommandStep, CommandSetSpeed, CommandSetSource, CommandWatchMemories, CommandWatchMeters, CommandCopyMemory>;
 
     // Simulation -> window
     struct Snapshot {
         std::vector<std::uint64_t> values; // One per node
         std::vector<MemoryView> memories;  // See CommandWatchMemories
+        std::vector<MeterView> meters;     // See CommandWatchMeters
         std::uint64_t tick = 0;
         double ticks_per_second = 0.0; // Measured, not the setting
     };

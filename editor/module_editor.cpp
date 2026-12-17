@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -41,6 +43,19 @@ namespace {
         const auto found = std::find_if(geometry.wires.begin(), geometry.wires.end(), [id](const dEditor::WireShape& wire) { return wire.id == id; });
         return found == geometry.wires.end() ? nullptr : &*found;
     }
+
+    // A meter fits to every cable, because it gets the width of the cable when it is connected.
+    // Returns this width, or nothing if this wire does not go to a meter.
+    std::optional<int> Get_meter_width(const dCircuit::Project& project, const Module& module, const dCircuit::PinRef& from, const dCircuit::PinRef& to) {
+        const auto target = module.components.find(to.component);
+        const auto source = module.components.find(from.component);
+        if (target == module.components.end() || target->second.type != dCircuit::ComponentType::METER
+            || source == module.components.end() || !circuit::Check_settings(source->second).empty()) {
+            return std::nullopt;
+        }
+        const auto pin = circuit::Find_pin(project, module, from);
+        return pin ? std::optional(pin->bit_width) : std::nullopt;
+    }
 }
 
 
@@ -77,6 +92,7 @@ namespace editor {
         this->selection_revision++;
         this->geometry_is_old = true;
         this->hovered_pin.reset();
+        this->hovered_group.reset();
 
         const Module& module = this->Get_module();
         std::erase_if(this->selection.components, [&module](dCircuit::ComponentId id) { return !module.components.contains(id); });
@@ -142,6 +158,11 @@ namespace editor {
             this->Press_component(*component, keep);
         } else if (const auto wire = Find_wire_at(shapes, new_mouse, new_wire_reach)) {
             this->Press_wire(*wire, keep);
+        } else if (const auto group = Find_group_at(shapes, new_mouse, new_wire_reach)) {
+            this->Press_component(group->id, keep);
+            if (group->Is_edge()) {
+                this->pressed_edge = group;
+            }
         } else {
             this->mode = Mode::SELECTION_BOX;
         }
@@ -163,6 +184,7 @@ namespace editor {
         }
         this->pressed_component = id;
         this->pressed_wire.reset();
+        this->pressed_edge.reset();
         this->mode = Mode::PRESSED;
     }
 
@@ -199,16 +221,27 @@ namespace editor {
         } else if (this->mode == Mode::WIRE) {
             this->Update_wire_end();
         } else if (this->mode == Mode::IDLE) {
-            this->hovered_pin = Find_pin_at(this->Get_geometry(), new_mouse, PIN_REACH);
+            const dEditor::Geometry& shapes = this->Get_geometry();
+            this->hovered_pin = Find_pin_at(shapes, new_mouse, PIN_REACH);
+            this->hovered_group = Find_group_at(shapes, new_mouse, this->wire_reach);
+            if (this->hovered_group && (this->hovered_pin || Find_component_at(shapes, new_mouse) || Find_wire_at(shapes, new_mouse, this->wire_reach))) {
+                this->hovered_group.reset(); // Something is in front of it
+            }
         } else {
             this->hovered_pin.reset();
+            this->hovered_group.reset();
         }
     }
 
     void ModuleEditor::Start_dragging() {
         this->drag_offset = GridPos{};
         if (!this->pressed_wire) {
-            this->Start_moving(Mode::MOVE, this->selection.components, Find_connected_wires(this->Get_module(), this->selection.components));
+            if (this->pressed_edge) {
+                this->Start_moving(Mode::RESIZE_GROUP, {this->pressed_edge->id}, {});
+                return;
+            }
+            const std::unordered_set<dCircuit::ComponentId> components = this->Get_selected_with_contents();
+            this->Start_moving(Mode::MOVE, components, Find_connected_wires(this->Get_module(), components));
             return;
         }
 
@@ -256,6 +289,8 @@ namespace editor {
         }
         if (this->mode == Mode::MOVE) {
             Move_components(this->project, module, this->moving_parts.components, this->moving_parts.wires, offset);
+        } else if (this->mode == Mode::RESIZE_GROUP) {
+            Resize_group(module.components.at(this->pressed_edge->id), *this->pressed_edge, offset);
         } else {
             Move_wire_line(this->project, module, *this->pressed_wire, offset);
         }
@@ -286,9 +321,10 @@ namespace editor {
                 this->mode = Mode::IDLE;
                 break;
             case Mode::MOVE:
-                Find_free_ways(this->project, this->Get_editable_module(), this->selection.components);
+                Find_free_ways(this->project, this->Get_editable_module(), this->moving_parts.components);
                 [[fallthrough]];
             case Mode::MOVE_LINE:
+            case Mode::RESIZE_GROUP:
                 this->mode = Mode::IDLE;
                 this->Finish_edit(std::move(this->before_drag));
                 break;
@@ -378,7 +414,8 @@ namespace editor {
         } else {
             const dCircuit::PinRef& from = starts_at_input ? other_pin : start;
             const dCircuit::PinRef& to = starts_at_input ? start : other_pin;
-            this->wire_draft.error = circuit::Check_wire(this->project, this->Get_module(), from, to);
+            const bool fits_to_every_cable = Get_meter_width(this->project, this->Get_module(), from, to).has_value();
+            this->wire_draft.error = fits_to_every_cable ? "" : circuit::Check_wire(this->project, this->Get_module(), from, to);
         }
         if (this->wire_end_pin && this->wire_draft.error.empty() && this->wire_draft.bend_points.empty()) {
             const dCircuit::PinInfo start_pin = {start, this->wire_draft.start_pos, this->wire_end_pin->bit_width, ""};
@@ -432,6 +469,9 @@ namespace editor {
                     same_cable = wire;
                     break;
                 }
+            }
+            if (const auto meter_width = Get_meter_width(this->project, module, from, to)) {
+                module.components.at(to.component).settings = dCircuit::InteractionSettings{*meter_width};
             }
             std::erase_if(module.wires, [&to](const auto& entry) { return entry.second.to == to; }); // The new wire replaces the old one
             const dCircuit::WireId id = circuit::Add_wire(this->project, module, from, to, bend_points);
@@ -494,19 +534,75 @@ namespace editor {
         }
         this->Cancel();
         if (!this->selection.components.empty()) {
-            this->Edit([this](Module& module) { Rotate_components(this->project, module, this->selection.components); });
+            const std::unordered_set<dCircuit::ComponentId> components = this->Get_selected_with_contents();
+            this->Edit([&](Module& module) { Rotate_components(this->project, module, components); });
         }
     }
 
     void ModuleEditor::Move_selected(const GridPos& offset) {
         this->Cancel();
         if (!this->selection.components.empty()) {
-            this->Edit([this, &offset](Module& module) { Move_components(this->project, module, this->selection.components, offset); });
+            const std::unordered_set<dCircuit::ComponentId> components = this->Get_selected_with_contents();
+            this->Edit([&](Module& module) { Move_components(this->project, module, components, offset); });
         }
     }
 
-    dEditor::Fragment ModuleEditor::Copy_selected() const {
-        return Copy_selection(this->Get_module(), this->selection);
+    std::unordered_set<dCircuit::ComponentId> ModuleEditor::Get_selected_with_contents() {
+        std::unordered_set<dCircuit::ComponentId> components = this->selection.components;
+        Add_group_contents(this->Get_geometry(), components);
+        return components;
+    }
+
+    dEditor::Fragment ModuleEditor::Copy_selected() {
+        return Copy_selection(this->Get_module(), dEditor::Selection{this->Get_selected_with_contents(), {}});
+    }
+
+    dEditor::Fragment ModuleEditor::Cut_selected() {
+        const dEditor::Fragment fragment = this->Copy_selected();
+        this->Select(dEditor::Selection{this->Get_selected_with_contents(), this->selection.wires});
+        this->Delete_selected();
+        return fragment;
+    }
+
+    void ModuleEditor::Make_group() {
+        this->Cancel();
+        const dEditor::Geometry& shapes = this->Get_geometry();
+        GridPos min = {std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
+        GridPos max = {std::numeric_limits<int>::lowest(), std::numeric_limits<int>::lowest()};
+        const auto add_point = [&min, &max](const GridPos& pos) {
+            min = GridPos{std::min(min.x, pos.x), std::min(min.y, pos.y)};
+            max = GridPos{std::max(max.x, pos.x), std::max(max.y, pos.y)};
+        };
+        for (const auto* list : {&shapes.components, &shapes.groups}) {
+            for (const dEditor::ComponentShape& shape : *list) {
+                if (this->selection.components.contains(shape.id)) {
+                    add_point(shape.min);
+                    add_point(shape.max);
+                }
+            }
+        }
+        if (min.x > max.x) {
+            return; // Nothing is selected
+        }
+        for (const dEditor::WireShape& shape : shapes.wires) { // Wires can also go around the components
+            const dCircuit::Wire& wire = this->Get_module().wires.at(shape.id);
+            if (this->selection.components.contains(wire.from.component) && this->selection.components.contains(wire.to.component)) {
+                std::for_each(shape.path.begin(), shape.path.end(), add_point);
+            }
+        }
+
+        const int space = 2;
+        GridPos size = {max.x - min.x + 2 * space, max.y - min.y + 2 * space};
+        int title_height = circuit::Get_group_title_height(size);
+        title_height = circuit::Get_group_title_height(GridPos{size.x, size.y + title_height}); // The title makes it higher
+        size = GridPos{std::max(size.x, 8), size.y + title_height};
+        const GridPos pos = {min.x - space, min.y - space - title_height};
+        dCircuit::GroupSettings settings;
+        settings.width = size.x;
+        settings.height = size.y;
+        dCircuit::ComponentId group = 0;
+        this->Edit([&](Module& module) { group = circuit::Add_component(module, dCircuit::ComponentType::GROUP, pos, settings, "Group"); });
+        this->Select(dEditor::Selection{{group}, {}});
     }
 
     void ModuleEditor::Start_floating(const dEditor::Fragment& fragment) {
