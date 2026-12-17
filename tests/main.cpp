@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <iostream>
@@ -10,6 +12,7 @@
 #include "../simulation/circuit_builder.hpp"
 #include "../simulation/event_simulator.hpp"
 #include "../simulation/memory_file.hpp"
+#include "../simulation/node_order.hpp"
 #include "../test_circuits/mini_cpu.hpp"
 #include "../test_circuits/parts.hpp"
 #include "test_tools.hpp"
@@ -85,6 +88,49 @@ namespace {
         Check_equal("Output after 9 ticks", Read(simulator, output), 0);
         simulator.Run_ticks(1);
         Check_equal("Output after 10 ticks", Read(simulator, output), 1);
+    }
+
+    // One buffer with a delay has to do exactly the same as many buffers in a row
+    void Test_long_delay() {
+        std::mt19937_64 random(1);
+        for (const int delay : {1, 2, 3, 10, 50}) {
+            sim::CircuitBuilder builder;
+            const Signal input = builder.Add_source(8);
+            const Signal single = builder.Add_delay(8, delay, {input});
+            Signal row = input;
+            for (int i = 0; i < delay; i++) {
+                row = builder.Add_gate(NodeKind::OR, false, 8, {row});
+            }
+            sim::EventSimulator simulator;
+            simulator.Load(builder.Build());
+            for (int tick = 0; tick < 500; tick++) {
+                if (random() % 4 == 0) { // Often faster than the delay, so many changes are on the way at once
+                    Set(simulator, input, random() & 0xFF);
+                }
+                simulator.Run_ticks(1);
+                Check_equal("Delay " + std::to_string(delay) + ", tick " + std::to_string(tick), Read(simulator, single), Read(simulator, row));
+            }
+            simulator.Run_ticks(static_cast<std::uint64_t>(delay));
+            Check("Nothing is on the way anymore", simulator.Is_settled());
+        }
+
+        // A short pulse is not lost, also when many ticks are done at once
+        sim::CircuitBuilder builder;
+        const Signal input = builder.Add_source(1);
+        const Signal output = builder.Add_delay(1, dSim::MAX_DELAY, {input});
+        sim::EventSimulator simulator;
+        simulator.Load(builder.Build());
+        Set(simulator, input, 1);
+        simulator.Run_ticks(1);
+        Set(simulator, input, 0);
+        simulator.Run_ticks(dSim::MAX_DELAY - 2);
+        Check_equal("Just before the pulse", Read(simulator, output), 0);
+        Check("The pulse is still on the way", !simulator.Is_settled());
+        simulator.Run_ticks(1);
+        Check_equal("The pulse", Read(simulator, output), 1);
+        simulator.Run_ticks(1);
+        Check_equal("After the pulse", Read(simulator, output), 0);
+        Check("Everything arrived", simulator.Is_settled());
     }
 
     void Test_cables() {
@@ -321,6 +367,12 @@ namespace {
         std::vector<Signal> inputs;
     };
 
+    struct RandomDelay {
+        Signal output;
+        Signal input;
+        std::deque<std::uint64_t> on_the_way; // The next output is in front
+    };
+
     struct RandomRam {
         Signal output;
         std::vector<Signal> inputs; // address, data_in, write_enable
@@ -340,6 +392,7 @@ namespace {
         std::vector<std::uint64_t> half_periods;
         std::vector<RandomGate> gates;
         std::vector<RandomRam> rams;
+        std::vector<RandomDelay> delays;
 
         for (int i = 0; i < 4; i++) {
             switches.push_back(builder.Add_source(random_int(1, 64), random()));
@@ -358,6 +411,15 @@ namespace {
             gate.output = builder.Add_gate(gate.kind, gate.inverted, random_int(0, 1) == 1 ? 1 : random_int(1, 64));
             outputs.push_back(gate.output);
             gates.push_back(gate);
+        }
+
+        for (int i = 0; i < 4; i++) {
+            RandomDelay delay;
+            const int ticks = random_int(2, 30);
+            delay.output = builder.Add_delay(random_int(1, 64), ticks);
+            delay.on_the_way.resize(static_cast<std::size_t>(ticks - 1));
+            outputs.push_back(delay.output);
+            delays.push_back(delay);
         }
 
         // A cable with bits from random places
@@ -392,14 +454,33 @@ namespace {
             }
             builder.Connect(gate.output, gate.inputs);
         }
+        for (RandomDelay& delay : delays) {
+            delay.input = random_signal(delay.output.Get_width());
+            builder.Connect(delay.output, {delay.input});
+        }
 
         sim::EventSimulator simulator;
         simulator.Load(builder.Build());
         sim::EventSimulator big_steps; // Runs many ticks at once, has to give the same result
         big_steps.Load(builder.Build());
 
+        // The same circuit with other numbers. Twice, because an improved one can be improved again.
+        dSim::CompiledCircuit improved_circuit = builder.Build();
+        const std::vector<dSim::NodeIndex> first_numbers = sim::Improve_node_order(improved_circuit);
+        const std::vector<dSim::NodeIndex> second_numbers = sim::Improve_node_order(improved_circuit);
+        const auto get_new_number = [&](std::size_t node) { return second_numbers[first_numbers[node]]; };
+        Check_equal("The number of ZERO_NODE", get_new_number(dSim::ZERO_NODE), dSim::ZERO_NODE);
+        sim::EventSimulator improved;
+        improved.Load(improved_circuit);
+        for (std::size_t i = 0; i < simulator.Get_values().size(); i++) {
+            Check_equal("Circuit " + std::to_string(seed) + ", start value with the improved order", improved.Get_values()[get_new_number(i)], simulator.Get_values()[i]);
+        }
+
         // The simple simulator continues where the settle phase ended
         std::vector<std::uint64_t> values(simulator.Get_values().begin(), simulator.Get_values().end());
+        for (RandomDelay& delay : delays) {
+            std::fill(delay.on_the_way.begin(), delay.on_the_way.end(), delay.output.Read(values.data()));
+        }
 
         for (std::uint64_t tick = 1; tick <= 200; tick++) {
             if (tick % 50 == 1) { // Change a switch
@@ -407,6 +488,7 @@ namespace {
                 const std::uint64_t new_value = random() & dSim::Get_bit_mask(changed.Get_width());
                 Set(simulator, changed, new_value);
                 Set(big_steps, changed, new_value);
+                improved.Set_source(get_new_number(changed.parts[0].node), new_value);
                 values[changed.parts[0].node] = new_value;
             }
 
@@ -424,6 +506,11 @@ namespace {
                 }
                 next_values[gate.output.parts[0].node] = result;
             }
+            for (RandomDelay& delay : delays) {
+                delay.on_the_way.push_back(delay.input.Read(values.data()));
+                next_values[delay.output.parts[0].node] = delay.on_the_way.front();
+                delay.on_the_way.pop_front();
+            }
             for (RandomRam& ram : rams) {
                 std::uint64_t& word = ram.words[ram.inputs[0].Read(values.data())];
                 if (ram.inputs[2].Read(values.data()) != 0) {
@@ -437,12 +524,14 @@ namespace {
             values = next_values;
 
             simulator.Run_ticks(1);
+            improved.Run_ticks(1);
             if (tick % 50 == 0) {
                 big_steps.Run_ticks(50);
             }
             for (std::size_t i = 0; i < values.size(); i++) {
                 const std::string name = "Circuit " + std::to_string(seed) + ", tick " + std::to_string(tick) + ", node " + std::to_string(i);
                 Check_equal(name, simulator.Get_values()[i], values[i]);
+                Check_equal(name + " (improved order)", improved.Get_values()[get_new_number(i)], values[i]);
                 if (tick % 50 == 0) {
                     Check_equal(name + " (big steps)", big_steps.Get_values()[i], values[i]);
                 }
@@ -462,6 +551,7 @@ int main() {
     std::vector<Test> tests = {
         {"Gates", Test_gates},
         {"Delay", Test_delay},
+        {"Buffer with a longer delay", Test_long_delay},
         {"Splitter and Merger", Test_cables},
         {"Adder", [] { Test_adder(false); }},
         {"Adder, bus-wide gates", [] { Test_adder(true); }},

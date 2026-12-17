@@ -1,7 +1,6 @@
 #include "live_view.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <format>
 
 #include "imgui/imgui.h"
@@ -15,30 +14,6 @@ using dCircuit::ComponentType;
 // "Library-private" functions
 namespace {
     const char* const VALUE_POPUP = "value_of_switch";
-
-    // 12 = 0xC = 0b1100
-    std::string Format_value(std::uint64_t value, int bit_width) {
-        if (bit_width == 1) {
-            return std::to_string(value);
-        }
-        return std::format("{}\n0x{:0{}X}\n0b{:0{}b}", value, value, (bit_width + 3) / 4, value, bit_width);
-    }
-
-    // Understands 12, 0xC and 0b1100
-    std::optional<std::uint64_t> Text_to_value(std::string text) {
-        std::erase(text, ' ');
-        int base = 10;
-        if (text.starts_with("0x") || text.starts_with("0X")) {
-            base = 16;
-        } else if (text.starts_with("0b") || text.starts_with("0B")) {
-            base = 2;
-        }
-        const char* start = text.data() + (base == 10 ? 0 : 2);
-        const char* end = text.data() + text.size();
-        std::uint64_t value = 0;
-        const auto [position, error] = std::from_chars(start, end, value, base);
-        return error == std::errc() && position == end ? std::optional(value) : std::nullopt;
-    }
 
     // The pin which has the value of a switch, lamp...
     std::optional<dCircuit::PinInfo> Get_value_pin(const dCircuit::Component& component) {
@@ -71,6 +46,7 @@ namespace ui {
 
     bool LiveView::Update(const sim::Simulation& simulation, const dCircuit::Module& new_module) {
         this->double_clicked_instance.reset();
+        this->double_clicked_memory.reset();
         this->can_click = false;
         if (!simulation.Is_active()) {
             this->held_button.reset();
@@ -190,6 +166,11 @@ namespace ui {
             this->can_click = true;
             if (is_active && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                 this->double_clicked_instance = child;
+            }
+        } else if (simulation.Get_memory_node(*this->instance, component)) {
+            this->can_click = true;
+            if (is_active && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                this->double_clicked_memory = id;
             }
         } else if (const auto node = simulation.Get_source(*this->instance, component)) {
             this->can_click = true;

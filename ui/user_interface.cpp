@@ -13,6 +13,7 @@
 #include "../circuit/instances.hpp"
 #include "../editor/module_extraction.hpp"
 #include "../engine/file_dialog.hpp"
+#include "../simulation/memory_file.hpp"
 #include "../utilities/file_handler.hpp"
 #include "../utilities/log_handler.hpp"
 #include "library_panel.hpp"
@@ -25,12 +26,14 @@ namespace {
     const char* const LIBRARY_TITLE = "Library";
     const char* const PROPERTIES_TITLE = "Properties";
     const char* const PROBLEMS_TITLE = "Problems###problems";
+    const char* const TESTS_TITLE = "Tests";
     const char* const OPEN_TITLE = "Open Project";
     const char* const SAVE_TITLE = "Save Project As";
     const char* const UNSAVED_TITLE = "Unsaved Changes";
     const char* const SETTINGS_TITLE = "Settings";
     const char* const MAKE_MODULE_TITLE = "Make Module";
     const char* const DELETE_MODULE_TITLE = "Delete Module";
+    const char* const SAVE_MEMORY_TITLE = "Save Memory";
     const char* const STEP_POPUP = "step_size";
     const std::size_t MAX_RECENT_PROJECTS = 8;
     const std::uint64_t MAX_STEP_SIZE = 1'000'000;
@@ -210,6 +213,10 @@ namespace ui {
             }
             this->Handle_library();
             this->Draw_problems();
+            ImGui::SetNextWindowDockID(this->problems_dock_id, ImGuiCond_FirstUseEver); // For users with a layout from before there were tests
+            if (const dCircuit::ModuleId module_id = this->tests.Draw(TESTS_TITLE, this->document, this->current_module, this->simulation.Can_edit()); module_id != 0) {
+                this->Open_module(module_id);
+            }
         }
         // These can close tabs, so they come before the tabs are drawn
         this->Draw_open_popup();
@@ -217,7 +224,15 @@ namespace ui {
         this->Draw_unsaved_popup();
         this->Draw_make_module_popup();
         this->Draw_delete_module_popup();
+        this->Draw_save_memory_popup();
         this->Draw_tabs();
+        if (std::exchange(this->was_full_window, this->is_full_window) != this->is_full_window) {
+            this->memories.Show_in_front();
+        }
+        this->memories.Draw(this->simulation, this->document.Get_project());
+        if (this->memories.Get_save_request()) {
+            this->Save_memory(*this->memories.Get_save_request());
+        }
 
         if (this->is_dragging_from_library && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             this->is_dragging_from_library = false;
@@ -264,6 +279,7 @@ namespace ui {
         ImGui::DockBuilderDockWindow(LIBRARY_TITLE, left);
         ImGui::DockBuilderDockWindow(PROPERTIES_TITLE, right);
         ImGui::DockBuilderDockWindow(PROBLEMS_TITLE, bottom);
+        ImGui::DockBuilderDockWindow(TESTS_TITLE, bottom);
         ImGui::DockBuilderFinish(dock_space);
     }
 
@@ -293,6 +309,9 @@ namespace ui {
             if (tab->Get_requested_instance()) {
                 requested_instance = tab->Get_requested_instance();
                 last_instance = tab->Get_instance();
+            }
+            if (tab->Get_requested_memory()) {
+                this->memories.Open(this->simulation, *tab->Get_instance(), *tab->Get_requested_memory());
             }
         }
         std::erase_if(this->tabs, [](const auto& tab) { return !tab->Is_open(); });
@@ -792,7 +811,9 @@ namespace ui {
         const bool has_failed = this->failed_revision == this->document.Get_revision();
         const std::vector<dCircuit::Problem>& problems = has_failed ? this->simulation.Get_problems() : this->document.Get_problems();
         const std::string title = problems.empty() ? PROBLEMS_TITLE : std::format("Problems ({})###problems", problems.size());
-        if (ImGui::Begin(title.c_str())) {
+        const bool is_visible = ImGui::Begin(title.c_str());
+        this->problems_dock_id = ImGui::GetWindowDockID();
+        if (is_visible) {
             if (problems.empty()) {
                 ImGui::TextDisabled("No problems");
             }
@@ -854,7 +875,7 @@ namespace ui {
                                            Format_number(this->simulation.Get_gate_count()).c_str(), this->simulation.Get_start_seconds() * 1000.0);
                         ImGui::Separator();
                     }
-                    ImGui::TextDisabled("Click on switches and buttons    Double-click on a module: look inside    F10: 1 tick    Shift+F5: stop and edit");
+                    ImGui::TextDisabled("Click on switches and buttons    Double-click on a module or memory: look inside    F10: 1 tick    Shift+F5: stop and edit");
                     ImGui::EndMenuBar();
                     ImGui::End();
                     return;
@@ -968,6 +989,36 @@ namespace ui {
         module_editor.Change_component(component);
     }
 
+    void UserInterface::Save_memory(const MemoryPanel::SaveRequest& request) {
+        try {
+            this->memory_to_save = this->simulation.Copy_memory(request.node);
+        } catch (const std::exception& e) {
+            util::Log_error("ui/user_interface.cpp", e.what());
+            this->Show_message(e.what(), true);
+            return;
+        }
+        const std::filesystem::path project_folder = this->document.Get_folder();
+        std::error_code ignored;
+        const bool has_memory_folder = !project_folder.empty() && std::filesystem::is_directory(project_folder / "memory", ignored);
+        const std::filesystem::path start_folder = Get_start_folder(has_memory_folder ? project_folder / "memory" : project_folder);
+        std::string name = request.name;
+        std::replace_if(name.begin(), name.end(), [](char c) { return std::string("/\\:*?\"<>|").find(c) != std::string::npos; }, '_');
+        if (!engine::Can_show_file_dialog()) {
+            this->file_error.clear();
+            this->path_text = util::Path_to_text(start_folder / util::Text_to_path(name));
+            this->show_save_memory_popup = true;
+            return;
+        }
+        this->file_dialog = [this, start_folder, name] {
+            const auto path = engine::Ask_for_new_name(this->window, "Save Memory Content", start_folder, name);
+            if (path) {
+                sim::Save_memory_file(*path, this->memory_to_save);
+                this->Show_message("Saved the memory content", false);
+            }
+            this->memory_to_save = {}; // It can be big
+        };
+    }
+
     void UserInterface::Show_message(const std::string& text, bool is_error) {
         this->message = text;
         this->message_is_error = is_error;
@@ -1000,6 +1051,7 @@ namespace ui {
         this->Stop();
         this->failed_revision = 0;
         this->tabs.clear();
+        this->memories.Close_all();
         this->file_error.clear();
         this->path_text.clear();
         this->is_dragging_from_library = false;
@@ -1162,6 +1214,46 @@ namespace ui {
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    void UserInterface::Draw_save_memory_popup() {
+        if (std::exchange(this->show_save_memory_popup, false)) {
+            ImGui::OpenPopup(SAVE_MEMORY_TITLE);
+        }
+        if (!Begin_popup(SAVE_MEMORY_TITLE)) {
+            return;
+        }
+        ImGui::TextUnformatted("Save the content of this memory in the file:");
+        const bool pressed_enter = Draw_path_field(this->path_text, this->file_error);
+        bool is_finished = false;
+        if (ImGui::Button("Save") || pressed_enter) {
+            const std::filesystem::path path = util::Text_to_path(this->path_text);
+            std::error_code ignored;
+            if (!path.is_absolute()) {
+                this->file_error = "Please enter the complete path of a file";
+            } else if (std::filesystem::exists(path, ignored)) { // The normal file dialog would ask
+                this->file_error = "This file already exists";
+            } else {
+                try {
+                    sim::Save_memory_file(path, this->memory_to_save);
+                    this->Show_message("Saved the memory content", false);
+                    is_finished = true;
+                } catch (const std::exception& e) {
+                    this->file_error = e.what();
+                }
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            is_finished = true;
+        }
+        if (is_finished) {
+            this->memory_to_save = {}; // It can be big
+            this->file_error.clear();
+            this->path_text.clear();
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();

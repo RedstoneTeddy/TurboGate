@@ -48,7 +48,7 @@ namespace editor {
         const std::filesystem::path& Get_folder() const { return this->folder; } // Empty = was never saved
         const std::vector<dCircuit::Problem>& Get_problems() const { return this->problems; }
         bool Is_modified() const { return this->Count_edits() != this->saved_edits; }
-        std::uint64_t Get_revision() const { return this->revision; } // Changes when anything in the project looks different
+        std::uint64_t Get_revision() const { return this->revision; } // Changes when anything in the project looks different, but only at the end of a drag
 
         dEditor::Fragment clipboard; // The same one for all modules
 

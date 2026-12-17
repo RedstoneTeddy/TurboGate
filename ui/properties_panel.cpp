@@ -262,6 +262,10 @@ namespace ui {
             if (this->component.type != ComponentType::NOT && this->component.type != ComponentType::BUFFER) {
                 has_changed |= Number_row("Inputs", gate->input_count);
             }
+            if (this->component.type == ComponentType::BUFFER) {
+                has_changed |= Number_row("Delay (ticks)", gate->delay);
+                ImGui::SetItemTooltip("How many ticks the signal needs.\n10 = the same as 10 normal buffers in a row.");
+            }
         } else if (auto* cable = std::get_if<dCircuit::CableSettings>(&this->component.settings)) {
             has_changed |= this->Draw_parts(cable->part_widths);
         } else if (auto* constant = std::get_if<dCircuit::ConstantSettings>(&this->component.settings)) {

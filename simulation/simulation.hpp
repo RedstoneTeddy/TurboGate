@@ -57,6 +57,12 @@ namespace sim {
         std::uint64_t Get_source_value(dSim::NodeIndex node) const; // What the user wants. The simulation may need a moment to see it.
         void Set_source(dSim::NodeIndex node, std::uint64_t value, bool wait_for_tick = false);
 
+        // RAM and ROM
+        std::optional<dSim::NodeIndex> Get_memory_node(InstanceIndex instance, const dCircuit::Component& component) const; // Nothing for everything else
+        void Watch_memories(const std::vector<dSim::MemoryRange>& ranges); // Call it as often as you want. It takes a moment until the new words are there
+        const dSim::MemoryView* Get_memory_view(dSim::NodeIndex node) const; // nullptr = not watched, or not there yet
+        dSim::MemoryBlock Copy_memory(dSim::NodeIndex node) const;           // Everything. Waits for the simulation, usually a few ms
+
         // Instances
         const ModuleInstance& Get_instance(InstanceIndex instance) const { return this->compiler.Get_instances().at(instance); }
         std::optional<InstanceIndex> Get_child(InstanceIndex instance, dCircuit::ComponentId component) const { return this->compiler.Get_child(instance, component); }
@@ -82,7 +88,7 @@ namespace sim {
         };
 
         void Finish_start();
-        void Send(const dSim::Command& command);
+        void Send(const dSim::Command& command) const;
 
         std::unique_ptr<Startup> startup; // Only while it is starting
         SteadyClock::time_point start_time;
@@ -97,6 +103,7 @@ namespace sim {
         std::uint64_t speed = 1000;
         std::uint64_t start_count = 0;
         std::uint64_t values_revision = 1;
+        std::vector<dSim::MemoryRange> watched_memories;
         std::unordered_map<dSim::NodeIndex, std::uint64_t> source_values; // Only the ones the user has changed
         std::vector<dCircuit::Problem> problems;
     };

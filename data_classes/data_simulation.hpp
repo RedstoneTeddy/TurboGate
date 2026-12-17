@@ -13,12 +13,14 @@ namespace dSim {
     const NodeIndex ZERO_NODE = 0; // Always 0. Unconnected inputs read from here
     const int MAX_BIT_WIDTH = 64;
     const int MAX_ADDRESS_BITS = 24;
+    const int MAX_DELAY = 1000000;
 
     enum class NodeKind : std::uint8_t {
         AND,
         OR,
         XOR,
         MEMORY,
+        DELAY,  // Output = input, but more than 1 tick later
         SOURCE, // Constant, clock, switch, button: never evaluated, only set from outside
         COUNT
     };
@@ -66,6 +68,11 @@ namespace dSim {
         std::uint64_t next_flip = 100;   // Tick of the next flip
     };
 
+    struct Delay { // Does the same as this many buffers in a row
+        NodeIndex node = ZERO_NODE;
+        std::uint64_t ticks = 2;
+    };
+
     struct CompiledCircuit {
         std::vector<Node> nodes;
         std::vector<std::uint64_t> start_values; // One per node
@@ -73,6 +80,8 @@ namespace dSim {
         std::vector<Reader> readers;
         std::vector<MemoryBlock> memories;
         std::vector<Clock> clocks;
+        std::vector<Delay> delays;
+        std::vector<NodeIndex> settle_order; // Which node is the first one in the settle phase. Empty = like in "nodes"
     };
 
     // Returns a number with the lowest bit_width bits set to 1

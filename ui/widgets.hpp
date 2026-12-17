@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -22,6 +23,9 @@ namespace ui {
 
     // All 16 colors as small buttons, and one for no color. Returns what the user has clicked on.
     std::optional<dCircuit::CableColor> Color_palette(std::optional<dCircuit::CableColor> current_color);
+
+    std::string Format_value(std::uint64_t value, int bit_width); // Decimal, hexadecimal and binary in 3 lines
+    std::optional<std::uint64_t> Text_to_value(std::string text); // Understands 12, 0xC and 0b1100
 
     const char* Get_type_name(dCircuit::ComponentType type); // For the user, for example "Number Display"
 }

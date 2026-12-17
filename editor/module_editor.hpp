@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../data_classes/data_editor.hpp"
+#include "geometry.hpp"
 #include "module_extraction.hpp"
 
 namespace editor {
@@ -46,6 +47,7 @@ namespace editor {
         void Rename_module(const std::string& name);
         void Set_port_order(const std::vector<dCircuit::ComponentId>& ports); // All inputs or all outputs of this module, from top to bottom
         void Sort_ports_by_position(dCircuit::PinDirection direction);        // Like they are on the canvas
+        void Set_tests(const std::vector<dCircuit::ModuleTest>& tests);
         void Insert_extracted_module(const ExtractedModule& extracted, dCircuit::ModuleId new_module);
         void Delete_instances(dCircuit::ModuleId other_module); // Does nothing if there are none
 
@@ -70,6 +72,8 @@ namespace editor {
         std::uint64_t Get_edit_count() const { return this->edit_count; }                 // Finished edits, including undo and redo
 
         bool Is_dragging() const { return this->mode == dEditor::Mode::MOVE || this->mode == dEditor::Mode::MOVE_LINE; }
+        const dEditor::MovingParts& Get_moving_parts() const { return this->moving_parts; } // Only valid while dragging
+        std::uint64_t Get_drag_number() const { return this->drag_number; }                 // Changes with every new drag
         bool Can_undo() const { return !this->undo_steps.empty(); }
         bool Can_redo() const { return !this->redo_steps.empty(); }
         void Forget_geometry() { this->geometry_is_old = true; } // Another module was changed, maybe there is an instance of it here
@@ -84,6 +88,8 @@ namespace editor {
         void Press_component(dCircuit::ComponentId id, bool keep);
         void Press_wire(const dEditor::WireHit& hit, bool keep);
         void Start_dragging();
+        void Start_moving(dEditor::Mode new_mode, const std::unordered_set<dCircuit::ComponentId>& components, const std::unordered_set<dCircuit::WireId>& wires);
+        void Move_parts(const dCircuit::GridPos& offset);
         void Start_wire(const dCircuit::PinRef& pin, const dCircuit::GridPos& pos);
         void Update_wire_end();
         void Click_with_wire(); // Connects the wire or adds a bend point
@@ -106,6 +112,9 @@ namespace editor {
         std::optional<dEditor::WireHit> pressed_wire;
         dCircuit::GridPos drag_offset;
         dCircuit::Module before_drag; // To calculate every step from the start, and to cancel
+        dEditor::MovingParts moving_parts;
+        MovingPlaces moving_places;
+        std::uint64_t drag_number = 0;
 
         // While drawing a wire
         dEditor::WireDraft wire_draft;

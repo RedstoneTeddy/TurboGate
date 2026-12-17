@@ -35,6 +35,7 @@ namespace ui {
         dCircuit::ModuleId Get_double_clicked_module() const { return this->double_clicked_module; } // 0 = nothing
         std::optional<sim::InstanceIndex> Get_instance() const { return this->live_view.Get_instance(); } // Which one is visible. Only valid while the simulation is active
         std::optional<sim::InstanceIndex> Get_requested_instance() const { return this->requested_instance; } // The user wants to look into this one
+        std::optional<dCircuit::ComponentId> Get_requested_memory() const { return this->requested_memory; } // The user wants to see the content of this RAM or ROM
         bool Wants_to_make_module() const { return this->wants_to_make_module; } // Out of the selection
         bool Is_open() const { return this->is_open; }
         bool Is_focused() const { return this->is_focused; }
@@ -61,7 +62,10 @@ namespace ui {
         render::CanvasMesh selection_mesh;
         render::CanvasMesh floating_mesh; // What hangs on the mouse
         render::CanvasMesh mouse_mesh;    // New wire, selection box and the pin below the mouse. This one changes every frame.
+        render::CanvasMesh moving_mesh;   // What the user is dragging. Then it is not in the circuit_mesh
         std::uint64_t circuit_revision = 0;
+        std::uint64_t moving_revision = 0;
+        std::uint64_t drag_number = 0;    // The circuit_mesh belongs to this drag
         std::uint64_t selection_revision = 0;
         std::uint64_t floating_revision = 0;
 
@@ -69,6 +73,7 @@ namespace ui {
         std::vector<render::SceneSignal> scene_signals; // See render::CanvasScene
         LiveView live_view;
         std::optional<sim::InstanceIndex> requested_instance;
+        std::optional<dCircuit::ComponentId> requested_memory;
 
         // In the context menu. The text is used when the menu closes.
         std::string cable_label;

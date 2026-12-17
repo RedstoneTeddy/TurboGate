@@ -91,16 +91,16 @@ namespace {
     }
 
     // Changes the components, and then all wires connected to them
-    void Change_positions(const Project& project, Module& module, const std::unordered_set<ComponentId>& ids, bool only_moved,
+    void Change_positions(const Project& project, Module& module, const std::unordered_set<ComponentId>& ids, const std::unordered_set<dCircuit::WireId>& connected_wires, bool only_moved,
                           const std::function<void(Component&)>& change_component, const std::function<GridPos(const GridPos&)>& change_pos) {
         struct OldPins {
             std::optional<dCircuit::PinInfo> from;
             std::optional<dCircuit::PinInfo> to;
         };
         std::unordered_map<dCircuit::WireId, OldPins> old_pins;
-        for (const auto& [id, wire] : module.wires) {
-            const bool has_changed = ids.contains(wire.from.component) || ids.contains(wire.to.component);
-            if (has_changed && !wire.bend_points.empty()) {
+        for (const dCircuit::WireId id : connected_wires) {
+            const Wire& wire = module.wires.at(id);
+            if (!wire.bend_points.empty()) {
                 old_pins[id] = OldPins{circuit::Find_pin(project, module, wire.from), circuit::Find_pin(project, module, wire.to)};
             }
         }
@@ -144,9 +144,24 @@ namespace {
 
 namespace editor {
 
+    std::unordered_set<dCircuit::WireId> Find_connected_wires(const Module& module, const std::unordered_set<ComponentId>& ids) {
+        std::unordered_set<dCircuit::WireId> found;
+        for (const auto& [id, wire] : module.wires) {
+            if (ids.contains(wire.from.component) || ids.contains(wire.to.component)) {
+                found.insert(id);
+            }
+        }
+        return found;
+    }
+
     void Move_components(const Project& project, Module& module, const std::unordered_set<ComponentId>& ids, const GridPos& offset) {
+        Move_components(project, module, ids, Find_connected_wires(module, ids), offset);
+    }
+
+    void Move_components(const Project& project, Module& module, const std::unordered_set<ComponentId>& ids,
+                         const std::unordered_set<dCircuit::WireId>& connected_wires, const GridPos& offset) {
         const auto move = [&offset](const GridPos& pos) { return GridPos{pos.x + offset.x, pos.y + offset.y}; };
-        Change_positions(project, module, ids, true, [&move](Component& component) { component.pos = move(component.pos); }, move);
+        Change_positions(project, module, ids, connected_wires, true, [&move](Component& component) { component.pos = move(component.pos); }, move);
     }
 
     void Rotate_components(const Project& project, Module& module, const std::unordered_set<ComponentId>& ids) {
@@ -156,7 +171,7 @@ namespace editor {
             area.Add(component.pos, Get_rotated_size(project, component));
         }
         Change_positions(
-            project, module, ids, false,
+            project, module, ids, Find_connected_wires(module, ids), false,
             [&](Component& component) { Rotate_component(project, component, area); },
             [&](const GridPos& pos) { return Rotate_pos(pos, area); }
         );

@@ -7,6 +7,7 @@
 #include "../circuit/validation.hpp"
 #include "../utilities/file_handler.hpp"
 #include "memory_file.hpp"
+#include "node_order.hpp"
 
 using dCircuit::ComponentId;
 using dCircuit::ComponentType;
@@ -15,6 +16,7 @@ using dSim::NodeKind;
 
 static_assert(dCircuit::MAX_BIT_WIDTH == dSim::MAX_BIT_WIDTH);
 static_assert(dCircuit::MAX_ADDRESS_BITS == dSim::MAX_ADDRESS_BITS);
+static_assert(dCircuit::MAX_DELAY == dSim::MAX_DELAY);
 
 // "Library-private" functions
 namespace {
@@ -93,6 +95,12 @@ namespace sim {
             return false;
         }
         this->circuit = this->builder.Build();
+        const std::vector<dSim::NodeIndex> new_numbers = Improve_node_order(this->circuit);
+        for (ModuleInstance& instance : this->instances) {
+            for (auto& [component, node] : instance.nodes) {
+                node = new_numbers[node];
+            }
+        }
         return true;
     }
 
@@ -151,7 +159,11 @@ namespace sim {
             case ComponentType::NOR: output = add_gate(NodeKind::OR, true); break;
             case ComponentType::XNOR: output = add_gate(NodeKind::XOR, true); break;
             case ComponentType::NOT: output = add_gate(NodeKind::OR, true); break;
-            case ComponentType::BUFFER: output = add_gate(NodeKind::OR, false); break;
+            case ComponentType::BUFFER: {
+                const auto& settings = std::get<dCircuit::GateSettings>(component.settings);
+                output = this->builder.Add_delay(settings.bit_width, settings.delay);
+                break;
+            }
             case ComponentType::CONSTANT: {
                 const auto& settings = std::get<dCircuit::ConstantSettings>(component.settings);
                 output = this->builder.Add_source(settings.bit_width, settings.value);

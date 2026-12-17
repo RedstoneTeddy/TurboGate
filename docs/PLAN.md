@@ -103,7 +103,7 @@ namespace dCircuit {
         NOR,
         XNOR,
         NOT,
-        BUFFER, // Output = input, useful as a delay of 1 tick
+        BUFFER, // Output = input, but later. The user can choose how many ticks
         // Cables
         SPLITTER,
         MERGER,
@@ -152,6 +152,7 @@ A component has common fields plus settings that depend on its type. The setting
     struct GateSettings {
         int bit_width = 1;   // 8 = one gate that works on a whole 8-bit cable
         int input_count = 2; // Always 1 for NOT and BUFFER
+        int delay = 1;       // Ticks until the output changes. Always 1, only a BUFFER can have more
     };
 
     struct CableSettings { // SPLITTER and MERGER
@@ -284,6 +285,7 @@ namespace dSim {
         OR,
         XOR,
         MEMORY,
+        DELAY,  // Output = input, but more than 1 tick later
         SOURCE, // Constant, clock, switch, button: never evaluated, only set from outside
         COUNT
     };
@@ -305,7 +307,7 @@ namespace dSim {
 
 Example: an input connected through a Splitter to bit 5 of an 8-bit register is `{mask = 1, node = register, source_shift = 5}`. A Merger with 8 cables becomes 8 parts, and the multiplier moves each one to its place. The multiplier can also copy a bit: if one enable signal goes to all 32 bits of a register, that is still only one part. This is why cables are free, no matter how many Splitters you chain.
 
-`NOT`, `NAND`, `NOR` and `XNOR` need no own kind. They are `OR`, `AND`, `OR` and `XOR` with an inverted output, and `BUFFER` is an `OR` with one input.
+`NOT`, `NAND`, `NOR` and `XNOR` need no own kind. They are `OR`, `AND`, `OR` and `XOR` with an inverted output, and `BUFFER` is an `OR` with one input. Only a `BUFFER` with a longer delay has its own kind, `DELAY`.
 
 ### 5.2 The compiled circuit
 
@@ -334,6 +336,11 @@ Example: an input connected through a Splitter to bit 5 of an 8-bit register is 
         std::uint64_t next_flip = 100; // Tick of the next flip
     };
 
+    struct Delay { // Does the same as this many buffers in a row
+        NodeIndex node = ZERO_NODE;
+        std::uint64_t ticks = 2;
+    };
+
     struct CompiledCircuit {
         std::vector<Node> nodes;
         std::vector<std::uint64_t> start_values; // One per node
@@ -341,6 +348,8 @@ Example: an input connected through a Splitter to bit 5 of an 8-bit register is 
         std::vector<Reader> readers;
         std::vector<MemoryBlock> memories;
         std::vector<Clock> clocks;
+        std::vector<Delay> delays;
+        std::vector<NodeIndex> settle_order; // See 5.5
     };
 }
 ```
@@ -364,7 +373,9 @@ COMMIT    for every remembered change:
 
 During EVALUATE nobody writes to `values[]`, so all gates see the state of the previous tick and their order does not matter. That is exactly "1 tick per gate".
 
-**Free speed-up:** when the dirty list is empty, nothing can happen until the next clock flip. With unlimited speed we jump directly there. If your clock is slower than necessary, the waiting ticks cost nothing.
+**Free speed-up:** when the dirty list is empty, nothing can happen until the next clock flip or the next change that waits in a buffer. With unlimited speed we jump directly there. If your clock is slower than necessary, the waiting ticks cost nothing.
+
+**Buffers with a longer delay:** a buffer needs 1 tick like every gate, but you can choose more (up to 1 000 000). It does exactly the same as that many buffers in a row, so short pulses are not lost. When its input changes, the new value waits in a queue until its tick has come. So a long delay costs no more time than a short one. In the settle phase it is like a normal buffer.
 
 ### 5.4 RAM and ROM
 
@@ -376,6 +387,7 @@ addr[address_bits]  data_in[data_bits]  write_enable   ->   data_out[data_bits]
 - **Write:** in every tick in which `write_enable` is 1. There is no clock. So turn `write_enable` on only when `addr` and `data_in` are stable, otherwise a wrong entry is overwritten on the way. If you want to write on a clock edge, build that out of gates.
 - **ROM:** has only `addr` and `data_out`.
 - **Load and save:** both can be filled from a file, and the current content can be saved to a file at any time, also while the simulation is paused.
+- **Look inside:** double-click on a RAM or ROM while the simulation is active (`ui/memory_panel`). The yellow word is the one at the address input. The simulation only sends the visible words, so this is fast for big memories too.
 
 ### 5.5 Start state
 
@@ -401,9 +413,10 @@ The simulator does about 100 to 250 million gate evaluations per second. Use bus
 
 What really counts is **CPU clock cycles per second**. Possible improvements, in the order I would try them:
 
-1. **Better memory layout:** number the nodes so that connected gates are close together.
+1. **Better memory layout** (done, `simulation/node_order`): the nodes are numbered in the order the signals travel, so gates that switch at the same time are close together. Circuits out of nested modules run 1.1 times (7 000 gates), 1.6 times (73 000 gates) or 1.8 times (219 000 gates) faster. The settle phase still uses the old order, so every circuit starts like before.
 2. **Bit-parallel simulator** for circuits with a lot of activity.
-3. **Fast mode:** evaluate the logic between flip-flops once per clock cycle in the right order. This is probably the biggest win, but it gives up the exact 1-tick delay, so it would be an option and not the default.
+
+There will be no mode that skips the delays of the gates (evaluating everything once per clock cycle). It would be faster, but timing is one of the things you should learn here.
 
 ### 5.7 The simulator interface
 
@@ -440,6 +453,16 @@ namespace sim {
 The compiler also keeps a tree of all module instances. With it, the editor can answer "which node is this wire in `ALU 2 -> Adder 7`?", so you can open a running module and look inside.
 
 
+### 5.9 Tests of modules
+
+Every module except the main module can have tests (`simulation/module_tests`, panel "Tests"). A test is a table with one row per step. A step sets the inputs, waits, and compares the outputs. Empty outputs are not checked.
+
+- **The steps depend on each other:** nothing is reset between them, so flip-flops and memories can be tested too. Clock inputs are set like every other input. Every test starts with a fresh module.
+- **Waiting:** normally until nothing changes anymore. If that never happens (after 10 000 ticks), for example because there is a Clock inside, choose the number of ticks per step.
+- **How it works:** the module is put alone into a new main module with a switch at every input. This runs in the background with a copy of the project.
+- The tests are saved in the file of the module. They know the pins by their id, so you can rename and sort the pins.
+
+
 ## 6. Threads
 
 | Thread | Does |
@@ -450,7 +473,7 @@ The compiler also keeps a tree of all module instances. With it, the editor can 
 They share only two things, both protected by the same mutex:
 
 - **Commands**, window to simulation: run, pause, steps, speed, flip a switch.
-- **Snapshot**, simulation to window: a copy of all values. It is made when the window has used the last one, so it is never made for nothing.
+- **Snapshot**, simulation to window: a copy of all values and of the visible words of open memories. It is made when the window has used the last one, so it is never made for nothing.
 
 The structs are in `data_classes/data_sim_control.hpp`.
 
@@ -477,6 +500,7 @@ Details:
 | Click on a switch or an input of the main module | Flips it. With more than 1 bit, you type the value (`12`, `0xC` or `0b1100`) |
 | Hold a button | Pressed until you release it |
 | Mouse on a wire or pin | Shows the value |
+| Double-click on a RAM or ROM | Shows its content, and can save it to a file |
 | Double-click on a module | Looks inside this instance. The path above the canvas leads back |
 
 While the simulation runs or is paused, the circuit can not be edited. The simulation always starts with the main module. Every module has one tab, which shows one of its instances. If a module is placed several times, its instances are numbered in the order you placed them ("Adder #2"), and a list above the canvas switches between them. If you go back to the outside, the instance you come from is selected.
@@ -544,7 +568,7 @@ This is what makes it fast:
 - **Moving and zooming** only changes the camera uniform. No shape is uploaded again.
 - **Changing signals** only updates one small buffer with the color of each signal (`SignalColors`). Lines and shapes know the number of their signal, and the shader looks up the color.
 - **Switches, lamps and displays** change their shape and text, so `renderer/live_scene` builds them again in every frame. But only the visible ones.
-- **Shapes are uploaded again** only when you edit something.
+- **Shapes are uploaded again** only when you edit something. While you drag something, only the moving parts and their cables.
 - **Text** uses one font texture with all letters (made with FreeType, stored as distances to the edge, so it stays sharp at every zoom), so all text is one draw call.
 - **Zoomed far out**, text and pins are skipped.
 
@@ -605,7 +629,7 @@ How it works:
 
 - **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps, and to fewer for huge modules.
 - **Wires do not lie on top of each other:** when you connect or move something, the editor looks for a free way (`editor/routing`). If you add corners yourself, it does not change them. It does not know rotated components yet, so add corners there.
-- **Huge modules are slow to edit:** while dragging, everything is calculated again for every step. With 100 000 gates in one single module, this takes 0.3 seconds: 220 ms for the shapes, 80 ms for the positions, 30 ms for the copy of the module. Drawing is not the problem. In milestone 7 we can calculate only the parts that move. With a few hundred gates you do not notice it.
+- **Dragging in huge modules** only calculates the parts that move, and their cables. With 100 000 gates in one module, a step takes as long as a normal frame (30 ms on the laptop, before it was 440 ms). Only the start and the end of a drag are slow (0.4 and 0.8 seconds), because everything is built again there.
 - **Cables** can have a label and one of 16 colors. All wires from the same output are one cable and look the same. The stripes are your color and the state: gray = off, green = on.
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
@@ -628,7 +652,7 @@ MyComputer/
         program.bin       content of ROM and RAM
 ```
 
-- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
+- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 3 added the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
 - **Settings** of the program (V-Sync, frame limit, grid, saving automatically) are in `settings.json` next to the program, because they do not belong to a project.
 - **File dialogs** (`engine/file_dialog`): the normal one of Windows, and `zenity` or `kdialog` on Linux. If none of them is installed, you type the path.
 - **Saving is safe:** a new file is written first and then replaces the old one, so a crash never destroys your project.
@@ -647,7 +671,7 @@ Every milestone ends with something you can try out.
 | **4** (done) | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** (done) | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
 | **6** (done) | **Modules in the editor.** Module from selection, deleting modules, sorting pins. | You can build a 16-bit ALU from your own modules. |
-| **7** | **Comfort and speed.** Tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules (chapter 8), optimizations from 5.6. | You build your computer, and we improve what is actually slow. |
+| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
 
 
 ## 11. Open questions
@@ -659,7 +683,3 @@ Decided:
 - **RAM:** has no clock, see 5.4.
 - **Main module:** can not have module pins, because nothing is outside of it. Use switches, buttons and lamps there.
 - **Buttons** always have 1 bit. A switch can have more: then it is a number that you type.
-
-Still open:
-
-1. **RAM reading:** should `data_out` follow the address immediately (as in 5.4) or only on a clock edge? Immediately is easier for a simple CPU.

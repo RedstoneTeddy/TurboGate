@@ -67,6 +67,12 @@ namespace dEditor {
         std::vector<WireShape> wires;
     };
 
+    struct MovingParts { // What changes while the user drags something. Everything else stays as it is.
+        std::unordered_set<dCircuit::ComponentId> components;
+        std::unordered_set<dCircuit::WireId> wires;
+        std::unordered_set<dCircuit::WireId> cables; // All wires from the same outputs. They share their label and the dots where they split up
+    };
+
     struct WireHit { // A position on a wire
         dCircuit::WireId id = 0;
         std::size_t line = 0; // Between point number "line" and "line + 1" of the path

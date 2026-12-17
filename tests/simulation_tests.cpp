@@ -1,11 +1,17 @@
 #include "test_tools.hpp"
 
+#include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <random>
 #include <thread>
 
 #include "../circuit/editing.hpp"
 #include "../circuit/instances.hpp"
 #include "../circuit/pins.hpp"
+#include "../circuit/project_file.hpp"
+#include "../editor/document.hpp"
+#include "../simulation/module_tests.hpp"
 #include "../simulation/simulation.hpp"
 #include "../test_circuits/counter_project.hpp"
 
@@ -238,6 +244,116 @@ namespace {
         Check("title without number", circuit::Get_instance_title(project, main.components.at(single), 0) == "Memory");
     }
 
+    // Write something into a RAM, look at a part of it, and copy all of it
+    void Test_memory() {
+        dCircuit::Project project;
+        dCircuit::Module& main = circuit::Add_module(project, "Main");
+        project.main_module = main.id;
+        const auto add_switch = [&main](int bit_width) { return circuit::Add_component(main, ComponentType::SWITCH, {}, dCircuit::InteractionSettings{bit_width}); };
+        const ComponentId address = add_switch(4);
+        const ComponentId data = add_switch(8);
+        const ComponentId write = add_switch(1);
+        const ComponentId ram = circuit::Add_component(main, ComponentType::RAM, {}, dCircuit::MemorySettings{4, 8, ""});
+        circuit::Add_wire(project, main, Output_pin(address), Input_pin(ram, 0));
+        circuit::Add_wire(project, main, Output_pin(data), Input_pin(ram, 1));
+        circuit::Add_wire(project, main, Output_pin(write), Input_pin(ram, 2));
+
+        sim::Simulation simulation;
+        Check("the circuit can run", Start(simulation, project));
+        const dSim::NodeIndex node = simulation.Get_memory_node(sim::MAIN_INSTANCE, main.components.at(ram)).value();
+        Check("a switch is no memory", !simulation.Get_memory_node(sim::MAIN_INSTANCE, main.components.at(data)).has_value());
+        Check("nothing is watched", simulation.Get_memory_view(node) == nullptr);
+        simulation.Watch_memories({{node, 14, 100}}); // Too many, so the rest is missing
+        Wait_until("the memory", simulation, [&] { return simulation.Get_memory_view(node) != nullptr; });
+        Check("only the words that exist", simulation.Get_memory_view(node)->words == std::vector<std::uint64_t>{0, 0});
+
+        simulation.Set_source(Get_source(simulation, project, address), 15);
+        simulation.Set_source(Get_source(simulation, project, data), 200);
+        simulation.Set_source(Get_source(simulation, project, write), 1);
+        simulation.Step();
+        Wait_until("the step", simulation, [&] { return simulation.Get_tick() == 1; });
+        Check("the new word is visible", simulation.Get_memory_view(node)->words == std::vector<std::uint64_t>{0, 200});
+
+        simulation.Run();
+        const dSim::MemoryBlock memory = simulation.Copy_memory(node);
+        Check_equal("number of words", memory.words.size(), 16);
+        Check_equal("word 15", memory.words[15], 200);
+        bool has_failed = false;
+        try {
+            simulation.Copy_memory(Get_source(simulation, project, data));
+        } catch (const std::exception&) {
+            has_failed = true;
+        }
+        Check("a switch can not be copied", has_failed);
+        simulation.Watch_memories({});
+        Wait_until("nothing is watched", simulation, [&] { return simulation.Get_memory_view(node) == nullptr; });
+    }
+
+    // Tests that the user writes for a module: a latch, so the steps depend on each other
+    void Test_module_tests() {
+        dCircuit::Project project;
+        project.main_module = circuit::Add_module(project, "Main").id;
+        dCircuit::Module& latch = circuit::Add_module(project, "Latch");
+        const ComponentId set = circuit::Add_component(latch, ComponentType::MODULE_INPUT, {}, dCircuit::PortSettings{1, 0}, "S");
+        const ComponentId reset = circuit::Add_component(latch, ComponentType::MODULE_INPUT, {}, dCircuit::PortSettings{1, 1}, "R");
+        const ComponentId output = circuit::Add_component(latch, ComponentType::MODULE_OUTPUT, {}, dCircuit::PortSettings{1, 0}, "Q");
+        const ComponentId nor = circuit::Add_component(latch, ComponentType::NOR, {}, dCircuit::GateSettings{1, 2});
+        const ComponentId other_nor = circuit::Add_component(latch, ComponentType::NOR, {}, dCircuit::GateSettings{1, 2});
+        circuit::Add_wire(project, latch, Output_pin(reset), Input_pin(nor, 0));
+        circuit::Add_wire(project, latch, Output_pin(other_nor), Input_pin(nor, 1));
+        circuit::Add_wire(project, latch, Output_pin(set), Input_pin(other_nor, 0));
+        circuit::Add_wire(project, latch, Output_pin(nor), Input_pin(other_nor, 1));
+        circuit::Add_wire(project, latch, Output_pin(nor), Input_pin(output));
+        latch.tests = {
+            {"Remembers", 0, {{{{set, 1}, {output, 1}}}, {{{output, 1}}}, {{{reset, 1}, {output, 0}}}, {{{set, 0}}}}}, // The last one checks nothing
+            {"Wrong", 0, {{{{set, 1}, {output, 1}}}, {{{output, 0}}}}},
+            {"Too fast", 1, {{{{reset, 1}}}, {}, {{{set, 1}, {output, 1}}}}}, // The last step needs 2 ticks
+            {"Too big", 0, {{{{set, 2}}}}},
+            {"", 0, {}}
+        };
+
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}()));
+        circuit::Save_project(project, folder);
+        const dCircuit::Project loaded = circuit::Load_project(folder);
+        std::filesystem::remove_all(folder);
+        Check("Saving keeps the tests", loaded == project);
+
+        std::atomic<bool> should_stop = false;
+        std::vector<sim::ModuleTestResult> results = sim::Run_module_tests(loaded, "", {loaded.main_module, latch.id}, should_stop);
+        Check_equal("Number of results", results.size(), 5);
+        Check("Remembers: " + results[0].steps[0].error, results[0].Has_passed());
+        Check_equal("Output in the last step", results[0].steps[3].outputs.at(output), 0);
+        Check("Wrong: " + results[1].steps[1].error, results[1].steps[0].error.empty() && results[1].steps[1].error == "Q is 1, expected 0");
+        Check("Too fast", !results[2].Has_passed());
+        Check("Too big", !results[3].Has_passed());
+        Check("Nothing to do", results[4].Has_passed());
+
+        // A circuit that never settles needs a number of ticks
+        circuit::Add_component(latch, ComponentType::CLOCK, {}, dCircuit::ClockSettings{10});
+        latch.tests = {{"Automatic", 0, {{{{set, 1}, {output, 1}}}}}, {"5 ticks", 5, {{{{set, 1}, {output, 1}}}}}};
+        results = sim::Run_module_tests(project, "", {latch.id}, should_stop);
+        Check("It never settles", !results[0].Has_passed());
+        Check("With a number of ticks it works", results[1].Has_passed());
+
+        std::get<dCircuit::GateSettings>(latch.components.at(nor).settings).bit_width = 4;
+        results = sim::Run_module_tests(project, "", {latch.id}, should_stop);
+        Check("A broken module fails", results.size() == 2 && !results[0].error.empty() && !results[1].Has_passed());
+
+        should_stop = true;
+        Check("It can be stopped", sim::Run_module_tests(loaded, "", {latch.id}, should_stop).empty());
+    }
+
+    void Test_edit_tests() {
+        editor::Document document;
+        editor::ModuleEditor& module_editor = document.Get_editor(document.Add_module("New"));
+        module_editor.Set_tests({{"First", 0, {}}});
+        Check("It is changed", document.Is_modified() && module_editor.Get_module().tests.size() == 1);
+        module_editor.Undo();
+        Check("Undo removes the test", module_editor.Get_module().tests.empty());
+        module_editor.Redo();
+        Check("Redo brings it back", module_editor.Get_module().tests.at(0).name == "First");
+    }
+
     void Test_broken_circuit() {
         BufferProject test(ComponentType::SWITCH);
         dCircuit::Module& main = test.project.modules.at(test.project.main_module);
@@ -260,6 +376,9 @@ std::vector<Test> Get_simulation_tests() {
         {"Simulation: speed", Test_speed},
         {"Simulation: instances", Test_instances},
         {"Simulation: start and stop", Test_start},
+        {"Simulation: memory", Test_memory},
+        {"Tests of a module", Test_module_tests},
+        {"Changing the tests of a module", Test_edit_tests},
         {"Instance numbers", Test_instance_numbers},
         {"Simulation: broken circuit", Test_broken_circuit}
     };

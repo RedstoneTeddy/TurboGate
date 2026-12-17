@@ -1,6 +1,9 @@
 #include "widgets.hpp"
 
+#include <algorithm>
 #include <array>
+#include <charconv>
+#include <format>
 #include <utility>
 
 #include "../renderer/cable_colors.hpp"
@@ -72,6 +75,28 @@ namespace ui {
         }
         ImGui::EndDisabled();
         return clicked;
+    }
+
+    std::string Format_value(std::uint64_t value, int bit_width) {
+        if (bit_width == 1) {
+            return std::to_string(value);
+        }
+        return std::format("{}\n0x{:0{}X}\n0b{:0{}b}", value, value, (bit_width + 3) / 4, value, bit_width);
+    }
+
+    std::optional<std::uint64_t> Text_to_value(std::string text) {
+        std::erase(text, ' ');
+        int base = 10;
+        if (text.starts_with("0x") || text.starts_with("0X")) {
+            base = 16;
+        } else if (text.starts_with("0b") || text.starts_with("0B")) {
+            base = 2;
+        }
+        const char* start = text.data() + (base == 10 ? 0 : 2);
+        const char* end = text.data() + text.size();
+        std::uint64_t value = 0;
+        const auto [position, error] = std::from_chars(start, end, value, base);
+        return error == std::errc() && position == end ? std::optional(value) : std::nullopt;
     }
 
     const char* Get_type_name(dCircuit::ComponentType type) {

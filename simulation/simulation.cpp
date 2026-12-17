@@ -1,6 +1,7 @@
 #include "simulation.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 
 using dCircuit::ComponentType;
 using dSim::RunState;
@@ -74,7 +75,7 @@ namespace sim {
             return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY;
         }));
         const auto values = finished->simulator->Get_values();
-        this->snapshot = dSim::Snapshot{.values = {values.begin(), values.end()}};
+        this->snapshot = dSim::Snapshot{.values = {values.begin(), values.end()}, .memories = {}};
         this->thread = std::make_unique<SimulationThread>(std::move(finished->simulator));
         this->state = RunState::PAUSED;
         this->start_count++;
@@ -96,6 +97,7 @@ namespace sim {
         this->startup.reset();
         this->thread.reset();
         this->source_values.clear();
+        this->watched_memories.clear();
         this->state = RunState::STOPPED;
     }
 
@@ -137,7 +139,7 @@ namespace sim {
         return true;
     }
 
-    void Simulation::Send(const dSim::Command& command) {
+    void Simulation::Send(const dSim::Command& command) const {
         if (this->thread != nullptr) {
             this->thread->Send(command);
         }
@@ -159,6 +161,38 @@ namespace sim {
     void Simulation::Set_source(dSim::NodeIndex node, std::uint64_t value, bool wait_for_tick) {
         this->source_values[node] = value;
         this->Send(dSim::CommandSetSource{node, value, wait_for_tick});
+    }
+
+
+
+    // RAM and ROM
+    std::optional<dSim::NodeIndex> Simulation::Get_memory_node(InstanceIndex instance, const dCircuit::Component& component) const {
+        const bool is_memory = component.type == ComponentType::RAM || component.type == ComponentType::ROM;
+        return is_memory ? this->compiler.Get_node(instance, component.id) : std::nullopt;
+    }
+
+    void Simulation::Watch_memories(const std::vector<dSim::MemoryRange>& ranges) {
+        if (this->thread != nullptr && ranges != this->watched_memories) {
+            this->watched_memories = ranges;
+            this->Send(dSim::CommandWatchMemories{ranges});
+        }
+    }
+
+    const dSim::MemoryView* Simulation::Get_memory_view(dSim::NodeIndex node) const {
+        const auto found = std::find_if(this->snapshot.memories.begin(), this->snapshot.memories.end(), [node](const dSim::MemoryView& view) {
+            return view.node == node;
+        });
+        return found == this->snapshot.memories.end() ? nullptr : &*found;
+    }
+
+    dSim::MemoryBlock Simulation::Copy_memory(dSim::NodeIndex node) const {
+        if (this->thread == nullptr) {
+            throw std::logic_error("Copy_memory: the simulation is not active");
+        }
+        const auto result = std::make_shared<std::promise<dSim::MemoryBlock>>();
+        std::future<dSim::MemoryBlock> memory = result->get_future();
+        this->Send(dSim::CommandCopyMemory{node, result});
+        return memory.get();
     }
 
 

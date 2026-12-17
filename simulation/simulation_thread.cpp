@@ -1,6 +1,7 @@
 #include "simulation_thread.hpp"
 
 #include <algorithm>
+#include <exception>
 #include <utility>
 
 // "Library-private" functions
@@ -119,6 +120,7 @@ namespace sim {
                 this->has_new_values = false;
                 const auto values = this->simulator->Get_values();
                 this->shared_snapshot.values.assign(values.begin(), values.end());
+                this->Copy_watched_memories(this->shared_snapshot.memories);
                 this->shared_snapshot.tick = this->simulator->Get_tick();
                 this->shared_snapshot.ticks_per_second = this->measured_speed;
                 this->snapshot_is_wanted = false;
@@ -153,8 +155,32 @@ namespace sim {
                     this->simulator->Set_source(source.node, source.value);
                     this->has_new_values = true;
                 }
+            },
+            [this](const dSim::CommandWatchMemories& watch) {
+                this->watched_memories = watch.ranges;
+                this->has_new_values = true; // So they are also visible while it is paused
+            },
+            [this](const dSim::CommandCopyMemory& copy) {
+                try {
+                    copy.result->set_value(this->simulator->Get_memory(copy.node));
+                } catch (...) { // For example not enough memory. The window has to handle it.
+                    copy.result->set_exception(std::current_exception());
+                }
             }
         }, command);
+    }
+
+    void SimulationThread::Copy_watched_memories(std::vector<dSim::MemoryView>& views) const {
+        views.resize(this->watched_memories.size());
+        for (std::size_t i = 0; i < views.size(); i++) {
+            const dSim::MemoryRange& range = this->watched_memories[i];
+            const std::vector<std::uint64_t>& words = this->simulator->Get_memory(range.node).words;
+            const std::uint64_t start = std::min<std::uint64_t>(range.first_address, words.size());
+            const std::uint64_t end = start + std::min<std::uint64_t>(range.word_count, words.size() - start);
+            views[i].node = range.node;
+            views[i].first_address = start;
+            views[i].words.assign(words.begin() + static_cast<std::ptrdiff_t>(start), words.begin() + static_cast<std::ptrdiff_t>(end));
+        }
     }
 
     std::uint64_t SimulationThread::Get_due_ticks(Clock::time_point now) {

@@ -56,6 +56,52 @@ namespace editor {
         return geometry;
     }
 
+    MovingPlaces Find_places(const dEditor::Geometry& geometry, const dEditor::MovingParts& moving) {
+        MovingPlaces places;
+        for (std::size_t i = 0; i < geometry.components.size(); i++) {
+            if (moving.components.contains(geometry.components[i].id)) {
+                places.components.push_back(i);
+            }
+        }
+        for (std::size_t i = 0; i < geometry.pins.size(); i++) {
+            if (moving.components.contains(geometry.pins[i].ref.component)) {
+                places.pins.push_back(i);
+            }
+        }
+        for (std::size_t i = 0; i < geometry.wires.size(); i++) {
+            if (moving.wires.contains(geometry.wires[i].id)) {
+                places.wires.push_back(i);
+            }
+        }
+        return places;
+    }
+
+    void Update_geometry(const dCircuit::Project& project, const dCircuit::Module& module, dEditor::Geometry& geometry, const MovingPlaces& places) {
+        std::unordered_map<dCircuit::ComponentId, GridPos> offsets;
+        const auto move = [](GridPos& pos, const GridPos& offset) {
+            pos.x += offset.x;
+            pos.y += offset.y;
+        };
+        for (const std::size_t i : places.components) {
+            dEditor::ComponentShape& shape = geometry.components[i];
+            const GridPos& new_pos = module.components.at(shape.id).pos;
+            const GridPos offset = {new_pos.x - shape.min.x, new_pos.y - shape.min.y};
+            offsets[shape.id] = offset;
+            move(shape.min, offset);
+            move(shape.max, offset);
+        }
+        for (const std::size_t i : places.pins) {
+            move(geometry.pins[i].pos, offsets.at(geometry.pins[i].ref.component));
+        }
+        for (const std::size_t i : places.wires) {
+            dEditor::WireShape& shape = geometry.wires[i];
+            const dCircuit::Wire& wire = module.wires.at(shape.id);
+            const auto from = circuit::Find_pin(project, module, wire.from);
+            const auto to = circuit::Find_pin(project, module, wire.to);
+            shape.path = circuit::Get_wire_path(from.value().pos, to.value().pos, wire.bend_points); // Broken wires are not in this list
+        }
+    }
+
     std::optional<PinInfo> Find_pin_at(const dEditor::Geometry& geometry, const Point& point, double max_distance) {
         const PinInfo* nearest = nullptr;
         double nearest_distance = max_distance;

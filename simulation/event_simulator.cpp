@@ -57,9 +57,12 @@ namespace sim {
         this->is_dirty.assign(node_count, 0);
         this->changes.assign(node_count, Change{0, dSim::ZERO_NODE});
 
-        this->memory_index.assign(node_count, 0);
+        this->special_index.assign(node_count, 0);
         for (std::size_t i = 0; i < this->circuit.memories.size(); i++) {
-            this->memory_index[this->circuit.memories[i].node] = static_cast<std::uint32_t>(i);
+            this->special_index[this->circuit.memories[i].node] = static_cast<std::uint32_t>(i);
+        }
+        for (std::size_t i = 0; i < this->circuit.delays.size(); i++) {
+            this->special_index[this->circuit.delays[i].node] = static_cast<std::uint32_t>(i);
         }
 
         this->tick = 0;
@@ -68,6 +71,8 @@ namespace sim {
         for (const dSim::Clock& clock : this->circuit.clocks) {
             this->next_clock_flip = std::min(this->next_clock_flip, clock.next_flip);
         }
+        this->next_event = this->next_clock_flip;
+        this->delayed_changes = {};
 
         this->Settle();
     }
@@ -75,6 +80,7 @@ namespace sim {
     /**
      * Evaluates one node after the other, and every result is visible immediately.
      * So two gates never switch at the same time, and latches find a stable state.
+     * Delays do not wait here, they are like normal buffers.
      */
     void EventSimulator::Settle() {
         const std::size_t node_count = this->circuit.nodes.size();
@@ -84,9 +90,10 @@ namespace sim {
         std::size_t queue_start = 0;
         std::size_t queue_size = 0;
         for (std::size_t i = 0; i < node_count; i++) {
-            if (this->circuit.nodes[i].kind != dSim::NodeKind::SOURCE) {
-                queue[queue_size++] = static_cast<dSim::NodeIndex>(i);
-                this->is_dirty[i] = 1;
+            const dSim::NodeIndex index = this->circuit.settle_order.empty() ? static_cast<dSim::NodeIndex>(i) : this->circuit.settle_order[i];
+            if (this->circuit.nodes[index].kind != dSim::NodeKind::SOURCE) {
+                queue[queue_size++] = index;
+                this->is_dirty[index] = 1;
             }
         }
 
@@ -101,7 +108,7 @@ namespace sim {
             const dSim::Node& node = this->circuit.nodes[index];
             const std::uint64_t new_value = node.kind == dSim::NodeKind::MEMORY
                 ? this->Evaluate_memory(index, false)
-                : Evaluate_gate(node, this->circuit.inputs.data(), this->values.data());
+                : Evaluate_gate(node, this->circuit.inputs.data(), this->values.data()); // For a DELAY this is just its input
 
             const std::uint64_t changed_bits = new_value ^ this->values[index];
             this->values[index] = new_value;
@@ -134,13 +141,13 @@ namespace sim {
         const std::uint64_t end_tick = this->tick + count;
         while (this->tick < end_tick) {
             if (this->dirty_count == 0) {
-                // Nothing can happen before the next clock flip, so jump there directly
-                this->tick = std::min(end_tick, this->next_clock_flip);
+                // Nothing can happen before the next event, so jump there directly
+                this->tick = std::min(end_tick, this->next_event);
             } else {
                 this->Run_one_tick();
             }
-            if (this->tick == this->next_clock_flip) {
-                this->Flip_clocks();
+            if (this->tick == this->next_event) {
+                this->Handle_events();
             }
         }
     }
@@ -163,8 +170,8 @@ namespace sim {
             const dSim::Node& node = nodes[index];
             dirty_flags[index] = 0;
 
-            const std::uint64_t new_value = node.kind == dSim::NodeKind::MEMORY
-                ? this->Evaluate_memory(index, true)
+            const std::uint64_t new_value = node.kind >= dSim::NodeKind::MEMORY // A SOURCE is never in the list
+                ? this->Evaluate_special(index)
                 : Evaluate_gate(node, inputs, node_values);
 
             // Always write, but only count it if the value is different. This avoids a slow "if".
@@ -195,6 +202,18 @@ namespace sim {
         this->tick++;
     }
 
+    void EventSimulator::Handle_events() {
+        if (this->tick == this->next_clock_flip) {
+            this->Flip_clocks();
+        }
+        while (!this->delayed_changes.empty() && this->delayed_changes.top().tick == this->tick) {
+            const DelayedChange change = this->delayed_changes.top();
+            this->delayed_changes.pop();
+            this->Set_value(change.node, change.value);
+        }
+        this->next_event = this->delayed_changes.empty() ? this->next_clock_flip : std::min(this->next_clock_flip, this->delayed_changes.top().tick);
+    }
+
     void EventSimulator::Flip_clocks() {
         this->next_clock_flip = NEVER;
         for (dSim::Clock& clock : this->circuit.clocks) {
@@ -206,8 +225,20 @@ namespace sim {
         }
     }
 
+    std::uint64_t EventSimulator::Evaluate_special(dSim::NodeIndex node) {
+        if (this->circuit.nodes[node].kind == dSim::NodeKind::MEMORY) {
+            return this->Evaluate_memory(node, true);
+        }
+        // DELAY: remember the new input for later. The output stays the same for now.
+        const dSim::InputPart* part = this->circuit.inputs.data() + this->circuit.nodes[node].first_input;
+        const std::uint64_t change_tick = this->tick + this->circuit.delays[this->special_index[node]].ticks;
+        this->delayed_changes.push(DelayedChange{change_tick, Read_pin(part, this->values.data()), node});
+        this->next_event = std::min(this->next_event, change_tick);
+        return this->values[node];
+    }
+
     std::uint64_t EventSimulator::Evaluate_memory(dSim::NodeIndex node, bool allow_write) {
-        dSim::MemoryBlock& memory = this->circuit.memories[this->memory_index[node]];
+        dSim::MemoryBlock& memory = this->circuit.memories[this->special_index[node]];
         const dSim::InputPart* part = this->circuit.inputs.data() + this->circuit.nodes[node].first_input;
 
         const std::uint64_t address = Read_pin(part, this->values.data());
@@ -246,6 +277,6 @@ namespace sim {
         if (node >= this->values.size() || this->circuit.nodes[node].kind != dSim::NodeKind::MEMORY) {
             throw std::invalid_argument("Get_memory: node " + std::to_string(node) + " is not a memory");
         }
-        return this->circuit.memories[this->memory_index[node]];
+        return this->circuit.memories[this->special_index[node]];
     }
 }

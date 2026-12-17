@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <future>
+#include <memory>
 #include <variant>
 #include <vector>
 
@@ -20,6 +22,20 @@ namespace dSim {
 
     const std::uint64_t UNLIMITED_SPEED = 0;
 
+    // Some neighbouring words of a RAM or ROM, which the window wants to see
+    struct MemoryRange {
+        NodeIndex node = ZERO_NODE;
+        std::uint64_t first_address = 0;
+        std::uint64_t word_count = 0;
+        bool operator==(const MemoryRange& other) const = default;
+    };
+
+    struct MemoryView { // The content of such a range
+        NodeIndex node = ZERO_NODE;
+        std::uint64_t first_address = 0;
+        std::vector<std::uint64_t> words;
+    };
+
     // Window -> simulation
     struct CommandRun {};
     struct CommandPause {}; // Also cancels steps that are not done yet
@@ -30,12 +46,18 @@ namespace dSim {
         std::uint64_t value = 0;
         bool wait_for_tick = false; // Keep the old value for at least one tick, so even the shortest click on a button is seen
     };
+    struct CommandWatchMemories { std::vector<MemoryRange> ranges; }; // From now on, every snapshot contains these
+    struct CommandCopyMemory { // The whole memory, at one moment
+        NodeIndex node = ZERO_NODE;
+        std::shared_ptr<std::promise<MemoryBlock>> result; // shared_ptr, because commands are copied
+    };
 
-    using Command = std::variant<CommandRun, CommandPause, CommandStep, CommandSetSpeed, CommandSetSource>;
+    using Command = std::variant<CommandRun, CommandPause, CommandStep, CommandSetSpeed, CommandSetSource, CommandWatchMemories, CommandCopyMemory>;
 
     // Simulation -> window
     struct Snapshot {
         std::vector<std::uint64_t> values; // One per node
+        std::vector<MemoryView> memories;  // See CommandWatchMemories
         std::uint64_t tick = 0;
         double ticks_per_second = 0.0; // Measured, not the setting
     };

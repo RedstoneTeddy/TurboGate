@@ -10,7 +10,6 @@
 #include "../circuit/validation.hpp"
 #include "../circuit/wire_path.hpp"
 #include "actions.hpp"
-#include "geometry.hpp"
 #include "routing.hpp"
 
 using dCircuit::GridPos;
@@ -24,10 +23,14 @@ namespace {
     const double PIN_REACH = 0.6;                 // In grid units. Pins are 1 grid unit apart, so more would be confusing
     const double DRAG_DISTANCE = 0.4;             // If the mouse moves less than this, it is still a click
     const std::size_t MAX_UNDO_STEPS = 100;
-    const std::size_t MAX_UNDO_ITEMS = 1'000'000; // Components and wires of all steps together, so huge modules do not fill up the memory
+    const std::size_t MAX_UNDO_ITEMS = 1'000'000; // Components, wires and test steps of all steps together, so huge modules do not fill up the memory
 
     std::size_t Count_items(const Module& module) {
-        return module.components.size() + module.wires.size();
+        std::size_t count = module.components.size() + module.wires.size();
+        for (const dCircuit::ModuleTest& test : module.tests) {
+            count += test.steps.size();
+        }
+        return count;
     }
 
     double Get_distance(const Point& a, const Point& b) {
@@ -192,14 +195,7 @@ namespace editor {
                 return;
             }
             this->drag_offset = offset;
-            Module& module = this->Get_editable_module();
-            module = this->before_drag;
-            if (this->mode == Mode::MOVE) {
-                Move_components(this->project, module, this->selection.components, offset);
-            } else {
-                Move_wire_line(this->project, module, *this->pressed_wire, offset);
-            }
-            this->Module_changed();
+            this->Move_parts(offset);
         } else if (this->mode == Mode::WIRE) {
             this->Update_wire_end();
         } else if (this->mode == Mode::IDLE) {
@@ -212,15 +208,13 @@ namespace editor {
     void ModuleEditor::Start_dragging() {
         this->drag_offset = GridPos{};
         if (!this->pressed_wire) {
-            this->before_drag = this->Get_module();
-            this->mode = Mode::MOVE;
+            this->Start_moving(Mode::MOVE, this->selection.components, Find_connected_wires(this->Get_module(), this->selection.components));
             return;
         }
 
         const dEditor::WireHit hit = *this->pressed_wire;
         if (this->selection.wires.contains(hit.id)) {
-            this->before_drag = this->Get_module();
-            this->mode = Mode::MOVE_LINE;
+            this->Start_moving(Mode::MOVE_LINE, {}, {hit.id});
             return;
         }
         // A new wire from the same output. It copies the path up to this point.
@@ -229,6 +223,51 @@ namespace editor {
         this->wire_draft.bend_points.assign(path.begin() + 1, path.begin() + static_cast<std::ptrdiff_t>(hit.line) + 1);
         this->wire_draft.bend_points.push_back(hit.pos);
         this->is_first_press = true;
+    }
+
+    void ModuleEditor::Start_moving(Mode new_mode, const std::unordered_set<dCircuit::ComponentId>& components, const std::unordered_set<dCircuit::WireId>& wires) {
+        const Module& module = this->Get_module();
+        this->before_drag = module;
+        this->mode = new_mode;
+        this->drag_number++;
+        this->moving_parts = dEditor::MovingParts{components, wires, {}};
+
+        const auto get_key = [](const dCircuit::PinRef& pin) { return (static_cast<std::uint64_t>(pin.component) << 32) | pin.pin; };
+        std::unordered_set<std::uint64_t> outputs;
+        for (const dCircuit::WireId id : wires) {
+            outputs.insert(get_key(module.wires.at(id).from));
+        }
+        for (const auto& [id, wire] : module.wires) {
+            if (outputs.contains(get_key(wire.from))) {
+                this->moving_parts.cables.insert(id);
+            }
+        }
+        this->moving_places = Find_places(this->Get_geometry(), this->moving_parts);
+    }
+
+    // Only touches what moves. In a huge module, everything else would take too long to do it in every step.
+    void ModuleEditor::Move_parts(const GridPos& offset) {
+        Module& module = this->Get_editable_module();
+        for (const dCircuit::ComponentId id : this->moving_parts.components) {
+            module.components.at(id) = this->before_drag.components.at(id);
+        }
+        for (const dCircuit::WireId id : this->moving_parts.wires) {
+            module.wires.at(id) = this->before_drag.wires.at(id);
+        }
+        if (this->mode == Mode::MOVE) {
+            Move_components(this->project, module, this->moving_parts.components, this->moving_parts.wires, offset);
+        } else {
+            Move_wire_line(this->project, module, *this->pressed_wire, offset);
+        }
+
+        const bool was_old = this->geometry_is_old;
+        this->Module_changed();
+        if (was_old) { // Something else was changed too
+            this->moving_places = Find_places(this->Get_geometry(), this->moving_parts);
+        } else {
+            Update_geometry(this->project, module, this->geometry, this->moving_places);
+            this->geometry_is_old = false;
+        }
     }
 
     void ModuleEditor::Mouse_up(const Point& new_mouse, bool keep) {
@@ -541,6 +580,11 @@ namespace editor {
     void ModuleEditor::Set_port_order(const std::vector<dCircuit::ComponentId>& ports) {
         this->Cancel();
         this->Edit([&ports](Module& module) { editor::Set_port_order(module, ports); });
+    }
+
+    void ModuleEditor::Set_tests(const std::vector<dCircuit::ModuleTest>& tests) {
+        this->Cancel();
+        this->Edit([&tests](Module& module) { module.tests = tests; });
     }
 
     void ModuleEditor::Sort_ports_by_position(PinDirection direction) {

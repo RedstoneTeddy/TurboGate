@@ -328,6 +328,40 @@ namespace {
         }));
     }
 
+    void Test_buffer_delay() {
+        const TemporaryFolder folder;
+        Project project;
+        Module& main = Add_main(project);
+        const ComponentId input = Add_component(main, ComponentType::SWITCH, {}, InteractionSettings{1});
+        const ComponentId buffer = Add_component(main, ComponentType::BUFFER, {}, GateSettings{1, 1, 10});
+        const ComponentId normal = Add_component(main, ComponentType::BUFFER, {}, GateSettings{1, 1});
+        Add_wire(project, main, Output_pin(input), Input_pin(buffer));
+
+        circuit::Save_project(project, folder.path);
+        Project loaded = circuit::Load_project(folder.path);
+        Check("The delay is saved", loaded == project);
+
+        sim::Compiler compiler;
+        Compile_or_throw(compiler, loaded);
+        sim::EventSimulator simulator;
+        simulator.Load(compiler.Get_circuit());
+        simulator.Set_source(compiler.Get_node(sim::MAIN_INSTANCE, input).value(), 1);
+        const dSim::NodeIndex output = compiler.Get_node(sim::MAIN_INSTANCE, buffer).value();
+        simulator.Run_ticks(9);
+        Check_equal("After 9 ticks", simulator.Get_values()[output], 0);
+        simulator.Run_ticks(1);
+        Check_equal("After 10 ticks", simulator.Get_values()[output], 1);
+
+        dCircuit::Component component = main.components.at(normal);
+        for (const int delay : {0, -1, dCircuit::MAX_DELAY + 1}) {
+            std::get<GateSettings>(component.settings).delay = delay;
+            Check("This delay is not possible", !circuit::Check_settings(component).empty());
+        }
+        component.type = ComponentType::NOT;
+        std::get<GateSettings>(component.settings).delay = 2;
+        Check("Only a buffer can have a delay", !circuit::Check_settings(component).empty());
+    }
+
     void Test_cable_loops() {
         // Bit 0 comes from a switch. Bit 1 is bit 0 again, through the same Merger and Splitter. This is allowed.
         Project project;
@@ -766,6 +800,7 @@ std::vector<Test> Get_circuit_tests() {
         {"Project of an older version", Test_old_project},
         {"Counter out of nested modules", Test_counter_project},
         {"Reorder the pins of a module", Test_reorder_module_pins},
+        {"Buffer with a delay", Test_buffer_delay},
         {"Cable loops", Test_cable_loops},
         {"RAM and ROM components", Test_memory_components},
         {"Random projects", Test_random_projects},

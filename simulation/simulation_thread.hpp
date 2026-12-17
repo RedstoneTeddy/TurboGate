@@ -39,6 +39,7 @@ namespace sim {
         void Do_command(const dSim::Command& command);
         std::uint64_t Get_due_ticks(Clock::time_point now); // How many ticks have to be done right now
         void Run_ticks(std::uint64_t count);
+        void Copy_watched_memories(std::vector<dSim::MemoryView>& views) const;
         void Measure_speed(Clock::time_point now);
         void Restart_timing();
 
@@ -48,6 +49,7 @@ namespace sim {
         std::uint64_t steps_left = 0;
         bool has_new_values = false; // Since the last snapshot
         std::vector<dSim::CommandSetSource> waiting_sources; // They change after the next tick
+        std::vector<dSim::MemoryRange> watched_memories;
         std::uint64_t batch_size = 1;                        // For unlimited speed: ticks until we look at the commands again
         Clock::time_point timing_start;                      // For limited speed: when we started counting...
         std::uint64_t timing_ticks = 0;                      // ...and how many ticks we did since then

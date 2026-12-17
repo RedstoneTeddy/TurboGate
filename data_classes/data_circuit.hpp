@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -21,6 +22,7 @@ namespace dCircuit {
     const int MAX_BIT_WIDTH = 64;
     const int MAX_INPUT_COUNT = 64;
     const int MAX_ADDRESS_BITS = 24;
+    const int MAX_DELAY = 1000000; // Ticks
 
     enum class ComponentType : std::uint8_t {
         // Gates
@@ -31,7 +33,7 @@ namespace dCircuit {
         NOR,
         XNOR,
         NOT,
-        BUFFER, // Output = input, useful as a delay of 1 tick
+        BUFFER, // Output = input, but later. The user can choose how many ticks
         // Cables
         SPLITTER,
         MERGER,
@@ -93,6 +95,7 @@ namespace dCircuit {
     struct GateSettings {
         int bit_width = 1;   // 8 = one gate that works on a whole 8-bit cable
         int input_count = 2; // Always 1 for NOT and BUFFER
+        int delay = 1;       // Ticks until the output changes. Always 1, only a BUFFER can have more
         bool operator==(const GateSettings& other) const = default;
     };
 
@@ -195,12 +198,26 @@ namespace dCircuit {
 
 
 
+    // Tests of a module. They are done one step after the other, so a step can also check what the module remembers.
+    struct TestStep {
+        std::map<ComponentId, std::uint64_t> values; // MODULE_INPUT -> its value, MODULE_OUTPUT -> what it should be. Missing = 0, or not checked
+        bool operator==(const TestStep& other) const = default;
+    };
+
+    struct ModuleTest {
+        std::string name;
+        std::uint64_t ticks_per_step = 0; // 0 = wait until nothing changes anymore
+        std::vector<TestStep> steps;
+        bool operator==(const ModuleTest& other) const = default;
+    };
+
     struct Module {
         ModuleId id = 0;
         std::string name;
         std::unordered_map<ComponentId, Component> components;
         std::unordered_map<WireId, Wire> wires;
         std::uint32_t next_id = 1; // Used for components and for wires
+        std::vector<ModuleTest> tests;
         bool operator==(const Module& other) const = default;
     };
 

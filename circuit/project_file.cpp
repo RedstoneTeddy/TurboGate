@@ -26,7 +26,8 @@ namespace {
     // Increase this when the format changes, and still support the old versions in Upgrade_project
     //   1: the first one
     //   2: a RAM has no clock, a Button always has 1 bit, no module pins in the main module, cables can have a label and a color
-    const int FORMAT_VERSION = 2;
+    //   3: modules can have tests
+    const int FORMAT_VERSION = 3;
 
     // Files
     std::string Read_text(const std::filesystem::path& path) {
@@ -119,10 +120,16 @@ namespace {
     void Save_settings(Json& json, const dCircuit::GateSettings& settings) {
         json["bit_width"] = settings.bit_width;
         json["input_count"] = settings.input_count;
+        if (settings.delay != 1) {
+            json["delay"] = settings.delay;
+        }
     }
     void Load_settings(const Json& json, dCircuit::GateSettings& settings) {
         json.at("bit_width").get_to(settings.bit_width);
         json.at("input_count").get_to(settings.input_count);
+        if (json.contains("delay")) {
+            json.at("delay").get_to(settings.delay);
+        }
     }
 
     void Save_settings(Json& json, const dCircuit::CableSettings& settings) {
@@ -245,6 +252,35 @@ namespace {
 
 
 
+    // Tests
+    std::string Test_to_text(const dCircuit::ModuleTest& test) {
+        std::string text = "{\"name\": " + Json(test.name).dump() + ", \"ticks_per_step\": " + std::to_string(test.ticks_per_step) + ", \"steps\": [";
+        for (std::size_t i = 0; i < test.steps.size(); i++) { // One line per step: [pin, value], [pin, value]...
+            Json values = Json::array();
+            for (const auto& [port, value] : test.steps[i].values) {
+                values.push_back(Json::array({port, value}));
+            }
+            text += (i == 0 ? "\n            " : ",\n            ") + values.dump();
+        }
+        return text + (test.steps.empty() ? "]}" : "\n        ]}");
+    }
+
+    dCircuit::ModuleTest Json_to_test(const Json& json) {
+        dCircuit::ModuleTest test;
+        json.at("name").get_to(test.name);
+        json.at("ticks_per_step").get_to(test.ticks_per_step);
+        for (const Json& step_json : json.at("steps")) {
+            dCircuit::TestStep step;
+            for (const Json& value : step_json) {
+                step.values[value.at(0).get<dCircuit::ComponentId>()] = value.at(1).get<std::uint64_t>();
+            }
+            test.steps.push_back(std::move(step));
+        }
+        return test;
+    }
+
+
+
     // Modules
     std::string Module_to_text(const dCircuit::Module& module) {
         // Sorted and one line each, so git only shows the lines that really changed
@@ -270,7 +306,12 @@ namespace {
         text += "    \"name\": " + Json(module.name).dump() + ",\n";
         text += "    \"next_id\": " + std::to_string(module.next_id) + ",\n";
         text += "    \"components\": [" + join_lines(component_lines) + "],\n";
-        text += "    \"wires\": [" + join_lines(wire_lines) + "]\n";
+        text += "    \"wires\": [" + join_lines(wire_lines) + "],\n";
+        std::map<std::uint32_t, std::string> tests; // In the order of the user
+        for (const dCircuit::ModuleTest& test : module.tests) {
+            tests[static_cast<std::uint32_t>(tests.size())] = Test_to_text(test);
+        }
+        text += "    \"tests\": [" + join_lines(tests) + "]\n";
         text += "}\n";
         return text;
     }
@@ -307,6 +348,11 @@ namespace {
             const dCircuit::Wire wire = Json_to_wire(wire_json);
             check_id(wire.id);
             module.wires.emplace(wire.id, wire);
+        }
+        if (json.contains("tests")) { // Since version 3
+            for (const Json& test_json : json.at("tests")) {
+                module.tests.push_back(Json_to_test(test_json));
+            }
         }
         return module;
     }

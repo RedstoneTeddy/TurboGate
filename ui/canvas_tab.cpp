@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "imgui/imgui.h"
+#include "imgui/imgui_internal.h" // For BringWindowToDisplayFront
 
 #include "../editor/geometry.hpp"
 #include "../renderer/scene_builder.hpp"
@@ -120,9 +121,12 @@ namespace ui {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        ImGui::Begin("###full_window", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking
+        ImGui::Begin("###full_window", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking
                                                     | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse);
         ImGui::PopStyleVar(3);
+        if (ImGui::IsWindowAppearing()) { // Later, a click on it must not hide the windows of the memories
+            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        }
         this->Draw_canvas(document, simulation, renderer, show_grid, true);
         ImGui::End();
     }
@@ -131,6 +135,7 @@ namespace ui {
         this->double_clicked_module = 0;
         this->wants_to_make_module = false;
         this->requested_instance.reset();
+        this->requested_memory.reset();
         this->is_hovered = false;
     }
 
@@ -172,6 +177,7 @@ namespace ui {
                 if (const auto instance = this->live_view.Get_double_clicked_instance()) {
                     this->requested_instance = instance;
                 }
+                this->requested_memory = this->live_view.Get_double_clicked_memory();
                 if (this->live_view.Can_click()) {
                     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                 }
@@ -194,6 +200,9 @@ namespace ui {
             this->live_view.Draw(simulation, renderer, this->circuit_mesh, this->camera, this->framebuffer);
         } else {
             renderer.Draw_mesh(this->circuit_mesh, this->camera, this->framebuffer);
+            if (module_editor.Is_dragging()) {
+                renderer.Draw_mesh(this->moving_mesh, this->camera, this->framebuffer);
+            }
         }
         renderer.Draw_mesh(this->selection_mesh, this->camera, this->framebuffer);
         if (module_editor.Get_mode() == Mode::FLOATING && this->is_hovered) {
@@ -382,6 +391,19 @@ namespace ui {
             this->scene_max = scene.max;
             this->scene_signals = std::move(scene.signals);
             this->circuit_revision = new_revision;
+        }
+        // At the end of the drag, the document has a new revision. Then everything is built together again.
+        if (module_editor.Is_dragging()) {
+            const bool is_new_drag = has_changed || this->drag_number != module_editor.Get_drag_number();
+            if (is_new_drag) {
+                this->drag_number = module_editor.Get_drag_number();
+                this->keep_fitted = false;
+                this->circuit_mesh.Upload(render::Build_scene_without(document.Get_project(), module_editor.Get_module(), font, module_editor.Get_moving_parts()));
+            }
+            if (is_new_drag || this->moving_revision != module_editor.Get_revision()) {
+                this->moving_revision = module_editor.Get_revision();
+                this->moving_mesh.Upload(render::Build_moving_scene(document.Get_project(), module_editor.Get_module(), font, module_editor.Get_moving_parts()));
+            }
         }
         if (has_changed || this->selection_revision != module_editor.Get_selection_revision()) {
             this->selection_mesh.Upload(Build_selection_scene(module_editor.Get_geometry(), module_editor.Get_selection()));

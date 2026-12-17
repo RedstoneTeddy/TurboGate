@@ -11,6 +11,10 @@ namespace editor {
 
     // Wires between moved components move too. Wires which are connected on only one side get adjusted.
     void Move_components(const dCircuit::Project& project, dCircuit::Module& module, const std::unordered_set<dCircuit::ComponentId>& ids, const dCircuit::GridPos& offset);
+    // The same, if you already know the wires of these components. This is a lot faster in huge modules.
+    void Move_components(const dCircuit::Project& project, dCircuit::Module& module, const std::unordered_set<dCircuit::ComponentId>& ids,
+                         const std::unordered_set<dCircuit::WireId>& connected_wires, const dCircuit::GridPos& offset);
+    std::unordered_set<dCircuit::WireId> Find_connected_wires(const dCircuit::Module& module, const std::unordered_set<dCircuit::ComponentId>& ids);
     void Rotate_components(const dCircuit::Project& project, dCircuit::Module& module, const std::unordered_set<dCircuit::ComponentId>& ids); // Clockwise
     void Delete_selection(dCircuit::Module& module, const dEditor::Selection& selection);
 

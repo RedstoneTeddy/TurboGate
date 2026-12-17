@@ -33,7 +33,8 @@ namespace ui {
         std::optional<sim::InstanceIndex> Get_instance() const { return this->instance; }
         void Release_button(sim::Simulation& simulation);
         std::optional<sim::InstanceIndex> Get_double_clicked_instance() const { return this->double_clicked_instance; }
-        bool Can_click() const { return this->can_click; } // The mouse is on a switch, button or module
+        std::optional<dCircuit::ComponentId> Get_double_clicked_memory() const { return this->double_clicked_memory; } // A RAM or ROM in the visible instance
+        bool Can_click() const { return this->can_click; } // The mouse is on a switch, button, memory or module
 
     private:
         struct LiveSignal {
@@ -70,6 +71,7 @@ namespace ui {
         render::CanvasMesh items_mesh;
 
         std::optional<sim::InstanceIndex> double_clicked_instance;
+        std::optional<dCircuit::ComponentId> double_clicked_memory;
         std::optional<dSim::NodeIndex> held_button;
         bool can_click = false;
 

@@ -157,15 +157,13 @@ namespace editor {
         bool has_changed = false;
         for (auto& [id, open_editor] : this->editors) {
             const std::uint64_t new_revision = open_editor.editor->Get_revision();
-            if (new_revision == open_editor.seen_revision) {
-                continue;
+            if (new_revision == open_editor.seen_revision || open_editor.editor->Is_dragging()) {
+                continue; // Dragging something only changes this one module, and never creates a problem
             }
             open_editor.seen_revision = new_revision;
             has_changed = true;
             this->Restore_deleted_modules(id);
-            if (!open_editor.editor->Is_dragging()) { // Moving things around never creates a problem
-                this->Find_problems(id);
-            }
+            this->Find_problems(id);
         }
         if (has_changed) {
             this->revision++;

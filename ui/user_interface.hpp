@@ -13,8 +13,10 @@
 #include "../renderer/image.hpp"
 #include "../simulation/simulation.hpp"
 #include "canvas_tab.hpp"
+#include "memory_panel.hpp"
 #include "properties_panel.hpp"
 #include "settings.hpp"
+#include "tests_panel.hpp"
 
 namespace ui {
 
@@ -60,6 +62,7 @@ namespace ui {
         void Draw_settings_window();
         void Draw_make_module_popup();
         void Draw_delete_module_popup();
+        void Draw_save_memory_popup();
 
         CanvasTab* Get_current_tab();                // The last one that was used, or nullptr
         editor::ModuleEditor* Get_current_editor();
@@ -83,6 +86,7 @@ namespace ui {
         void Choose_project();     // With the file dialog of the system, or with a popup to type the path
         void Choose_save_folder();
         void Choose_memory_file(dCircuit::ModuleId module_id, dCircuit::ComponentId component);
+        void Save_memory(const MemoryPanel::SaveRequest& request);     // The content of a RAM or ROM at this moment
         void Show_message(const std::string& text, bool is_error); // In the status bar for a few seconds
         void Show_project();                                           // After another project was opened
         void Ask_to_save(const std::function<void()>& next_action);    // Does the action now, or after the user has decided
@@ -100,6 +104,7 @@ namespace ui {
         std::function<void()> simulation_action; // What to do with the simulation at the end of this frame
         std::uint64_t failed_revision = 0;       // The simulation could not start with this revision of the project
         bool is_full_window = false;             // Only the circuit, without the panels
+        bool was_full_window = false;            // In the last frame
         bool full_window_when_ready = false;
         double ready_message_end = 0.0;          // Until then, the status bar says that the simulation is ready
         std::uint64_t step_size = 1;             // Ticks per click on "Step"
@@ -111,7 +116,10 @@ namespace ui {
         std::vector<std::unique_ptr<CanvasTab>> tabs;
         dCircuit::ModuleId current_module = 0;
         unsigned int canvas_dock_id = 0;
+        unsigned int problems_dock_id = 0;
         PropertiesPanel properties;
+        TestsPanel tests;
+        MemoryPanel memories;
         bool is_dragging_from_library = false; // The mouse button is still down
 
         Settings settings;
@@ -134,6 +142,8 @@ namespace ui {
         std::string new_module_info;                        // What the new module will look like
         bool show_delete_module_popup = false;
         dCircuit::ModuleId module_to_delete = 0;
+        bool show_save_memory_popup = false;                // Only if there is no file dialog
+        dSim::MemoryBlock memory_to_save;
         std::string path_text; // What the user typed in a popup
         std::string file_error;
     };

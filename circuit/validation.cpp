@@ -58,6 +58,12 @@ namespace circuit {
             } else if (const std::string error = Check_range("The number of inputs", gate->input_count, 2, dCircuit::MAX_INPUT_COUNT); !error.empty()) {
                 return error;
             }
+            if (component.type != ComponentType::BUFFER && gate->delay != 1) {
+                return "Only a Buffer can have a longer delay";
+            }
+            if (const std::string error = Check_range("The delay", gate->delay, 1, dCircuit::MAX_DELAY); !error.empty()) {
+                return error;
+            }
             return Check_bit_width(gate->bit_width);
         }
         if (const auto* cable = std::get_if<dCircuit::CableSettings>(&component.settings)) {

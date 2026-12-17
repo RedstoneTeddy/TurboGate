@@ -7,6 +7,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "../circuit/instances.hpp"
@@ -68,8 +69,9 @@ namespace {
 
     class SceneBuilder {
     public:
-        SceneBuilder(const dCircuit::Project& project, const dCircuit::Module& module, const render::Font& font)
-            : project(project), module(module), font(font) {}
+        // Without "moving", everything is built
+        SceneBuilder(const dCircuit::Project& project, const dCircuit::Module& module, const render::Font& font, const dEditor::MovingParts* moving = nullptr)
+            : project(project), module(module), font(font), moving(moving) {}
 
         render::CanvasScene Build() {
             const std::size_t wire_count = this->module.wires.size(); // Reserving the space first is a lot faster for huge modules
@@ -81,12 +83,57 @@ namespace {
                 this->wire_sources[Get_pin_key(wire.to)] = wire.from;
             }
             this->instance_numbers = circuit::Get_instance_numbers(this->module);
+            std::vector<const dCircuit::Wire*> wires;
+            wires.reserve(wire_count);
+            for (const auto& [id, wire] : this->module.wires) {
+                if (this->moving == nullptr || !this->moving->cables.contains(id)) {
+                    wires.push_back(&wire);
+                }
+            }
             for (const auto& [id, component] : this->module.components) {
-                if (circuit::Check_settings(component).empty()) {
+                if ((this->moving == nullptr || !this->moving->components.contains(id)) && circuit::Check_settings(component).empty()) {
                     this->Add_component(component);
                 }
             }
-            this->Add_wires();
+            return this->Finish(wires);
+        }
+
+        // Never looks at the whole module, because this has to be fast
+        render::CanvasScene Build_moving() {
+            const auto& components = this->module.components;
+            if (std::any_of(this->moving->components.begin(), this->moving->components.end(), [&](const auto id) { return components.at(id).type == ComponentType::MODULE; })) {
+                this->instance_numbers = circuit::Get_instance_numbers(this->module);
+            }
+            std::vector<const dCircuit::Wire*> wires;
+            std::unordered_set<dCircuit::ComponentId> neighbours; // They do not move, but the cables end there
+            for (const dCircuit::WireId id : this->moving->cables) {
+                const dCircuit::Wire& wire = this->module.wires.at(id);
+                wires.push_back(&wire);
+                this->wire_sources[Get_pin_key(wire.to)] = wire.from;
+                for (const dCircuit::ComponentId component : {wire.from.component, wire.to.component}) {
+                    if (!this->moving->components.contains(component) && components.contains(component)) {
+                        neighbours.insert(component);
+                    }
+                }
+            }
+            for (const dCircuit::ComponentId id : this->moving->components) {
+                if (circuit::Check_settings(components.at(id)).empty()) {
+                    this->Add_component(components.at(id));
+                }
+            }
+            for (const dCircuit::ComponentId id : neighbours) {
+                if (circuit::Check_settings(components.at(id)).empty()) {
+                    for (const PinInfo& pin : circuit::Get_pins(this->project, components.at(id))) {
+                        this->Remember_pin(pin, this->Get_signal(pin.ref, pin.bit_width));
+                    }
+                }
+            }
+            return this->Finish(wires);
+        }
+
+    private:
+        render::CanvasScene Finish(const std::vector<const dCircuit::Wire*>& wires) {
+            this->Add_wires(wires);
             if (this->min.x <= this->max.x) { // Not true if the module is empty
                 this->scene.min = this->min;
                 this->scene.max = this->max;
@@ -94,7 +141,6 @@ namespace {
             return std::move(this->scene);
         }
 
-    private:
         struct KnownPin {
             GridPos pos;
             int bit_width = 1;
@@ -162,6 +208,10 @@ namespace {
             if (const auto sprite = render::Get_sprite(component.type)) {
                 this->Add_gate_lines(component, size);
                 this->scene.sprites.push_back(render::SpriteInstance{corner, canvas_size, *sprite, static_cast<std::uint32_t>(component.rotation)});
+                if (const int delay = std::get<dCircuit::GateSettings>(component.settings).delay; delay != 1) {
+                    const std::string delay_text = std::to_string(delay) + " ticks";
+                    title = title.empty() ? delay_text : title + " (" + delay_text + ")";
+                }
             } else if (component.type == ComponentType::SPLITTER || component.type == ComponentType::MERGER) {
                 this->Add_cable_component(component, size, pins);
             } else {
@@ -186,9 +236,14 @@ namespace {
                     });
                 }
                 this->Add_to_bounds(To_vec2(pin.pos));
-                auto& pin_lookup = pin.ref.direction == PinDirection::INPUT ? this->input_pins : this->output_pins;
-                pin_lookup[Get_pin_key(pin.ref)] = KnownPin{pin.pos, pin.bit_width, signal};
+                this->Remember_pin(pin, signal);
             }
+        }
+
+        // So the wires know where they start and end
+        void Remember_pin(const PinInfo& pin, std::uint32_t signal) {
+            auto& pin_lookup = pin.ref.direction == PinDirection::INPUT ? this->input_pins : this->output_pins;
+            pin_lookup[Get_pin_key(pin.ref)] = KnownPin{pin.pos, pin.bit_width, signal};
         }
 
         // The sprites only have lines for 1 or 2 inputs. Everything else is drawn here, below the sprite.
@@ -313,7 +368,7 @@ namespace {
 
 
         // Wires
-        void Add_wires() {
+        void Add_wires(const std::vector<const dCircuit::Wire*>& wires) {
             struct OutputWires {
                 int bit_width = 1;
                 std::uint32_t signal = 0;
@@ -321,9 +376,10 @@ namespace {
                 std::string label;
             };
             std::unordered_map<std::uint64_t, OutputWires> outputs;
-            outputs.reserve(this->module.components.size());
+            outputs.reserve(std::min(wires.size(), this->module.components.size()));
 
-            for (const auto& [id, wire] : this->module.wires) {
+            for (const dCircuit::Wire* wire_pointer : wires) {
+                const dCircuit::Wire& wire = *wire_pointer;
                 const auto from = this->output_pins.find(Get_pin_key(wire.from));
                 const auto to = this->input_pins.find(Get_pin_key(wire.to));
                 if (from == this->output_pins.end() || to == this->input_pins.end()) {
@@ -427,6 +483,7 @@ namespace {
         const dCircuit::Project& project;
         const dCircuit::Module& module;
         const render::Font& font;
+        const dEditor::MovingParts* moving; // Or nullptr
         render::CanvasScene scene;
 
         std::unordered_map<dCircuit::ComponentId, int> instance_numbers;
@@ -448,5 +505,13 @@ namespace render {
 
     CanvasScene Build_scene(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font) {
         return SceneBuilder(project, module, font).Build();
+    }
+
+    CanvasScene Build_scene_without(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font, const dEditor::MovingParts& moving) {
+        return SceneBuilder(project, module, font, &moving).Build();
+    }
+
+    CanvasScene Build_moving_scene(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font, const dEditor::MovingParts& moving) {
+        return SceneBuilder(project, module, font, &moving).Build_moving();
     }
 }

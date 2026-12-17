@@ -659,6 +659,78 @@ namespace {
         Check("Undo", get_order() == std::vector<ComponentId>{second, third, first});
     }
 
+    // Everything is at the same place, the order does not matter
+    bool Is_same_geometry(const dEditor::Geometry& left, const dEditor::Geometry& right) {
+        const auto get_content = [](const dEditor::Geometry& geometry) {
+            std::map<std::vector<std::uint32_t>, std::vector<GridPos>> content;
+            for (const dEditor::ComponentShape& shape : geometry.components) {
+                content[{0, shape.id}] = {shape.min, shape.max};
+            }
+            for (const dCircuit::PinInfo& pin : geometry.pins) {
+                content[{1, pin.ref.component, std::to_underlying(pin.ref.direction), pin.ref.pin}] = {pin.pos};
+            }
+            for (const dEditor::WireShape& wire : geometry.wires) {
+                content[{2, wire.id}] = wire.path;
+            }
+            return content;
+        };
+        return get_content(left) == get_content(right);
+    }
+
+    // While dragging, only the moving parts are calculated. The result has to be the same as moving everything at once.
+    void Test_dragging() {
+        for (unsigned int seed = 0; seed < 100; seed++) {
+            std::mt19937 random(seed);
+            dCircuit::Project project = circuits::Create_counter_project().project;
+            std::vector<dCircuit::ModuleId> ids;
+            for (const auto& [id, module] : project.modules) {
+                ids.push_back(id);
+            }
+            std::sort(ids.begin(), ids.end());
+            const dCircuit::ModuleId module_id = ids[random() % ids.size()];
+            ModuleEditor editor(project, module_id);
+            for (int drag = 0; drag < 5; drag++) {
+                dEditor::Selection selection;
+                for (const dEditor::ComponentShape& shape : editor.Get_geometry().components) {
+                    if (random() % 3 == 0) {
+                        selection.components.insert(shape.id);
+                    }
+                }
+                if (selection.components.empty()) {
+                    continue;
+                }
+                editor.Select(selection);
+                const Module before = editor.Get_module();
+                const dCircuit::Component& component = before.components.at(*selection.components.begin());
+                const Point start = {component.pos.x + 1.5, component.pos.y + 1.5}; // Between the pins
+                editor.Mouse_down(start, WIRE_REACH, false);
+                const std::uint64_t old_drag = editor.Get_drag_number();
+                for (int step = 0; step < 8; step++) {
+                    const GridPos offset = {static_cast<int>(random() % 21) - 10, static_cast<int>(random() % 21) - 10};
+                    editor.Mouse_move({start.x + offset.x, start.y + offset.y});
+                    if (editor.Get_mode() != Mode::MOVE) {
+                        continue; // Not moved yet, or something else was below the mouse
+                    }
+                    if (random() % 4 == 0) {
+                        editor.Forget_geometry();
+                    }
+                    Check_equal("Number of the drag", editor.Get_drag_number(), old_drag + 1);
+                    Module expected = before;
+                    editor::Move_components(project, expected, editor.Get_selection().components, offset);
+                    Check("The parts are at the right place", editor.Get_module() == expected);
+                    Check("The positions are up to date", Is_same_geometry(editor.Get_geometry(), editor::Build_geometry(project, editor.Get_module())));
+                }
+                if (random() % 3 == 0) {
+                    editor.Cancel();
+                    Check("Cancel brings everything back", editor.Get_module() == before);
+                } else {
+                    editor.Mouse_up({start.x + 3.0, start.y + 2.0}, false);
+                }
+                Check("The positions are up to date after dragging", Is_same_geometry(editor.Get_geometry(), editor::Build_geometry(project, editor.Get_module())));
+            }
+        }
+    }
+
     // Random mouse movements and actions. The module always has to stay valid, and undo has to find the way back.
     void Test_random_edits() {
         for (unsigned int seed = 0; seed < 150; seed++) {
@@ -720,6 +792,7 @@ namespace {
                     Check("The wire has a start and an end", module.components.contains(wire.from.component) && module.components.contains(wire.to.component));
                     Check("Every input has only one wire", used_inputs.insert({wire.to.component, wire.to.pin}).second);
                 }
+                Check("All positions are up to date", Is_same_geometry(editor.Get_geometry(), editor::Build_geometry(document.Get_project(), module)));
                 Check("Every wire can be drawn", editor.Get_geometry().wires.size() == module.wires.size());
             }
 
@@ -750,6 +823,7 @@ std::vector<Test> Get_editor_tests() {
         {"16-bit ALU out of own modules", Test_alu},
         {"Deleting modules", Test_delete_module},
         {"Sorting the pins of a module", Test_sort_pins},
+        {"Dragging", Test_dragging},
         {"Random edits", Test_random_edits}
     };
 }

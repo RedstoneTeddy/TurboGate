@@ -158,6 +158,22 @@ namespace sim {
         return output;
     }
 
+    Signal CircuitBuilder::Add_delay(int bit_width, int ticks, const std::vector<Signal>& inputs) {
+        if (ticks < 1 || ticks > dSim::MAX_DELAY) {
+            throw std::invalid_argument("Invalid delay: " + std::to_string(ticks));
+        }
+        if (ticks == 1) { // Every gate already needs 1 tick
+            return this->Add_gate(dSim::NodeKind::OR, false, bit_width, inputs);
+        }
+        const dSim::NodeIndex node = this->Add_node(dSim::NodeKind::DELAY, false, bit_width, 0);
+        this->circuit.delays.push_back(dSim::Delay{node, static_cast<std::uint64_t>(ticks)});
+        const Signal output{{SignalPart{node, 0, bit_width}}};
+        if (!inputs.empty()) {
+            this->Connect(output, inputs);
+        }
+        return output;
+    }
+
     Signal CircuitBuilder::Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words) {
         if (address_bits < 1 || address_bits > dSim::MAX_ADDRESS_BITS) {
             throw std::invalid_argument("Invalid number of address bits: " + std::to_string(address_bits));
@@ -198,7 +214,7 @@ namespace sim {
         const dSim::NodeIndex node = output.parts.at(0).node;
         const dSim::NodeKind kind = this->circuit.nodes[node].kind;
         if (output.parts.size() != 1 || kind == dSim::NodeKind::SOURCE) {
-            throw std::invalid_argument("Connect: this is not the output of a gate or memory");
+            throw std::invalid_argument("Connect: this is not the output of a gate, delay or memory");
         }
 
         // Which width does every input need?
@@ -211,6 +227,8 @@ namespace sim {
             if (memory->writable) {
                 widths.insert(widths.end(), {memory->data_bits, 1});
             }
+        } else if (kind == dSim::NodeKind::DELAY) {
+            widths = {output.Get_width()};
         }
         if (inputs.empty() || inputs.size() != widths.size()) {
             throw std::invalid_argument("Connect: wrong number of inputs");
