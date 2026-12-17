@@ -55,7 +55,7 @@ namespace {
 
 namespace ui {
 
-    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, dCircuit::ModuleId current_module, bool can_edit) {
+    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, const std::unordered_set<dCircuit::ModuleId>& unused_modules, dCircuit::ModuleId current_module, bool can_edit) {
         LibraryAction action;
         if (!ImGui::Begin(title)) {
             ImGui::End();
@@ -67,15 +67,18 @@ namespace ui {
         if (ImGui::CollapsingHeader("Modules", ImGuiTreeNodeFlags_DefaultOpen)) {
             for (const dCircuit::Module* other_module : Get_sorted_modules(project)) {
                 const std::string name = std::format("{}###{}", other_module->name, other_module->id);
+                const bool is_unused = unused_modules.contains(other_module->id);
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(is_unused ? ImGuiCol_TextDisabled : ImGuiCol_Text));
                 if (ImGui::Selectable(name.c_str(), other_module->id == current_module)) {
                     action.open_module = other_module->id;
                 }
+                ImGui::PopStyleColor();
                 // A click opens the module, so it is only placed after the mouse has left the name
                 if (can_place && ImGui::IsItemActive() && !ImGui::IsItemHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
                     action.new_component = editor::Create_fragment(module->second, ComponentType::MODULE, dCircuit::ModuleSettings{other_module->id});
                     ImGui::ClearActiveID();
                 }
-                ImGui::SetItemTooltip(can_edit ? "Click to open, drag it to the canvas to place it" : "Click to open");
+                ImGui::SetItemTooltip("%s%s", can_edit ? "Click to open, drag it to the canvas to place it" : "Click to open", is_unused ? "\nThe main module does not use it" : "");
                 if (ImGui::BeginPopupContextItem()) {
                     if (ImGui::MenuItem("Open")) {
                         action.open_module = other_module->id;

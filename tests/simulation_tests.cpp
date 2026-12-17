@@ -46,6 +46,14 @@ namespace {
     }
 
     // Returns false if the circuit can not run
+    // The simulation thread first finishes the ticks it is doing right now, and on a slow computer this can take a while.
+    // It does all commands in their order, so if it has answered this one, the pause before it is done too.
+    void Pause_and_wait(sim::Simulation& simulation) {
+        simulation.Pause();
+        Get_error([&] { simulation.Copy_memory(dSim::ZERO_NODE); }); // The answer is an error, but this does not matter
+        Wait(simulation, 20); // For the newest values
+    }
+
     bool Start(sim::Simulation& simulation, const dCircuit::Project& project) {
         simulation.Start(project, "");
         Check("it is starting", simulation.Get_state() == RunState::STARTING && !simulation.Is_active() && !simulation.Can_edit());
@@ -152,8 +160,7 @@ namespace {
         const auto start = std::chrono::steady_clock::now();
         simulation.Run();
         Wait(simulation, 700);
-        simulation.Pause();
-        Wait(simulation, 50);
+        Pause_and_wait(simulation);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         const std::uint64_t tick = simulation.Get_tick();
         Check("not too fast: " + std::to_string(tick), static_cast<double>(tick) <= seconds * 2000.0 + 1.0);
@@ -165,15 +172,17 @@ namespace {
         simulation.Set_speed(dSim::UNLIMITED_SPEED);
         simulation.Run();
         Wait_until("a lot of ticks", simulation, [&] { return simulation.Get_tick() > 1'000'000; });
-        simulation.Pause();
-        Wait(simulation, 50);
+        Pause_and_wait(simulation);
         const std::uint64_t rest = 2 * circuits::COUNTER_HALF_PERIOD - simulation.Get_tick() % (2 * circuits::COUNTER_HALF_PERIOD);
-        simulation.Step(rest + 2 * circuits::COUNTER_HALF_PERIOD - 1); // Shortly before a rising edge, so nothing is moving
-        Wait(simulation, 50);
+        const auto step_and_wait = [&simulation](std::uint64_t ticks) {
+            const std::uint64_t target = simulation.Get_tick() + ticks;
+            simulation.Step(ticks);
+            Wait_until("the steps", simulation, [&] { return simulation.Get_tick() == target; });
+        };
+        step_and_wait(rest + 2 * circuits::COUNTER_HALF_PERIOD - 1); // Shortly before a rising edge, so nothing is moving
         const sim::Signal display = Get_signal(simulation, counter.project, Input_pin(counter.display));
         const std::uint64_t value = simulation.Read(display);
-        simulation.Step(2 * circuits::COUNTER_HALF_PERIOD * 10);
-        Wait(simulation, 50);
+        step_and_wait(2 * circuits::COUNTER_HALF_PERIOD * 10);
         Check_equal("counter after 10 clocks", simulation.Read(display), (value + 10) % 256);
     }
 
@@ -353,6 +362,14 @@ namespace {
         check_view("stopped");
 
         Check("it can start again", Start(simulation, project));
+        simulation.Step(15);
+        Wait_until("the steps of the second run", simulation, [&] { return simulation.Get_tick() >= 15; });
+        simulation.Stop();
+        simulation.Watch_meters(request);
+        for (const sim::MeterInfo& meter : simulation.Get_meters()) {
+            Check_equal("nothing of the first run is left", simulation.Get_meter_view(meter.node)->segments.size(), 1);
+        }
+        Check("it can start a third time", Start(simulation, project));
         Check_equal("number of meters after the new start", simulation.Get_meters().size(), 3);
         simulation.Watch_meters(request);
         Wait_until("the new views", simulation, [&] { return simulation.Get_meter_view(meters[0].node) != nullptr; });
@@ -423,6 +440,140 @@ namespace {
         Check("Redo brings it back", module_editor.Get_module().tests.at(0).name == "First");
     }
 
+    // The thread has to calculate exactly the same as the simulator alone, whatever the user does
+    void Test_random_control() {
+        const circuits::CounterProject counter = circuits::Create_counter_project();
+        std::mt19937 random(1);
+        sim::Simulation simulation;
+        Check("the circuit can run", Start(simulation, counter.project));
+        sim::Compiler compiler;
+        Check("the compiler works", compiler.Compile(counter.project, ""));
+        sim::EventSimulator expected;
+        expected.Load(compiler.Get_circuit());
+        const dSim::NodeIndex reset = Get_source(simulation, counter.project, counter.reset_switch);
+        const dCircuit::Module& main = counter.project.modules.at(counter.project.main_module);
+        const sim::Signal number = simulation.Get_signal(sim::MAIN_INSTANCE, circuit::Get_pins(counter.project, main.components.at(counter.display)).at(0));
+
+        for (int round = 0; round < 40; round++) {
+            const std::uint64_t reset_value = random() % 4 == 0 ? 1 : 0;
+            simulation.Set_source(reset, reset_value);
+            expected.Set_source(reset, reset_value);
+            if (random() % 2 == 0) {
+                const std::uint64_t ticks = random() % 3000 + 1;
+                const std::uint64_t target = simulation.Get_tick() + ticks;
+                simulation.Step(ticks);
+                Wait_until("the steps", simulation, [&] { return simulation.Get_tick() >= target; });
+                Check_equal("tick after the steps", simulation.Get_tick(), target);
+            } else {
+                const std::uint64_t start = simulation.Get_tick();
+                simulation.Set_speed(random() % 2 == 0 ? dSim::UNLIMITED_SPEED : 20000);
+                simulation.Run();
+                Wait_until("some ticks", simulation, [&] { return simulation.Get_tick() > start; });
+                Pause_and_wait(simulation);
+            }
+            expected.Run_ticks(simulation.Get_tick() - expected.Get_tick());
+            Check_equal("tick", expected.Get_tick(), simulation.Get_tick());
+            Check_equal("number after " + std::to_string(round) + " rounds", simulation.Read(number), number.Read(expected.Get_values().data()));
+        }
+    }
+
+    void Test_unsettled() {
+        const auto find = [](const sim::Simulation& simulation) {
+            std::vector<dCircuit::Problem> found;
+            std::copy_if(simulation.Get_problems().begin(), simulation.Get_problems().end(), std::back_inserter(found), [](const auto& problem) { return problem.message.contains("never settle"); });
+            return found;
+        };
+        sim::Simulation simulation;
+        Check("the circuit can run", Start(simulation, circuits::Create_counter_project().project));
+        Check("the counter settles", find(simulation).empty());
+
+        // A module with a NOT connected to itself, twice. And a lot of normal gates around it
+        dCircuit::Project project;
+        dCircuit::Module& inner = circuit::Add_module(project, "Inner");
+        const ComponentId loop = circuit::Add_component(inner, ComponentType::NOT, {}, dCircuit::GateSettings{1, 1});
+        circuit::Add_wire(project, inner, Output_pin(loop), Input_pin(loop));
+        circuit::Add_component(inner, ComponentType::NOT, {}, dCircuit::GateSettings{1, 1});
+        dCircuit::Module& main = circuit::Add_module(project, "Main");
+        project.main_module = main.id;
+        circuit::Add_component(main, ComponentType::MODULE, {}, dCircuit::ModuleSettings{inner.id});
+        circuit::Add_component(main, ComponentType::MODULE, {}, dCircuit::ModuleSettings{inner.id});
+        ComponentId last = circuit::Add_component(main, ComponentType::SWITCH, {}, dCircuit::InteractionSettings{1});
+        for (int i = 0; i < 1000; i++) {
+            const ComponentId gate = circuit::Add_component(main, ComponentType::NOT, {}, dCircuit::GateSettings{1, 1});
+            circuit::Add_wire(project, main, Output_pin(last), Input_pin(gate));
+            last = gate;
+        }
+        Check("it still runs", Start(simulation, project));
+        Check("only one line, with the right gate", find(simulation).size() == 1 && find(simulation)[0].module_id == inner.id && find(simulation)[0].component == loop && find(simulation)[0].more_components.empty());
+        Check("it is only a warning", find(simulation)[0].level == dCircuit::ProblemLevel::WARNING);
+
+        // All gates of a longer loop
+        std::vector<ComponentId> gates;
+        for (int i = 0; i < 5; i++) {
+            gates.push_back(circuit::Add_component(main, ComponentType::NOT, {}, dCircuit::GateSettings{1, 1}));
+        }
+        for (std::size_t i = 0; i < gates.size(); i++) {
+            circuit::Add_wire(project, main, Output_pin(gates[i]), Input_pin(gates[(i + 1) % gates.size()]));
+        }
+        Check("it still runs", Start(simulation, project));
+        const std::vector<dCircuit::Problem> found = find(simulation);
+        Check("one line for each module", found.size() == 2);
+        const dCircuit::Problem& big_loop = found[0].module_id == main.id ? found[0] : found[1];
+        Check("all 5 gates", big_loop.component == gates[0] && big_loop.more_components == std::vector<ComponentId>(gates.begin() + 1, gates.end()));
+    }
+
+    void Test_wrong_use() {
+        sim::Simulation simulation;
+        Check_error("there is no memory", "not active", [&] { simulation.Copy_memory(1); });
+        Check("nothing happens without a circuit", !simulation.Update() && simulation.Get_start_progress() == 1.0);
+        simulation.Run();
+        simulation.Pause();
+        simulation.Step();
+        simulation.Stop();
+        Check("it is still stopped", simulation.Can_edit());
+
+        Check("a project without modules can not run", !Start(simulation, dCircuit::Project{}));
+        Check("the user sees why", !simulation.Get_problems().empty());
+
+        // Starting again while it is running
+        const BufferProject test(ComponentType::SWITCH);
+        Check("the circuit can run", Start(simulation, test.project));
+        const std::uint64_t start_count = simulation.Get_start_count();
+        simulation.Run();
+        Check("it can be started again", Start(simulation, test.project));
+        Check("the window notices it", simulation.Get_start_count() != start_count);
+        Check("it took some time", simulation.Get_start_seconds() >= 0.0);
+        Check_equal("tick", simulation.Get_tick(), 0);
+    }
+
+    // What the user wrote in a test can be wrong in many ways
+    void Test_module_test_results() {
+        dCircuit::Project project;
+        project.main_module = circuit::Add_module(project, "Main").id;
+        dCircuit::Module& module = circuit::Add_module(project, "Delay");
+        const ComponentId input = circuit::Add_component(module, ComponentType::MODULE_INPUT, {}, dCircuit::PortSettings{4, 0}, "In");
+        const ComponentId output = circuit::Add_component(module, ComponentType::MODULE_OUTPUT, {}, dCircuit::PortSettings{4, 0}, "");
+        const ComponentId buffer = circuit::Add_component(module, ComponentType::BUFFER, {}, dCircuit::GateSettings{4, 1, 5});
+        circuit::Add_wire(project, module, Output_pin(input), Input_pin(buffer));
+        circuit::Add_wire(project, module, Output_pin(buffer), Input_pin(output));
+        const auto run = [&](const dCircuit::ModuleTest& test) {
+            module.tests = {test};
+            const std::atomic<bool> should_stop = false;
+            return sim::Run_module_tests(project, "", {module.id}, should_stop).at(0);
+        };
+        Check("it waits for the buffer", run({"", 0, {{{{input, 9}, {output, 9}}}}}).Has_passed());
+        Check("5 ticks are enough", run({"", 5, {{{{input, 9}, {output, 9}}}}}).Has_passed());
+        Check("4 ticks are not", !run({"", 4, {{{{input, 9}, {output, 9}}}}}).Has_passed());
+        const sim::ModuleTestResult wrong = run({"", 0, {{{{input, 9}, {output, 8}}}, {{{output, 0}}}}});
+        Check_text("message", wrong.steps[0].error, "? is 9, expected 8");
+        Check("the next step is still done, and a missing input is 0", wrong.steps.size() == 2 && wrong.steps[1].error.empty());
+        Check("too many bits", run({"", 0, {{{{input, 16}}}}}).steps[0].error.contains("too many bits"));
+        Check("no steps are okay", run({"", 0, {}}).Has_passed());
+        const std::atomic<bool> should_stop = false;
+        module.tests.clear();
+        Check("modules without tests have no results", sim::Run_module_tests(project, "", {module.id}, should_stop).empty());
+    }
+
     void Test_broken_circuit() {
         BufferProject test(ComponentType::SWITCH);
         dCircuit::Module& main = test.project.modules.at(test.project.main_module);
@@ -450,6 +601,10 @@ std::vector<Test> Get_simulation_tests() {
         {"Tests of a module", Test_module_tests},
         {"Changing the tests of a module", Test_edit_tests},
         {"Instance numbers", Test_instance_numbers},
+        {"Simulation: random control", Test_random_control},
+        {"Simulation: circuit that never settles", Test_unsettled},
+        {"Simulation: wrong use", Test_wrong_use},
+        {"Results of the tests of a module", Test_module_test_results},
         {"Simulation: broken circuit", Test_broken_circuit}
     };
 }

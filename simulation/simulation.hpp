@@ -102,6 +102,7 @@ namespace sim {
         };
 
         void Finish_start();
+        void Report_unsettled(const std::vector<dSim::NodeIndex>& nodes); // One problem for each module
         void Find_meters(const dCircuit::Project& project);
         void Send(const dSim::Command& command) const;
 

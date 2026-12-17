@@ -632,7 +632,7 @@ namespace editor {
         }
     }
 
-    bool ModuleEditor::Change_component(const dCircuit::Component& component) {
+    bool ModuleEditor::Change_component(dCircuit::Component component) { // A copy, because Cancel can replace the whole module
         this->Cancel();
         const auto old_component = this->Get_module().components.find(component.id);
         if (old_component == this->Get_module().components.end() || old_component->second.type != component.type) {

@@ -6,9 +6,11 @@
 #include <utility>
 
 #include "../circuit/editing.hpp"
+#include "../circuit/hints.hpp"
 #include "../circuit/instances.hpp"
 #include "../circuit/project_file.hpp"
 #include "../circuit/validation.hpp"
+#include "../simulation/memory_file.hpp"
 #include "../utilities/file_handler.hpp"
 
 // "Library-private" functions
@@ -61,8 +63,9 @@ namespace editor {
         this->saved_edits = 0;
         this->module_problems.clear();
         this->deleted_modules.clear();
+        this->memories.clear();
         for (const auto& [id, module] : this->project.modules) {
-            this->module_problems[id] = circuit::Find_problems(this->project, module);
+            this->Find_problems_inside(module);
         }
         this->Collect_problems();
         this->revision++;
@@ -103,6 +106,7 @@ namespace editor {
             throw;
         }
         this->folder = clean_folder;
+        this->Check_memory_files();
         this->saved_edits = this->Count_edits();
     }
 
@@ -175,15 +179,52 @@ namespace editor {
 
     void Document::Find_problems(dCircuit::ModuleId module_id) {
         for (const auto& [id, module] : this->project.modules) {
-            const bool has_instance = std::any_of(module.components.begin(), module.components.end(), [module_id](const auto& entry) {
-                const auto* settings = std::get_if<dCircuit::ModuleSettings>(&entry.second.settings);
-                return settings != nullptr && settings->module_id == module_id;
-            });
-            if (id == module_id || has_instance) {
-                this->module_problems[id] = circuit::Find_problems(this->project, module);
+            if (circuit::Contains_module(this->project, id, module_id)) { // Not only direct instances, because modules could contain each other in a circle
+                this->Find_problems_inside(module);
             }
         }
         this->Collect_problems();
+    }
+
+    void Document::Find_problems_inside(const dCircuit::Module& module) {
+        std::vector<dCircuit::Problem> found = circuit::Find_hints(this->project, module); // First, because there can be a lot of inputs that are not connected
+        const std::vector<dCircuit::Problem> problems_inside = circuit::Find_problems(this->project, module);
+        found.insert(found.end(), problems_inside.begin(), problems_inside.end());
+        this->module_problems[module.id] = std::move(found);
+
+        auto& module_memories = this->memories[module.id];
+        module_memories.clear();
+        for (const auto& [id, component] : module.components) {
+            const auto* settings = std::get_if<dCircuit::MemorySettings>(&component.settings);
+            if (settings != nullptr && !settings->file_path.empty() && circuit::Check_settings(component).empty()) {
+                module_memories[id] = *settings;
+            }
+        }
+    }
+
+    // The same messages as in the compiler
+    std::vector<dCircuit::Problem> Document::Find_file_problems() const {
+        std::vector<dCircuit::Problem> found;
+        for (const auto& [module_id, module_memories] : this->memories) {
+            for (const auto& [id, settings] : module_memories) {
+                const std::string error = sim::Check_memory_file(this->folder / util::Text_to_path(settings.file_path), settings.address_bits, settings.data_bits);
+                if (!error.empty()) {
+                    found.push_back(dCircuit::Problem{dCircuit::ProblemLevel::CRITICAL, error, module_id, id});
+                }
+            }
+        }
+        return found;
+    }
+
+    void Document::Check_memory_files() {
+        const std::vector<dCircuit::Problem> found = this->Find_file_problems();
+        const bool is_same = std::equal(found.begin(), found.end(), this->file_problems.begin(), this->file_problems.end(), [](const auto& left, const auto& right) {
+            return left.module_id == right.module_id && left.component == right.component && left.message == right.message;
+        });
+        if (!is_same) {
+            this->Collect_problems();
+            this->revision++;
+        }
     }
 
     void Document::Collect_problems() {
@@ -195,14 +236,20 @@ namespace editor {
             return std::tie(left->name, left->id) < std::tie(right->name, right->id);
         });
 
-        this->problems.clear();
+        this->unused_modules = circuit::Find_unused_modules(this->project);
+        this->file_problems = this->Find_file_problems();
+        std::vector<dCircuit::Problem> all = this->file_problems;
         for (const dCircuit::Module* module : sorted_modules) {
-            const std::vector<dCircuit::Problem>& found = this->module_problems[module->id];
-            this->problems.insert(this->problems.end(), found.begin(), found.end());
+            const std::vector<dCircuit::Problem> hints = circuit::Find_usage_hints(this->project, *module, this->unused_modules);
+            all.insert(all.end(), hints.begin(), hints.end());
+            const bool is_unused = this->unused_modules.contains(module->id);
+            for (const dCircuit::Problem& problem : this->module_problems[module->id]) {
+                if (!is_unused || problem.level != dCircuit::ProblemLevel::INFO) { // One tip is enough for a module nobody uses
+                    all.push_back(problem);
+                }
+            }
         }
-        std::stable_partition(this->problems.begin(), this->problems.end(), [](const dCircuit::Problem& problem) {
-            return problem.level == dCircuit::ProblemLevel::CRITICAL; // Real errors first
-        });
+        this->problems = circuit::Merge_problems(all, {});
     }
 
     ModuleEditor& Document::Get_editor(dCircuit::ModuleId module_id) {
@@ -229,6 +276,7 @@ namespace editor {
 
     dCircuit::ModuleId Document::Add_module(const std::string& name) {
         const dCircuit::ModuleId id = circuit::Add_module(this->project, this->Get_unique_name(name)).id;
+        this->Find_problems(id);
         this->own_edits++;
         this->revision++;
         return id;
@@ -266,6 +314,7 @@ namespace editor {
         this->deleted_modules.insert_or_assign(module_id, std::move(this->project.modules.at(module_id)));
         this->project.modules.erase(module_id);
         this->module_problems.erase(module_id);
+        this->memories.erase(module_id);
         this->Collect_problems();
         this->own_edits++;
         this->revision++;

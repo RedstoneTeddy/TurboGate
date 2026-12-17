@@ -10,6 +10,9 @@
 
 // "Library-private" functions
 namespace {
+    const std::string OPEN_ERROR = "Failed to open memory file: ";
+    const std::string SIZE_ERROR = "The file is too big for this memory: ";
+
     std::string Format_bits(std::uint64_t bits) {
         if (bits % 8 != 0) {
             return std::to_string(bits) + (bits == 1 ? " bit" : " bits");
@@ -37,17 +40,26 @@ namespace sim {
         return (std::uint64_t{1} << address_bits) * (static_cast<std::uint64_t>(data_bits + 7) / 8);
     }
 
+    std::string Check_memory_file(const std::filesystem::path& file_path, int address_bits, int data_bits) {
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(file_path, error)) {
+            return OPEN_ERROR + util::Path_to_text(file_path);
+        }
+        const std::uintmax_t size = std::filesystem::file_size(file_path, error);
+        return !error && size > Get_memory_file_size(address_bits, data_bits) ? SIZE_ERROR + util::Path_to_text(file_path) : "";
+    }
+
     std::vector<std::uint64_t> Load_memory_file(const std::filesystem::path& file_path, int address_bits, int data_bits) {
         std::ifstream file(file_path, std::ios::binary);
         if (!file.is_open()) {
-            throw std::runtime_error("Failed to open memory file: " + util::Path_to_text(file_path));
+            throw std::runtime_error(OPEN_ERROR + util::Path_to_text(file_path));
         }
         const std::vector<char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
         const std::size_t bytes_per_word = static_cast<std::size_t>(data_bits + 7) / 8;
         const std::size_t word_count = std::size_t{1} << address_bits;
         if (bytes.size() > word_count * bytes_per_word) {
-            throw std::runtime_error("The file is too big for this memory: " + util::Path_to_text(file_path));
+            throw std::runtime_error(SIZE_ERROR + util::Path_to_text(file_path));
         }
 
         std::vector<std::uint64_t> words(word_count, 0);

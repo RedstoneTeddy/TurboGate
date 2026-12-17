@@ -1,6 +1,7 @@
 #include "user_interface.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <fstream>
 #include <utility>
@@ -11,6 +12,7 @@
 #include "imgui/imgui_internal.h" // For the default layout and the status bar
 
 #include "../circuit/instances.hpp"
+#include "../circuit/validation.hpp"
 #include "../editor/module_extraction.hpp"
 #include "../engine/file_dialog.hpp"
 #include "../simulation/memory_file.hpp"
@@ -428,6 +430,8 @@ namespace ui {
         if (!was_starting || this->simulation.Get_state() == dSim::RunState::STARTING) {
             return;
         }
+        this->started_revision = this->document.Get_revision();
+        this->problems_revision = 0;
         const bool wants_full_window = std::exchange(this->full_window_when_ready, false);
         if (this->simulation.Is_active()) {
             this->is_full_window = wants_full_window && this->Get_current_tab() != nullptr;
@@ -792,7 +796,7 @@ namespace ui {
 
     // Panels
     void UserInterface::Handle_library() {
-        const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->current_module, this->simulation.Can_edit());
+        const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->document.Get_unused_modules(), this->current_module, this->simulation.Can_edit());
         if (action.new_component) {
             this->Start_floating(*action.new_component);
             this->is_dragging_from_library = true;
@@ -809,44 +813,102 @@ namespace ui {
         }
     }
 
+    void UserInterface::Update_problems() {
+        if (ImGui::GetTime() >= this->next_file_check && !this->document.Is_dragging()) { // Maybe somebody has created a missing file
+            this->next_file_check = ImGui::GetTime() + 1.0;
+            this->document.Check_memory_files();
+        }
+        if (this->problems_revision == this->document.Get_revision()) {
+            return;
+        }
+        // The start of the simulation finds a few more problems than the editor, for example a cable that is a loop
+        this->problems_revision = this->document.Get_revision();
+        const bool is_still_true = this->started_revision == this->document.Get_revision();
+        this->problems = circuit::Merge_problems(this->document.Get_problems(), is_still_true ? this->simulation.Get_problems() : std::vector<dCircuit::Problem>());
+    }
+
     void UserInterface::Draw_problems() {
-        // The compiler finds a few more problems than the editor, for example a missing memory file
-        const bool has_failed = this->failed_revision == this->document.Get_revision();
-        const std::vector<dCircuit::Problem>& problems = has_failed ? this->simulation.Get_problems() : this->document.Get_problems();
-        const std::string title = problems.empty() ? PROBLEMS_TITLE : std::format("Problems ({})###problems", problems.size());
+        this->Update_problems();
+        using enum dCircuit::ProblemLevel;
+        struct Level {
+            dCircuit::ProblemLevel level;
+            const char* name;
+            const char* plural;
+            ImVec4 color;
+            bool& is_visible;
+        };
+        const std::array<Level, 3> levels = {{
+            {CRITICAL, "Error", "Errors", ERROR_TEXT_COLOR, this->settings.show_errors},
+            {WARNING, "Warning", "Warnings", WARNING_TEXT_COLOR, this->settings.show_warnings},
+            {INFO, "Info", "Infos", INFO_TEXT_COLOR, this->settings.show_infos}
+        }};
+        const auto get_count = [this](dCircuit::ProblemLevel level) {
+            return std::count_if(this->problems.begin(), this->problems.end(), [level](const dCircuit::Problem& problem) { return problem.level == level; });
+        };
+
+        const auto serious_count = get_count(CRITICAL) + get_count(WARNING); // Infos are normal, so the title does not count them
+        const std::string title = serious_count == 0 ? PROBLEMS_TITLE : std::format("Problems ({})###problems", serious_count);
         const bool is_visible = ImGui::Begin(title.c_str());
         this->problems_dock_id = ImGui::GetWindowDockID();
-        if (is_visible) {
-            if (problems.empty()) {
-                ImGui::TextDisabled("No problems");
+        if (!is_visible) {
+            ImGui::End();
+            return;
+        }
+
+        for (const Level& level : levels) {
+            ImGui::PushStyleColor(ImGuiCol_Text, level.color);
+            ImGui::Checkbox(std::format("{} ({})###{}", level.plural, get_count(level.level), level.name).c_str(), &level.is_visible);
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("Show or hide them in this list");
+            ImGui::SameLine(0.0f, ImGui::GetFontSize());
+        }
+        ImGui::NewLine();
+        ImGui::Separator();
+
+        // They are sorted by level, so this is at most 3 pieces of the list
+        std::vector<std::pair<const dCircuit::Problem*, const Level*>> visible;
+        for (const dCircuit::Problem& problem : this->problems) {
+            const Level& level = *std::find_if(levels.begin(), levels.end(), [&problem](const Level& other) { return other.level == problem.level; });
+            if (level.is_visible) {
+                visible.emplace_back(&problem, &level);
+            }
+        }
+        if (ImGui::BeginChild("##list")) { // So the checkboxes stay at the top
+            if (visible.empty()) {
+                ImGui::TextDisabled("%s", this->problems.empty() ? "No problems" : "Everything is hidden or okay");
             }
             ImGuiListClipper clipper; // Only draws the visible lines, in case there are thousands of problems
-            clipper.Begin(static_cast<int>(problems.size()));
+            clipper.Begin(static_cast<int>(visible.size()));
             while (clipper.Step()) {
                 for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
-                    const dCircuit::Problem& problem = problems[static_cast<std::size_t>(i)];
-                    const bool is_critical = problem.level == dCircuit::ProblemLevel::CRITICAL;
-                    const auto module = this->document.Get_project().modules.find(problem.module_id);
-                    const std::string module_name = module == this->document.Get_project().modules.end() ? "the project" : module->second.name;
-                    const std::string text = std::format("{}: {} (in {})###{}", is_critical ? "Error" : "Warning", problem.message, module_name, i);
-                    ImGui::PushStyleColor(ImGuiCol_Text, is_critical ? ERROR_TEXT_COLOR : WARNING_TEXT_COLOR);
-                    if (ImGui::Selectable(text.c_str()) && module != this->document.Get_project().modules.end()) {
-                        // Open the module and select what is wrong. A broken wire may be invisible, but it can be deleted like this.
-                        dEditor::Selection selection;
-                        if (problem.wire != 0) {
-                            selection.wires.insert(problem.wire);
-                        } else if (problem.component != 0) {
-                            selection.components.insert(problem.component);
-                        }
-                        this->Open_module(problem.module_id);
-                        this->document.Get_editor(problem.module_id).Select(selection);
-                        this->Get_current_tab()->Show_selection();
+                    const auto& [problem, level] = visible[static_cast<std::size_t>(i)];
+                    const auto module = this->document.Get_project().modules.find(problem->module_id);
+                    const bool has_module = module != this->document.Get_project().modules.end();
+                    const std::string text = std::format("{}: {} (in {})###{}", level->name, problem->message, has_module ? module->second.name : "the project", i);
+                    ImGui::PushStyleColor(ImGuiCol_Text, level->color);
+                    if (ImGui::Selectable(text.c_str()) && has_module) {
+                        this->Show_problem(*problem);
                     }
                     ImGui::PopStyleColor();
                 }
             }
         }
+        ImGui::EndChild();
         ImGui::End();
+    }
+
+    // Opens the module and selects what is wrong. A broken wire may be invisible, but it can be deleted like this.
+    void UserInterface::Show_problem(const dCircuit::Problem& problem) {
+        dEditor::Selection selection;
+        if (problem.wire != 0) {
+            selection.wires.insert(problem.wire);
+        } else if (problem.component != 0) {
+            selection.components.insert(problem.component);
+            selection.components.insert(problem.more_components.begin(), problem.more_components.end());
+        }
+        this->Open_module(problem.module_id);
+        this->document.Get_editor(problem.module_id).Select(selection);
+        this->Get_current_tab()->Show_selection();
     }
 
     void UserInterface::Draw_status_bar() {
@@ -1053,6 +1115,7 @@ namespace ui {
         this->modified_since = glfwGetTime();
         this->Stop();
         this->failed_revision = 0;
+        this->started_revision = 0;
         this->tabs.clear();
         this->memories.Close_all();
         this->meters.Reset();

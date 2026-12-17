@@ -666,6 +666,11 @@ How it works:
 - **Make a module from a selection:** the selected parts move into a new module, and an instance of it takes their place. Every signal that crosses the border of the selection becomes one pin, named after the cable label or what it was connected to. Switches, buttons, lamps, displays and module pins stay outside. Undo brings the old parts back, but the new module stays in the library.
 - **Groups** are colored rectangles with a name, to keep a big circuit organized. They change nothing in the simulation. A component belongs to a group if it is completely inside, nothing else is saved. Moving, rotating and copying a group takes its content with it, deleting it only removes the rectangle. Only the title and the edges react to the mouse, the inside is like an empty canvas. Groups can be inside of other groups.
 - **Delete a module:** right-click on it in the library. Its instances disappear from all other modules. If you undo that in one of them, the module comes back, but the other ones need their own undo. A module that is not used anywhere can not be brought back. The main module can not be deleted.
+- **Problems panel:** every problem has a level, and you can hide each level. A click on a line selects everything it is about.
+    - **Error** (red): the circuit can not run. The files of RAMs and ROMs are checked once per second, so a missing one is already visible before the start.
+    - **Warning** (yellow): probably a mistake. Inputs that are not connected, components on top of each other (one line for the whole pile), pins with the same name, a ROM without a file, an empty module that is used, and signals that never settle at the start (chapter 5.5).
+    - **Info** (gray): normal while you are still building. Modules that the main module never needs (also gray in the library), outputs nobody uses, module inputs that do nothing, pins without a name. An unused module only gets this one info. The number in the title of the panel does not count infos.
+    - `circuit/validation` finds the errors and the inputs that are not connected, `circuit/hints` almost everything else.
 - **Sort the pins of a module:** drag them in the properties while nothing is selected, or use the arrows or "Sort by Position". The wires on all instances stay connected.
 
 
@@ -705,7 +710,31 @@ Every milestone ends with something you can try out.
 | **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
 
 
-## 11. Open questions
+## 11. Tests
+
+`make tests` builds and runs all of them in a few seconds. They need no window and no graphics card. `./build/tests Groups` only runs the tests with "Groups" in their name (start it in the folder of the project). On Windows it is `./build/tests.exe`.
+
+| File in `tests/` | What it checks |
+|---|---|
+| `main.cpp` | The simulator: gates, delays, clocks, memories, a small CPU, random circuits against a slow but simple simulator |
+| `component_tests` | Every type of component: limits of its settings, pins, and what it does. Also the list of problems, the tips and the compiler |
+| `circuit_tests` | Pins, connection rules, project files, paths of the wires |
+| `file_tests` | Random projects survive saving and loading, broken files give a message and never a crash, file names for Windows, the examples |
+| `geometry_tests` | Finding, moving, rotating and copying without a mouse, free ways for wires |
+| `editor_tests`, `module_editor_tests` | Building circuits with the mouse, undo, cancelling, selection |
+| `document_tests` | Opening and saving, changes in several modules, random actions of a user |
+| `simulation_tests` | The simulation thread: run, pause, steps, speed, signal meters, tests of modules |
+| `scene_tests` | Which lines, boxes and texts are drawn. The font is replaced with one that only writes down the text |
+| `utility_tests` | Files, log, memory files, errors while building a circuit |
+
+A test is a function that throws an exception if something is wrong. To add one, write the function with `Check(...)` and `Check_equal(...)` from `test_tools.hpp`, and add it to the list at the end of the file.
+
+- **If you find a bug:** first write a test that fails because of it, then repair it. Then it can never come back unnoticed.
+- **Never wait a fixed time** for the simulation thread, because a busy computer can need longer. Use `Wait_until` or `Pause_and_wait`.
+- **Not tested:** the panels (`ui/`), the OpenGL code and the shaders. You have to look at these yourself.
+
+
+## 12. Open questions
 
 Decided:
 

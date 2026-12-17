@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <string_view>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 
@@ -203,5 +205,22 @@ namespace circuit {
             }
         }
         return problems;
+    }
+
+    std::vector<dCircuit::Problem> Merge_problems(const std::vector<dCircuit::Problem>& problems, const std::vector<dCircuit::Problem>& more_problems) {
+        std::vector<dCircuit::Problem> result;
+        std::set<std::tuple<dCircuit::ModuleId, dCircuit::ComponentId, dCircuit::WireId, std::string_view>> known;
+        const auto get_key = [](const dCircuit::Problem& problem) { return std::tuple(problem.module_id, problem.component, problem.wire, std::string_view(problem.message)); };
+        for (const dCircuit::Problem& problem : problems) {
+            known.insert(get_key(problem));
+        }
+        for (const dCircuit::Problem& problem : more_problems) {
+            if (known.insert(get_key(problem)).second) {
+                result.push_back(problem);
+            }
+        }
+        result.insert(result.end(), problems.begin(), problems.end()); // Also if one is there twice, for example for 2 inputs of the same gate
+        std::stable_sort(result.begin(), result.end(), [](const dCircuit::Problem& left, const dCircuit::Problem& right) { return left.level > right.level; });
+        return result;
     }
 }

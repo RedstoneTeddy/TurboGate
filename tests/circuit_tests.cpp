@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <memory>
 #include <random>
@@ -40,36 +39,10 @@ using dCircuit::Project;
 
 namespace {
 
-    // An empty folder which is deleted at the end of the test
-    struct TemporaryFolder {
-        std::filesystem::path path = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}()));
-        TemporaryFolder() { std::filesystem::create_directories(this->path); }
-        ~TemporaryFolder() {
-            std::error_code ignored;
-            std::filesystem::remove_all(this->path, ignored);
-        }
-        TemporaryFolder(const TemporaryFolder&) = delete;
-        TemporaryFolder& operator=(const TemporaryFolder&) = delete;
-    };
-
-    void Write_file(const std::filesystem::path& path, const std::string& text) {
-        std::ofstream(path, std::ios::binary) << text;
-    }
-
     Module& Add_main(Project& project) {
         Module& main = Add_module(project, "Main");
         project.main_module = main.id;
         return main;
-    }
-
-    // Returns the error message, or an empty string if there was no error
-    std::string Get_error(const std::function<void()>& function) {
-        try {
-            function();
-        } catch (const std::exception& e) {
-            return e.what();
-        }
-        return "";
     }
 
     bool Has_problem(const std::vector<dCircuit::Problem>& problems, dCircuit::ProblemLevel level, const std::string& text) {
@@ -139,6 +112,11 @@ namespace {
         Check("Two wires to one input are not allowed", !Get_error([&] { Add_wire(project, main, Output_pin(small), Input_pin(gate, 0)); }).empty());
         Add_wire(project, main, Output_pin(small), Input_pin(instance, inner_input));
         std::vector<dCircuit::Problem> problems = circuit::Find_problems(project, main);
+        const dCircuit::Problem info{INFO, "info", main.id};
+        const dCircuit::Problem error{CRITICAL, "error", main.id};
+        const dCircuit::Problem warning{WARNING, "warning", main.id};
+        const std::vector<dCircuit::Problem> merged = circuit::Merge_problems({info, problems.at(0), problems.at(0)}, {info, warning, error, problems.at(0)});
+        Check("Sorted, and new ones come first", merged.size() == 5 && merged[0].message == "error" && merged[1].message == "warning" && merged[2].level == WARNING && merged[4].message == "info");
         Check("There is only the warning about the second input", problems.size() == 1 && Has_problem(problems, WARNING, "not connected"));
 
         // A wire breaks, because a pin of the module gets wider

@@ -15,6 +15,7 @@ namespace ui {
     const ImVec4 ERROR_TEXT_COLOR = ImVec4(0.8f, 0.1f, 0.1f, 1.0f);
     const ImVec4 READY_TEXT_COLOR = ImVec4(0.0f, 0.5f, 0.2f, 1.0f);
     const ImVec4 WARNING_TEXT_COLOR = ImVec4(0.6f, 0.4f, 0.0f, 1.0f);
+    const ImVec4 INFO_TEXT_COLOR = ImVec4(0.4f, 0.4f, 0.4f, 1.0f);
 
     enum class NumberFormat : std::uint8_t {
         HEXADECIMAL,

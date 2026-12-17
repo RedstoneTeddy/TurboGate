@@ -106,6 +106,7 @@ namespace sim {
             }
         }
 
+        this->unsettled_nodes.clear();
         std::uint64_t evaluations_left = node_count * SETTLE_ROUNDS;
         while (queue_size > 0 && evaluations_left > 0) {
             evaluations_left--;
@@ -121,6 +122,9 @@ namespace sim {
 
             const std::uint64_t changed_bits = new_value ^ this->values[index];
             this->values[index] = new_value;
+            if (evaluations_left < node_count && changed_bits != 0) {
+                this->unsettled_nodes.push_back(index); // Still changing in the very last round
+            }
             for (std::uint32_t i = 0; i < node.reader_count; i++) {
                 const dSim::Reader& reader = this->circuit.readers[node.first_reader + i];
                 if ((changed_bits & reader.mask) != 0 && !this->is_dirty[reader.node]) {
@@ -130,6 +134,12 @@ namespace sim {
                 }
             }
         }
+
+        if (queue_size == 0) {
+            this->unsettled_nodes.clear(); // It was finished just in time
+        }
+        std::sort(this->unsettled_nodes.begin(), this->unsettled_nodes.end());
+        this->unsettled_nodes.erase(std::unique(this->unsettled_nodes.begin(), this->unsettled_nodes.end()), this->unsettled_nodes.end());
 
         // Some circuits never settle (a NOT connected to itself). They just continue in tick 0.
         for (; queue_size > 0; queue_size--) {

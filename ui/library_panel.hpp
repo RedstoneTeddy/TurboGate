@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <unordered_set>
 
 #include "../data_classes/data_circuit.hpp"
 #include "../data_classes/data_editor.hpp"
@@ -15,5 +16,5 @@ namespace ui {
         bool create_module = false;
     };
 
-    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, dCircuit::ModuleId current_module, bool can_edit);
+    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, const std::unordered_set<dCircuit::ModuleId>& unused_modules, dCircuit::ModuleId current_module, bool can_edit);
 }

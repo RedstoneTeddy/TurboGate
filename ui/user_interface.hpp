@@ -55,7 +55,9 @@ namespace ui {
         void Draw_edit_menu();
         void Handle_library();
         void Draw_tabs();
+        void Update_problems();
         void Draw_problems();
+        void Show_problem(const dCircuit::Problem& problem);
         void Draw_status_bar();
         void Draw_open_popup();
         void Draw_save_popup();
@@ -104,6 +106,7 @@ namespace ui {
         sim::Simulation simulation;
         std::function<void()> simulation_action; // What to do with the simulation at the end of this frame
         std::uint64_t failed_revision = 0;       // The simulation could not start with this revision of the project
+        std::uint64_t started_revision = 0;      // The last start was with this one, no matter if it worked
         bool is_full_window = false;             // Only the circuit, without the panels
         bool was_full_window = false;            // In the last frame
         bool full_window_when_ready = false;
@@ -118,6 +121,9 @@ namespace ui {
         dCircuit::ModuleId current_module = 0;
         unsigned int canvas_dock_id = 0;
         unsigned int problems_dock_id = 0;
+        std::vector<dCircuit::Problem> problems; // Of the editor and of the last start
+        std::uint64_t problems_revision = 0;     // They belong to this revision of the project. 0 = they are old
+        double next_file_check = 0.0;
         PropertiesPanel properties;
         TestsPanel tests;
         MemoryPanel memories;

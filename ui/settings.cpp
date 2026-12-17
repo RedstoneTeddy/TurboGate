@@ -27,6 +27,9 @@ namespace ui {
             settings.show_grid = json.value("show_grid", settings.show_grid);
             settings.auto_save = json.value("auto_save", settings.auto_save);
             settings.auto_save_minutes = std::clamp(json.value("auto_save_minutes", settings.auto_save_minutes), 1, MAX_AUTO_SAVE_MINUTES);
+            settings.show_errors = json.value("show_errors", settings.show_errors);
+            settings.show_warnings = json.value("show_warnings", settings.show_warnings);
+            settings.show_infos = json.value("show_infos", settings.show_infos);
             return settings;
         } catch (const std::exception& e) {
             util::Log_warning("ui/settings.cpp", std::string("The settings are broken, using the default ones: ") + e.what());
@@ -42,6 +45,9 @@ namespace ui {
         json["show_grid"] = settings.show_grid;
         json["auto_save"] = settings.auto_save;
         json["auto_save_minutes"] = settings.auto_save_minutes;
+        json["show_errors"] = settings.show_errors;
+        json["show_warnings"] = settings.show_warnings;
+        json["show_infos"] = settings.show_infos;
         std::ofstream file(path, std::ios::binary);
         file << json.dump(4) << "\n";
         if (!file) {

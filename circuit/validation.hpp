@@ -20,4 +20,8 @@ namespace circuit {
     std::vector<dCircuit::ModuleId> Get_used_modules(const dCircuit::Project& project, dCircuit::ModuleId module_id);
 
     std::vector<dCircuit::Problem> Find_problems(const dCircuit::Project& project, const dCircuit::Module& module);
+
+    // Both lists in one, with the real errors first. Problems that are in both of them are only there once.
+    // New ones of "more_problems" are the first ones of their level.
+    std::vector<dCircuit::Problem> Merge_problems(const std::vector<dCircuit::Problem>& problems, const std::vector<dCircuit::Problem>& more_problems);
 }

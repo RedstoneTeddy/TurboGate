@@ -244,7 +244,8 @@ namespace dCircuit {
 
 
     // Something that is wrong with the circuit, shown in the Problems panel
-    enum class ProblemLevel : std::uint8_t {
+    enum class ProblemLevel : std::uint8_t { // Sorted, the worst one is the last
+        INFO,    // Completely normal while you are still building
         WARNING, // The circuit can still run
         CRITICAL // It can not. (Not called ERROR, because windows.h defines a macro with this name)
     };
@@ -255,5 +256,6 @@ namespace dCircuit {
         ModuleId module_id = 0;
         ComponentId component = 0; // 0 = not about a component
         WireId wire = 0;           // 0 = not about a wire
+        std::vector<ComponentId> more_components = {}; // If several components have the same problem, it is only in the list once
     };
 }

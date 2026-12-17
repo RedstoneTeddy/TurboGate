@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <tuple>
 
@@ -82,6 +85,7 @@ namespace sim {
         this->snapshot = dSim::Snapshot{.values = {values.begin(), values.end()}, .memories = {}, .meters = {}};
         this->Forget_meters(); // The ones of the last simulation
         this->Find_meters(finished->project);
+        this->Report_unsettled(finished->simulator->Get_unsettled_nodes());
         this->thread = std::make_unique<SimulationThread>(std::move(finished->simulator));
         this->state = RunState::PAUSED;
         this->start_count++;
@@ -89,6 +93,26 @@ namespace sim {
         this->Set_speed(this->speed);
         if (this->run_when_ready) {
             this->Run();
+        }
+    }
+
+    void Simulation::Report_unsettled(const std::vector<dSim::NodeIndex>& nodes) {
+        if (nodes.empty()) {
+            return;
+        }
+        std::map<dCircuit::ModuleId, std::set<dCircuit::ComponentId>> components;
+        for (const ModuleInstance& instance : this->compiler.Get_instances()) {
+            for (const auto& [component, node] : instance.nodes) {
+                if (std::binary_search(nodes.begin(), nodes.end(), node)) {
+                    components[instance.module_id].insert(component);
+                }
+            }
+        }
+        for (const auto& [module_id, ids] : components) {
+            this->problems.push_back(dCircuit::Problem{
+                dCircuit::ProblemLevel::WARNING, "These signals never settle at the start, for example because a NOT is connected to itself",
+                module_id, *ids.begin(), 0, {std::next(ids.begin()), ids.end()}
+            });
         }
     }
 

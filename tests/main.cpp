@@ -17,7 +17,8 @@
 #include "../test_circuits/parts.hpp"
 #include "test_tools.hpp"
 
-// Run with "make tests". This file tests the simulator, circuit_tests.cpp tests the rest.
+// Run with "make tests". This file tests the simulator itself, test_tools.hpp lists all other files.
+// "./build/tests Groups" only runs the tests with "Groups" in their name.
 
 using circuits::Parts;
 using dSim::NodeKind;
@@ -613,7 +614,7 @@ namespace {
 }
 
 
-int main() {
+int main(int argc, char** argv) {
     std::vector<Test> tests = {
         {"Gates", Test_gates},
         {"Delay", Test_delay},
@@ -633,8 +634,19 @@ int main() {
         {"Mini CPU, bus-wide gates", [] { Test_mini_cpu(true); }},
         {"Random circuits", Test_random_circuits}
     };
-    for (const std::vector<Test>& more_tests : {Get_circuit_tests(), Get_editor_tests(), Get_simulation_tests()}) {
+    for (const std::vector<Test>& more_tests : {
+        Get_utility_tests(), Get_circuit_tests(), Get_component_tests(), Get_file_tests(), Get_geometry_tests(),
+        Get_editor_tests(), Get_module_editor_tests(), Get_document_tests(), Get_scene_tests(), Get_simulation_tests()
+    }) {
         tests.insert(tests.end(), more_tests.begin(), more_tests.end());
+    }
+
+    if (argc > 1) {
+        std::erase_if(tests, [&](const Test& test) { return !test.name.contains(argv[1]); });
+        if (tests.empty()) {
+            std::cout << "There is no test with \"" << argv[1] << "\" in its name" << std::endl;
+            return 1;
+        }
     }
 
     int failed_count = 0;

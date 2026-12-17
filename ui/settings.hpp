@@ -16,6 +16,9 @@ namespace ui {
         bool show_grid = true;
         bool auto_save = false;
         int auto_save_minutes = 5;
+        bool show_errors = true; // In the Problems panel
+        bool show_warnings = true;
+        bool show_infos = true;
         bool operator==(const Settings& other) const = default;
     };
 

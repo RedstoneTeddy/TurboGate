@@ -132,9 +132,12 @@ windows_object = build/windows/$(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(1)))
 #   Logic Gate Simulator   everything except the folders of the other two
 #   tests, benchmark       their own folder, test_circuits/, circuit/, simulation/, editor/ and utilities/
 # tests and benchmark need no window, so they are also linked without OpenGL.
+# The tests also get the part of renderer/ that decides what is drawn (SCENE_SRC). It mentions OpenGL
+# functions, so glad.c is needed too, but nothing of it is ever called there.
 APP_SRC       := $(filter-out ./tests/% ./benchmark/% ./test_circuits/%,$(SRC))
 HEADLESS_SRC  := $(filter ./circuit/% ./simulation/% ./editor/% ./utilities/% ./test_circuits/%,$(SRC))
-TESTS_SRC     := $(filter ./tests/%,$(SRC)) $(HEADLESS_SRC)
+SCENE_SRC     := ./renderer/scene_builder.cpp ./renderer/live_scene.cpp ./renderer/cable_colors.cpp ./renderer/sprites.cpp ./renderer/image.cpp ./glad.c
+TESTS_SRC     := $(filter ./tests/%,$(SRC)) $(HEADLESS_SRC) $(SCENE_SRC)
 BENCHMARK_SRC := $(filter ./benchmark/%,$(SRC)) $(HEADLESS_SRC)
 
 LINUX_OBJECTS   := $(foreach source,$(APP_SRC),$(call linux_object,$(source)))
@@ -149,7 +152,7 @@ ifeq ($(OS),Windows_NT)
 else
   host_object = $(call linux_object,$(1))
   HOST_LINK   = $(LINUX_CC) $(LINUX_CFLAGS)
-  HOST_LIBS   = -lpthread
+  HOST_LIBS   = -ldl -lpthread
   EXE         =
 endif
 TESTS_OBJECTS     := $(foreach source,$(TESTS_SRC),$(call host_object,$(source)))

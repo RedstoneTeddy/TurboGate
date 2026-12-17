@@ -1,0 +1,230 @@
+#include "test_tools.hpp"
+
+#include <algorithm>
+#include <iostream>
+#include <set>
+#include <sstream>
+#include <thread>
+
+#include "../data_classes/data_circuit.hpp"
+#include "../simulation/circuit_builder.hpp"
+#include "../simulation/memory_file.hpp"
+#include "../simulation/meter_recording.hpp"
+#include "../utilities/file_handler.hpp"
+#include "../utilities/log_handler.hpp"
+
+// Tests for utilities/ and for the small parts of simulation/ that work alone
+
+using dSim::NodeKind;
+using sim::Signal;
+
+namespace {
+
+    void Test_files_and_paths() {
+        const TemporaryFolder folder;
+        const std::string special_name = "\xC3\xA4\xC3\xB6\xC3\xBC \xE6\x97\xA5\xE6\x9C\xAC.txt";
+        Check_text("Text after converting it to a path and back", util::Path_to_text(util::Text_to_path(special_name)), special_name);
+
+        const std::string content("a\r\nb\0c\n\xFF", 8); // Nothing of this is allowed to change
+        Write_file(folder.path / util::Text_to_path(special_name), content);
+        Check("The file has the same content", util::Read_file(folder.path / util::Text_to_path(special_name)) == content);
+        Write_file(folder.path / "empty.txt", "");
+        Check("An empty file is no error", util::Read_file(folder.path / "empty.txt").empty());
+        Check_error("Missing file", "missing.txt", [&] { util::Read_file(folder.path / "missing.txt"); });
+
+        Check("The program is in its folder", std::filesystem::is_directory(util::Get_program_folder()));
+        Check("The assets are next to the program", util::Get_asset_path("gates/and.png") == util::Get_program_folder() / "assets" / "gates/and.png");
+        Check("There is a home folder", !util::Get_home_folder().empty());
+
+        #ifndef _WIN32 // Windows does not use argv
+            std::string texts[] = {"program", "first", "with space"};
+            char* arguments[] = {texts[0].data(), texts[1].data(), texts[2].data()};
+            Check("The program itself is not an argument", util::Get_arguments(3, arguments) == std::vector<std::string>{"first", "with space"});
+            Check("No arguments", util::Get_arguments(1, arguments).empty());
+        #endif
+    }
+
+    // Several threads write at the same time, and no line gets mixed up
+    void Test_log() {
+        const TemporaryFolder folder;
+        const std::filesystem::path path = folder.path / "log.txt";
+        util::Open_log(path);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; t++) {
+            threads.emplace_back([t] {
+                for (int i = 0; i < 100; i++) {
+                    util::Log_info("file_" + std::to_string(t), "message " + std::to_string(i));
+                }
+            });
+        }
+        for (std::thread& thread : threads) {
+            thread.join();
+        }
+
+        // Warnings also go to the console
+        std::stringstream console;
+        std::streambuf* old_console = std::cerr.rdbuf(console.rdbuf());
+        util::Log_info("a.cpp", "only for the file");
+        util::Log_warning("b.cpp", "be careful");
+        util::Log_error("c.cpp", "it is broken");
+        std::cerr.rdbuf(old_console);
+        Check("The console has the warning and the error", console.str().contains("be careful") && console.str().contains("it is broken"));
+        Check("The console does not have the information", !console.str().contains("only for the file"));
+
+        std::stringstream text(util::Read_file(path));
+        std::vector<int> next_message(4, 0);
+        int line_count = 0;
+        for (std::string line; std::getline(text, line); line_count++) {
+            for (int t = 0; t < 4; t++) {
+                if (line.contains("[file_" + std::to_string(t) + "]")) {
+                    const std::string expected = " - info - [file_" + std::to_string(t) + "] - message " + std::to_string(next_message[static_cast<std::size_t>(t)]++);
+                    Check("The line is complete: " + line, line.ends_with(expected));
+                }
+            }
+        }
+        Check_equal("Number of lines", static_cast<std::uint64_t>(line_count), 403);
+        Check("Nothing is missing", next_message == std::vector<int>(4, 100));
+    }
+
+    // The names are used in the save files, so a missing or doubled one would destroy projects
+    void Test_names() {
+        const auto check = [](const std::string& what, const auto& names) {
+            std::set<std::string_view> found;
+            for (const std::string_view name : names) {
+                Check(what + " has a name", !name.empty());
+                Check(what + " is only there once: " + std::string(name), found.insert(name).second);
+            }
+        };
+        check("Component type", dCircuit::component_type_names);
+        check("Color", dCircuit::cable_color_names);
+        check("Rotation", dCircuit::rotation_names);
+
+        // These are in the files of the users, so they can never change
+        const auto get_name = [](dCircuit::ComponentType type) { return std::string(dCircuit::component_type_names[std::to_underlying(type)]); };
+        using enum dCircuit::ComponentType;
+        Check_text("AND", get_name(AND), "AND");
+        Check_text("BUFFER", get_name(BUFFER), "BUFFER");
+        Check_text("MERGER", get_name(MERGER), "MERGER");
+        Check_text("CLOCK", get_name(CLOCK), "CLOCK");
+        Check_text("ROM", get_name(ROM), "ROM");
+        Check_text("SWITCH", get_name(SWITCH), "SWITCH");
+        Check_text("METER", get_name(METER), "METER");
+        Check_text("MODULE", get_name(MODULE), "MODULE");
+        Check_text("GROUP", get_name(GROUP), "GROUP");
+        Check_text("MAGENTA", std::string(dCircuit::cable_color_names[std::to_underlying(dCircuit::CableColor::MAGENTA)]), "magenta");
+        Check_text("Rotation up", std::string(dCircuit::rotation_names[std::to_underlying(dCircuit::Rotation::up)]), "up");
+    }
+
+    void Test_bit_masks() {
+        Check_equal("1 bit", dSim::Get_bit_mask(1), 1);
+        Check_equal("8 bits", dSim::Get_bit_mask(8), 0xFF);
+        Check_equal("63 bits", dSim::Get_bit_mask(63), 0x7FFFFFFFFFFFFFFF);
+        Check_equal("64 bits", dSim::Get_bit_mask(64), 0xFFFFFFFFFFFFFFFF);
+        Check("The circuit and the simulator have the same limits", dCircuit::MAX_BIT_WIDTH == dSim::MAX_BIT_WIDTH
+            && dCircuit::MAX_ADDRESS_BITS == dSim::MAX_ADDRESS_BITS && dCircuit::MAX_DELAY == dSim::MAX_DELAY);
+    }
+
+    void Test_memory_files() {
+        const TemporaryFolder folder;
+        const std::filesystem::path path = folder.path / "memory.bin";
+        std::mt19937_64 random(1);
+        for (const int data_bits : {1, 7, 8, 9, 16, 33, 63, 64}) {
+            dSim::MemoryBlock memory{1, 5, data_bits, true, {}};
+            for (int i = 0; i < 32; i++) {
+                memory.words.push_back(random() & dSim::Get_bit_mask(data_bits));
+            }
+            sim::Save_memory_file(path, memory);
+            Check_equal("File size with " + std::to_string(data_bits) + " bits", std::filesystem::file_size(path), sim::Get_memory_file_size(5, data_bits));
+            Check("The content is the same with " + std::to_string(data_bits) + " bits", sim::Load_memory_file(path, 5, data_bits) == memory.words);
+        }
+
+        // The lowest byte comes first, and half a word at the end is okay
+        Write_file(path, "\x01\x02\x03");
+        Check("Bytes are in the right order", sim::Load_memory_file(path, 2, 16) == std::vector<std::uint64_t>{0x0201, 0x0003, 0, 0});
+        Write_file(path, "\xFF\xFF");
+        Check("Bits that do not fit are removed", sim::Load_memory_file(path, 1, 4) == std::vector<std::uint64_t>{0xF, 0xF});
+        Write_file(path, "");
+        Check("An empty file gives only 0", sim::Load_memory_file(path, 1, 8) == std::vector<std::uint64_t>{0, 0});
+
+        Write_file(path, "123");
+        Check_error("3 bytes do not fit into 2 words", "too big", [&] { sim::Load_memory_file(path, 1, 8); });
+        Check_error("Missing file", "missing.bin", [&] { sim::Load_memory_file(folder.path / "missing.bin", 1, 8); });
+        Check_error("Missing folder", "Failed to write", [&] { sim::Save_memory_file(folder.path / "nothing" / "a.bin", dSim::MemoryBlock{1, 1, 8, true, {1, 2}}); });
+
+        Check_text("Size in MiB", sim::Get_memory_size_text(24, 8), "16777216 x 8 bits = 16 MiB");
+        Check_text("Size with half bytes", sim::Get_memory_size_text(3, 5), "8 x 5 bits = 5 B");
+    }
+
+    void Test_meter_views() {
+        sim::MeterRecording recording(5, 100);
+        Check("There is nothing at the start", recording.Get_view(0, 10, 1.0).segments.empty() && recording.Get_view(0, 10, 1.0).known_from == 10);
+        recording.Add(0, 1);
+        recording.Add(0, 2); // The user has changed a switch before the first tick
+        Check("Only the last value of a tick counts", recording.Get_samples().size() == 1 && recording.Get_samples()[0].value == 2);
+        recording.Add(10, 3);
+        recording.Add(20, 4);
+
+        dSim::MeterView view = recording.Get_view(5, 15, 1.0);
+        Check("Node and end", view.node == 5 && view.end_tick == 15 && view.known_from == 0);
+        Check_equal("Segments", view.segments.size(), 2);
+        Check("The first one starts with the view", view.segments[0].tick == 5 && view.segments[0].value == 2 && !view.segments[0].is_busy);
+        Check("The second one starts with the change", view.segments[1].tick == 10 && view.segments[1].value == 3);
+        view = recording.Get_view(50, 60, 1.0);
+        Check("After the last change", view.segments.size() == 1 && view.segments[0].tick == 50 && view.segments[0].value == 4);
+
+        const auto get_views = [&recording](const dSim::MeterRequest& request, std::uint64_t tick) {
+            return sim::Get_meter_views(request, tick, [&recording](dSim::NodeIndex) -> const sim::MeterRecording& { return recording; });
+        };
+        Check_equal("One view for every wanted meter", get_views({{5, 5, 5}, false, 0, 10, 1.0}, 30).size(), 3);
+        Check("Follow shows the newest ticks", get_views({{5}, true, 0, 12, 1.0}, 30).at(0).segments.at(0).tick == 18 && get_views({{5}, true, 0, 12, 1.0}, 30).at(0).end_tick == 30);
+        Check("Follow at the beginning", get_views({{5}, true, 0, 100, 1.0}, 30).at(0).segments.at(0).tick == 0);
+        Check_equal("Nobody knows the future", get_views({{5}, false, 25, 100, 1.0}, 30).at(0).end_tick, 30);
+        view = get_views({{5}, false, 1000, 100, 1.0}, 30).at(0);
+        Check("A view in the future has no length", view.end_tick == 30 && std::all_of(view.segments.begin(), view.segments.end(), [](const auto& segment) { return segment.tick == 30; }));
+    }
+
+    // Wrong circuits have to be noticed when they are built, and not crash later in the simulation
+    void Test_builder_errors() {
+        sim::CircuitBuilder builder;
+        const Signal one = builder.Add_source(1);
+        const Signal byte = builder.Add_source(8);
+        const Signal gate = builder.Add_gate(NodeKind::AND, false, 8);
+        const Signal memory = builder.Add_memory(true, 4, 8);
+        Check_error("0 bits", "Invalid bit width", [&] { builder.Add_source(0); });
+        Check_error("65 bits", "Invalid bit width", [&] { builder.Add_source(65); });
+        Check_error("Merging to 65 bits", "Invalid bit width", [&] { sim::Merge({sim::Repeat(byte, 8), one}); });
+        Check_error("Splitting after the end", "do not exist", [&] { sim::Split(byte, 5, 4); });
+        Check_error("Splitting before the start", "do not exist", [&] { sim::Split(byte, -1); });
+        Check_error("Clock without a period", "half period", [&] { builder.Add_clock(0); });
+        Check_error("A source is not a gate", "Add_gate", [&] { builder.Add_gate(NodeKind::SOURCE, false, 1); });
+        Check_error("No delay", "Invalid delay", [&] { builder.Add_delay(1, 0); });
+        Check_error("Too much delay", "Invalid delay", [&] { builder.Add_delay(1, dSim::MAX_DELAY + 1); });
+        Check_error("No address", "address bits", [&] { builder.Add_memory(true, 0, 8); });
+        Check_error("Too many address bits", "address bits", [&] { builder.Add_memory(true, dSim::MAX_ADDRESS_BITS + 1, 8); });
+        Check_error("Too many words", "too big", [&] { builder.Add_memory(false, 1, 8, {1, 2, 3}); });
+        Check_error("Wrong width", "expected 8", [&] { builder.Connect(gate, {one}); });
+        Check_error("A source has no inputs", "Connect", [&] { builder.Connect(byte, {one}); });
+        Check_error("A RAM needs 3 inputs", "number of inputs", [&] { builder.Connect(memory, {sim::Split(byte, 0, 4)}); });
+        Check_error("Not connected", "no inputs", [&] { builder.Build(); });
+
+        builder.Connect(gate, {byte, byte});
+        builder.Connect(memory, {sim::Split(byte, 0, 4), gate, one});
+        builder.Add_delay(1, 5, {one});
+        builder.Add_meter(1, {one});
+        Check("Now it works", Get_error([&] { builder.Build(); }).empty());
+        Check_equal("Only gates and buffers are counted", static_cast<std::uint64_t>(builder.Get_gate_count()), 2);
+    }
+}
+
+
+std::vector<Test> Get_utility_tests() {
+    return {
+        {"Files and paths", Test_files_and_paths},
+        {"Log", Test_log},
+        {"Names of types and colors", Test_names},
+        {"Bit masks and limits", Test_bit_masks},
+        {"Memory files", Test_memory_files},
+        {"View of a signal meter", Test_meter_views},
+        {"Errors while building a circuit", Test_builder_errors}
+    };
+}

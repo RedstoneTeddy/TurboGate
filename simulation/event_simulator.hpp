@@ -27,6 +27,7 @@ namespace sim {
         std::vector<MeterRecording> Take_meters() override { return std::move(this->meters); }
         std::uint64_t Get_tick() const override { return this->tick; }
         bool Is_settled() const { return this->dirty_count == 0 && this->circuit.clocks.empty() && this->delayed_changes.empty(); } // Nothing can change anymore without Set_source
+        const std::vector<dSim::NodeIndex>& Get_unsettled_nodes() const { return this->unsettled_nodes; } // They never stopped changing in the settle phase
         std::uint64_t Get_evaluation_count() const override { return this->evaluation_count; }
 
     private:
@@ -61,6 +62,7 @@ namespace sim {
         std::vector<std::uint8_t> is_dirty; // One per node, so no node is in the list twice
         std::vector<Change> changes;        // Always has space for all nodes
 
+        std::vector<dSim::NodeIndex> unsettled_nodes; // Sorted
         std::uint64_t tick = 0;
         std::uint64_t next_clock_flip = 0; // The earliest flip of all clocks
         std::uint64_t next_event = 0;      // The earliest clock flip or delayed change

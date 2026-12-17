@@ -651,7 +651,7 @@ namespace {
         document.Update();
         Check("Now Inner is back too", document.Get_project().modules.contains(inner) && document.Get_project().modules.at(inner).components.size() == 1);
         for (const dCircuit::Problem& problem : document.Get_problems()) {
-            Check("There is no error", problem.level == dCircuit::ProblemLevel::WARNING);
+            Check("There is no error", problem.level != dCircuit::ProblemLevel::CRITICAL);
         }
     }
 
