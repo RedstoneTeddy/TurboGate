@@ -1,5 +1,6 @@
 #include "shader.hpp"
 
+#include <array>
 #include <stdexcept>
 
 #include "../utilities/file_handler.hpp"
@@ -7,11 +8,16 @@
 
 // "Library-private" functions
 namespace {
-    GLuint Compile_shader(GLenum type, const std::string& file_name) {
-        const std::string code = util::Read_file(util::Get_asset_path("shaders/" + file_name));
-        const char* code_pointer = code.c_str();
+    std::string Read_code(const std::string& file_name) {
+        return util::Read_file(util::Get_asset_path("shaders/" + file_name));
+    }
+
+    // OpenGL puts the two parts together. "start" can be empty.
+    GLuint Compile_shader(GLenum type, const std::string& file_name, const std::string& start) {
+        const std::string code = Read_code(file_name);
+        const std::array<const char*, 2> parts = {start.c_str(), code.c_str()};
         const GLuint shader = glCreateShader(type);
-        glShaderSource(shader, 1, &code_pointer, nullptr);
+        glShaderSource(shader, static_cast<GLsizei>(parts.size()), parts.data(), nullptr);
         glCompileShader(shader);
 
         GLint success = GL_FALSE;
@@ -32,8 +38,8 @@ namespace {
 namespace render {
 
     Shader::Shader(const std::string& name) : shader_name(name) {
-        const GLuint vertex_shader = Compile_shader(GL_VERTEX_SHADER, name + "_vertex.glsl");
-        const GLuint fragment_shader = Compile_shader(GL_FRAGMENT_SHADER, name + "_fragment.glsl");
+        const GLuint vertex_shader = Compile_shader(GL_VERTEX_SHADER, name + "_vertex.glsl", Read_code("common_vertex.glsl"));
+        const GLuint fragment_shader = Compile_shader(GL_FRAGMENT_SHADER, name + "_fragment.glsl", "");
         this->program = glCreateProgram();
         glAttachShader(this->program, vertex_shader);
         glAttachShader(this->program, fragment_shader);

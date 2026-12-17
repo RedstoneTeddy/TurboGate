@@ -14,12 +14,14 @@ struct Test { // The function throws an exception if something is wrong
     std::function<void()> function;
 };
 
+std::vector<Test> Get_simulator_tests();     // See simulator_tests.cpp
 std::vector<Test> Get_utility_tests();       // See utility_tests.cpp
 std::vector<Test> Get_circuit_tests();       // See circuit_tests.cpp
 std::vector<Test> Get_component_tests();     // See component_tests.cpp
 std::vector<Test> Get_file_tests();          // See file_tests.cpp
 std::vector<Test> Get_geometry_tests();      // See geometry_tests.cpp
 std::vector<Test> Get_editor_tests();        // See editor_tests.cpp
+std::vector<Test> Get_own_module_tests();    // See own_module_tests.cpp
 std::vector<Test> Get_module_editor_tests(); // See module_editor_tests.cpp
 std::vector<Test> Get_document_tests();      // See document_tests.cpp
 std::vector<Test> Get_simulation_tests();    // See simulation_tests.cpp

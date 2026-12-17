@@ -1,6 +1,5 @@
 #include "widgets.hpp"
 
-#include <algorithm>
 #include <array>
 #include <charconv>
 #include <format>
@@ -157,7 +156,7 @@ namespace ui {
         return std::format("{}\n0x{:0{}X}\n0b{:0{}b}", value, value, (bit_width + 3) / 4, value, bit_width);
     }
 
-    std::optional<std::uint64_t> Text_to_value(std::string text) {
+    std::optional<std::uint64_t> Text_to_value(std::string text, int bit_width, std::string& error) {
         std::erase(text, ' ');
         int base = 10;
         if (text.starts_with("0x") || text.starts_with("0X")) {
@@ -168,8 +167,17 @@ namespace ui {
         const char* start = text.data() + (base == 10 ? 0 : 2);
         const char* end = text.data() + text.size();
         std::uint64_t value = 0;
-        const auto [position, error] = std::from_chars(start, end, value, base);
-        return error == std::errc() && position == end ? std::optional(value) : std::nullopt;
+        const auto result = std::from_chars(start, end, value, base);
+        const bool is_huge = result.ec == std::errc::result_out_of_range; // Not even 64 bits are enough
+        if (result.ptr != end || (result.ec != std::errc() && !is_huge)) {
+            error = "Write a number like 12, 0xC or 0b1100";
+            return std::nullopt;
+        }
+        if (is_huge || value > dSim::Get_bit_mask(bit_width)) {
+            error = std::format("The biggest value is {}", dSim::Get_bit_mask(bit_width));
+            return std::nullopt;
+        }
+        return value;
     }
 
     const char* Get_type_name(dCircuit::ComponentType type) {

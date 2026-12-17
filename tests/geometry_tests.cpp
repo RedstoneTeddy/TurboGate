@@ -445,7 +445,8 @@ namespace {
         const ComponentId right = Add_default(module, ComponentType::NOT, {20, 0});
         Add_wire(project, module, Output_pin(left), Input_pin(right));
         const auto find_way = [&] {
-            return editor::Find_free_way(editor::Build_geometry(project, module), module, circuit::Find_pin(project, module, Output_pin(left)).value(), circuit::Find_pin(project, module, Input_pin(right)).value());
+            return editor::Find_free_way(editor::Build_geometry(project, module), module, circuit::Find_pin(project, module, Output_pin(left)).value(),
+                circuit::Find_pin(project, module, Input_pin(right)).value());
         };
         Check("Nothing is in the way, so no corners are needed", find_way().empty());
         Add_default(module, ComponentType::NOT, {10, 0});
@@ -545,7 +546,9 @@ namespace {
 
         // Where everything is
         const dEditor::Geometry content = editor::Build_geometry(project, extracted.content);
-        const auto find_shape = [&content](ComponentId id) { return *std::find_if(content.components.begin(), content.components.end(), [id](const auto& shape) { return shape.id == id; }); };
+        const auto find_shape = [&content](ComponentId id) {
+            return *std::find_if(content.components.begin(), content.components.end(), [id](const auto& shape) { return shape.id == id; });
+        };
         const dEditor::ComponentShape first_input = find_shape(extracted.inputs[0].port);
         const dEditor::ComponentShape second_input = find_shape(extracted.inputs[1].port);
         const dEditor::ComponentShape output = find_shape(extracted.outputs[0].port);
@@ -585,7 +588,8 @@ namespace {
 
         for (int i = 0; i < static_cast<int>(ComponentType::COUNT); i++) {
             const ComponentType type = static_cast<ComponentType>(i);
-            const bool stays = type == ComponentType::SWITCH || type == ComponentType::BUTTON || type == ComponentType::LAMP || type == ComponentType::NUMBER_DISPLAY || dCircuit::Is_module_pin(type);
+            const bool stays = type == ComponentType::SWITCH || type == ComponentType::BUTTON || type == ComponentType::LAMP
+                || type == ComponentType::NUMBER_DISPLAY || dCircuit::Is_module_pin(type);
             Check("What can be moved: " + std::string(dCircuit::component_type_names[static_cast<std::size_t>(i)]), editor::Can_extract(type) == !stays);
         }
     }

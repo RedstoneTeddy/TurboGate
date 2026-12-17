@@ -1,6 +1,5 @@
 #include "library_panel.hpp"
 
-#include <algorithm>
 #include <format>
 #include <string>
 #include <vector>
@@ -45,7 +44,8 @@ namespace {
 
 namespace ui {
 
-    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, const std::unordered_set<dCircuit::ModuleId>& unused_modules, dCircuit::ModuleId current_module, bool can_edit) {
+    LibraryAction Draw_library(const char* title, const dCircuit::Project& project, const std::unordered_set<dCircuit::ModuleId>& unused_modules,
+                               dCircuit::ModuleId current_module, bool can_edit) {
         LibraryAction action;
         if (!ImGui::Begin(title)) {
             ImGui::End();

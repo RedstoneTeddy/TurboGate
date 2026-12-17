@@ -72,7 +72,7 @@ endif
 # -----------------------------------------------------------------------------
 # CC     = the compiler program
 # CFLAGS = options for the compiler:
-#            -O2         optimize the code (faster game at run-time)
+#            -O2         optimize the code (faster program at run-time)
 #            -g          add debug information, so breakpoints work in VS Code
 #            -Wall -Wextra   show useful warnings
 #            -std=c++23  use the C++23 language standard
@@ -118,7 +118,8 @@ SRC         := $(filter-out ./old_project/%,$(call rwildcard,.,*.cpp)) glad.c
 TOTAL_FILES := $(words $(SRC))
 
 # ASSETS = the files the program loads at run-time. If you change one (for example
-# a sprite), the assets folder is copied to output/ again.
+# a sprite), the assets folder is copied to output/ again. The example projects are
+# not in this list, because make can not handle spaces in the names of their files.
 ASSETS := $(foreach type,png ttf glsl,$(call rwildcard,assets,*.$(type)))
 
 # Where does the object file of a source file go?
@@ -136,7 +137,7 @@ windows_object = build/windows/$(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(1)))
 # functions, so glad.c is needed too, but nothing of it is ever called there.
 APP_SRC       := $(filter-out ./tests/% ./benchmark/% ./test_circuits/%,$(SRC))
 HEADLESS_SRC  := $(filter ./circuit/% ./simulation/% ./editor/% ./utilities/% ./test_circuits/%,$(SRC))
-SCENE_SRC     := ./renderer/scene_builder.cpp ./renderer/live_scene.cpp ./renderer/colors.cpp ./renderer/sprites.cpp ./renderer/image.cpp ./glad.c
+SCENE_SRC     := ./renderer/scene_builder.cpp ./renderer/component_painter.cpp ./renderer/live_scene.cpp ./renderer/colors.cpp ./renderer/sprites.cpp ./renderer/image.cpp ./glad.c
 TESTS_SRC     := $(filter ./tests/%,$(SRC)) $(HEADLESS_SRC) $(SCENE_SRC)
 BENCHMARK_SRC := $(filter ./benchmark/%,$(SRC)) $(HEADLESS_SRC)
 

@@ -2,7 +2,6 @@
 
 #include <array>
 #include <format>
-#include <fstream>
 #include <optional>
 #include <stdexcept>
 
@@ -76,19 +75,13 @@ namespace sim {
 
     void Save_memory_file(const std::filesystem::path& file_path, const dSim::MemoryBlock& memory) {
         const std::size_t bytes_per_word = Get_bytes_per_word(memory.data_bits);
-        std::vector<char> bytes;
+        std::string bytes;
         bytes.reserve(memory.words.size() * bytes_per_word);
         for (const std::uint64_t word : memory.words) {
             for (std::size_t i = 0; i < bytes_per_word; i++) {
                 bytes.push_back(static_cast<char>((word >> (8 * i)) & 0xFF));
             }
         }
-
-        std::ofstream file(file_path, std::ios::binary);
-        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        file.close();
-        if (!file) {
-            throw std::runtime_error("Failed to write memory file: " + util::Path_to_text(file_path));
-        }
+        util::Write_file(file_path, bytes);
     }
 }

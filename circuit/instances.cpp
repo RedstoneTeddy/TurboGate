@@ -44,7 +44,9 @@ namespace circuit {
     std::vector<ModuleUser> Find_users(const dCircuit::Project& project, dCircuit::ModuleId module_id) {
         std::vector<ModuleUser> users;
         for (const auto& [id, module] : project.modules) {
-            const auto count = std::count_if(module.components.begin(), module.components.end(), [module_id](const auto& entry) { return dCircuit::Is_instance_of(entry.second, module_id); });
+            const auto count = std::count_if(module.components.begin(), module.components.end(), [module_id](const auto& entry) {
+                return dCircuit::Is_instance_of(entry.second, module_id);
+            });
             if (count > 0) {
                 users.push_back(ModuleUser{id, static_cast<int>(count)});
             }

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <limits>
 #include <utility>
 
 #include "imgui/imgui.h"
@@ -24,8 +23,6 @@ namespace {
     const render::Color SELECTION_FILL = {45, 125, 245, 45};
     const render::Color SELECTED_WIRE_COLOR = {45, 125, 245, 120};
     const render::Color BOX_FILL = {45, 125, 245, 25};
-
-    const char* const CONTEXT_MENU = "context_menu";
 
     void Add_path(render::CanvasScene& scene, const std::vector<GridPos>& path, float thickness, const render::Color& color) {
         for (std::size_t i = 0; i + 1 < path.size(); i++) {
@@ -198,7 +195,12 @@ namespace ui {
             }
         }
         if (can_edit) {
-            this->Draw_context_menu(document, module_editor);
+            const ContextMenuAction action = this->context_menu.Draw(document, module_editor);
+            if (action.open_module != 0) {
+                this->double_clicked_module = action.open_module;
+            }
+            this->wants_to_edit_comment = this->wants_to_edit_comment || action.edit_comment;
+            this->wants_to_make_module = action.make_module;
         }
         this->live_view.Draw_popup(simulation);
 
@@ -276,12 +278,7 @@ namespace ui {
     }
 
     void CanvasTab::Handle_editing(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach) {
-        if (this->has_new_label && !ImGui::IsPopupOpen(CONTEXT_MENU)) { // Before the mouse selects something else
-            this->has_new_label = false;
-            if (!ImGui::IsKeyPressed(ImGuiKey_Escape) && !module_editor.Get_selection().wires.empty()) {
-                module_editor.Set_cable_label(this->cable_label);
-            }
-        }
+        this->context_menu.Use_new_label(module_editor); // Before the mouse selects something else
         if (this->Handle_double_click(module_editor, mouse)) {
             return;
         }
@@ -349,94 +346,7 @@ namespace ui {
         const bool was_selected = (!clicked.components.empty() && selection.components.contains(*clicked.components.begin()))
             || (!clicked.wires.empty() && selection.wires.contains(*clicked.wires.begin()));
         module_editor.Select(was_selected ? dEditor::Selection(selection) : clicked); // If it was selected, the menu is for the whole selection
-        ImGui::OpenPopup(CONTEXT_MENU);
-    }
-
-    void CanvasTab::Draw_context_menu(editor::Document& document, editor::ModuleEditor& module_editor) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f)); // The window of the canvas has none
-        if (ImGui::BeginPopup(CONTEXT_MENU)) {
-            const dEditor::Selection selection = module_editor.Get_selection(); // A copy, because deleting changes it
-            if (selection.components.size() == 1) {
-                const dCircuit::Component& component = module_editor.Get_module().components.at(*selection.components.begin());
-                const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings);
-                if (settings != nullptr && document.Get_project().modules.contains(settings->module_id)) {
-                    if (ImGui::MenuItem("Open Module", "Double-click")) {
-                        this->double_clicked_module = settings->module_id;
-                    }
-                    ImGui::Separator();
-                }
-                if (component.type == dCircuit::ComponentType::COMMENT) {
-                    if (ImGui::MenuItem("Edit Text", "Double-click")) {
-                        this->wants_to_edit_comment = true;
-                    }
-                    ImGui::Separator();
-                }
-                if (const auto* group = std::get_if<dCircuit::GroupSettings>(&component.settings)) {
-                    if (const auto color = Color_palette(group->color)) {
-                        dCircuit::Component new_group = component;
-                        std::get<dCircuit::GroupSettings>(new_group.settings).color = *color;
-                        module_editor.Change_component(new_group);
-                        ImGui::CloseCurrentPopup();
-                    }
-                    ImGui::Separator();
-                }
-            }
-            if (!selection.components.empty()) {
-                if (ImGui::MenuItem("Rotate", "R")) {
-                    module_editor.Rotate();
-                }
-                if (ImGui::MenuItem("Duplicate", "Ctrl+D")) {
-                    module_editor.Start_floating(module_editor.Copy_selected());
-                }
-                if (ImGui::MenuItem("Copy", "Ctrl+C")) {
-                    document.clipboard = module_editor.Copy_selected();
-                }
-                if (ImGui::MenuItem("Cut", "Ctrl+X")) {
-                    document.clipboard = module_editor.Cut_selected();
-                }
-                ImGui::Separator();
-                if (ImGui::MenuItem("Make Module...", "Ctrl+G")) {
-                    this->wants_to_make_module = true;
-                }
-                if (ImGui::MenuItem("Make Group", "Ctrl+Shift+G")) {
-                    module_editor.Make_group();
-                }
-                ImGui::Separator();
-            }
-            if (!selection.wires.empty()) {
-                const dCircuit::Wire wire = module_editor.Get_module().wires.at(*std::min_element(selection.wires.begin(), selection.wires.end()));
-                if (ImGui::IsWindowAppearing()) {
-                    this->cable_label = wire.label;
-                }
-                ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
-                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f); // Otherwise it is white on white
-                const bool pressed_enter = Input_text("Label", this->cable_label, ImGuiInputTextFlags_EnterReturnsTrue);
-                ImGui::PopStyleVar();
-                this->has_new_label = this->has_new_label || ImGui::IsItemEdited();
-                if (pressed_enter) {
-                    ImGui::CloseCurrentPopup();
-                }
-                if (const auto color = Color_palette(wire.color)) {
-                    module_editor.Set_cable_color(*color);
-                    ImGui::CloseCurrentPopup();
-                }
-                ImGui::Separator();
-            }
-            if (!selection.Is_empty()) {
-                if (ImGui::MenuItem("Delete", "Del")) {
-                    module_editor.Delete_selected();
-                }
-            } else {
-                if (ImGui::MenuItem("Paste", "Ctrl+V", false, !document.clipboard.components.empty())) {
-                    module_editor.Start_floating(document.clipboard);
-                }
-                if (ImGui::MenuItem("Select All", "Ctrl+A")) {
-                    module_editor.Select_all();
-                }
-            }
-            ImGui::EndPopup();
-        }
-        ImGui::PopStyleVar();
+        this->context_menu.Open();
     }
 
 
@@ -482,22 +392,7 @@ namespace ui {
     void CanvasTab::Update_camera(editor::ModuleEditor& module_editor) {
         if (this->show_selection_next_frame) {
             this->show_selection_next_frame = false;
-            dEditor::Rectangle area;
-            const dEditor::Selection& selection = module_editor.Get_selection();
-            for (const auto* shapes : {&module_editor.Get_geometry().components, &module_editor.Get_geometry().groups}) {
-                for (const dEditor::ComponentShape& shape : *shapes) {
-                    if (selection.components.contains(shape.id)) {
-                        area.Add(shape.min, shape.max);
-                    }
-                }
-            }
-            for (const dEditor::WireShape& wire : module_editor.Get_geometry().wires) {
-                if (selection.wires.contains(wire.id)) {
-                    for (const GridPos& point : wire.path) {
-                        area.Add(point);
-                    }
-                }
-            }
+            const dEditor::Rectangle area = editor::Get_area(module_editor.Get_geometry(), module_editor.Get_selection());
             if (!area.Is_empty()) {
                 this->keep_fitted = false;
                 this->camera.center = glm::dvec2(To_vec2(area.min) + To_vec2(area.max)) * 0.5;

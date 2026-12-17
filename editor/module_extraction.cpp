@@ -5,7 +5,6 @@
 #include <map>
 #include <set>
 #include <tuple>
-#include <utility>
 
 #include "../circuit/editing.hpp"
 #include "../circuit/pins.hpp"
@@ -204,18 +203,11 @@ namespace editor {
         }
 
         // The pins go to the left and to the right of everything else
-        const dEditor::Geometry geometry = Build_geometry(project, result.content);
-        dEditor::Rectangle area;
-        for (const auto* shapes : {&geometry.components, &geometry.groups}) {
-            for (const dEditor::ComponentShape& shape : *shapes) {
-                area.Add(shape.min, shape.max);
-            }
+        dEditor::Selection everything = {result.components, {}};
+        for (const auto& [id, wire] : result.content.wires) {
+            everything.wires.insert(id);
         }
-        for (const dEditor::WireShape& shape : geometry.wires) {
-            for (const GridPos& point : shape.path) {
-                area.Add(point);
-            }
-        }
+        const dEditor::Rectangle area = Get_area(Build_geometry(project, result.content), everything);
         std::set<std::string> used_names;
         Add_ports(result.content, inputs, true, area.min.x - PORT_SPACE - PORT_WIDTH, used_names, result.inputs);
         Add_ports(result.content, outputs, false, area.max.x + PORT_SPACE, used_names, result.outputs);
@@ -232,16 +224,7 @@ namespace editor {
 
     ComponentId Insert_extracted_module(const Project& project, Module& module, const ExtractedModule& extracted, dCircuit::ModuleId new_module) {
         // The middle of the old components
-        dEditor::Rectangle area;
-        const dEditor::Geometry geometry = Build_geometry(project, module);
-        for (const auto* shapes : {&geometry.components, &geometry.groups}) {
-            for (const dEditor::ComponentShape& shape : *shapes) {
-                if (extracted.components.contains(shape.id)) {
-                    area.Add(shape.min, shape.max);
-                }
-            }
-        }
-
+        const dEditor::Rectangle area = Get_area(Build_geometry(project, module), dEditor::Selection{extracted.components, {}});
         Delete_selection(module, dEditor::Selection{extracted.components, {}});
 
         Component instance;

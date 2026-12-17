@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "../data_classes/data_circuit.hpp"
 
 namespace circuits {

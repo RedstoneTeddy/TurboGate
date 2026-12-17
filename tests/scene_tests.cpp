@@ -44,7 +44,8 @@ namespace {
 namespace render {
     Font::Font(const std::string&) {}
     Font::~Font() = default;
-    void Font::Add_text(std::vector<GlyphInstance>& output, const std::string& text, glm::vec2 pos, float text_size, TextAlignment, const Color& color, float max_width, Rotation rotation) const {
+    void Font::Add_text(std::vector<GlyphInstance>& output, const std::string& text, glm::vec2 pos, float text_size, TextAlignment, const Color& color,
+        float max_width, Rotation rotation) const {
         if (!text.empty()) {
             Get_drawn_texts().push_back(DrawnText{text, pos, max_width, rotation});
             output.push_back(GlyphInstance{pos, glm::vec2(text_size), {}, {}, color, static_cast<std::uint32_t>(rotation)});
@@ -141,7 +142,8 @@ namespace {
         Add_component(main, ComponentType::CONSTANT, {80, 0}, dCircuit::ConstantSettings{8, 200});
         Add_component(main, ComponentType::SPLITTER, {80, 10}, dCircuit::CableSettings{{4, 1}});
         bench.Build();
-        for (const std::string text : {"Adder #1", "Low (Adder) #2", "Number A", "Sum", "10 ticks", "Wait (20 ticks)", "Stack (RAM 1024 x 16)", "ROM 16 x 8", "address", "data out", "200", "0-3", "4"}) {
+        for (const std::string text : {"Adder #1", "Low (Adder) #2", "Number A", "Sum", "10 ticks", "Wait (20 ticks)", "Stack (RAM 1024 x 16)", "ROM 16 x 8",
+            "address", "data out", "200", "0-3", "4"}) {
             Check("The text \"" + text + "\" is there", Find_text(text) != nullptr);
         }
 
@@ -299,7 +301,8 @@ namespace {
             for (const render::LineInstance& line : scene.lines) {
                 if (line.start.y == line.end.y) {
                     Check("The line starts at the pin", line.start.x == 0.0f && line.end.x >= 0.5f && horizontal_lines.insert(line.start.y).second);
-                    Check("Only the one in the middle is longer", (line.end.x > 0.5f) == (line.start.y == 2.0f || line.start.y == static_cast<float>(circuit::Get_size(bench.project, bench.main.components.at(id)).y) * 0.5f));
+                    Check("Only the one in the middle is longer", (line.end.x > 0.5f) == (line.start.y == 2.0f
+                        || line.start.y == static_cast<float>(circuit::Get_size(bench.project, bench.main.components.at(id)).y) * 0.5f));
                 } else {
                     back_top = std::min({back_top, line.start.y, line.end.y});
                     back_bottom = std::max({back_bottom, line.start.y, line.end.y});
@@ -332,7 +335,8 @@ namespace {
         const dCircuit::WireId first = Add_wire(bench.project, bench.main, Output_pin(source), Input_pin(top), {{10, 1}, {10, -30}, {35, -30}, {35, 1}});
         bench.main.wires.at(first).label = "Far";
         render::CanvasScene scene = bench.Build();
-        Check("The label is above the longest horizontal piece", Find_text("Far")->pos.x == 22.5f && Find_text("Far")->pos.y < -30.0f && Find_text("Far")->pos.y > -31.0f && Find_text("Far")->max_width == 25.0f);
+        Check("The label is above the longest horizontal piece", Find_text("Far")->pos.x == 22.5f && Find_text("Far")->pos.y < -30.0f
+            && Find_text("Far")->pos.y > -31.0f && Find_text("Far")->max_width == 25.0f);
         Check("The bounds contain the wire", scene.min.y == -30.0f && scene.max.x == 44.0f && scene.max.y == 22.0f);
         Check_equal("No dot at a corner", scene.pins.size(), 3);
 
@@ -405,7 +409,8 @@ namespace {
                 float kind = 1.0f;
                 for (const auto* shapes : {&part->groups, &part->shapes, &part->pins}) {
                     for (const render::ShapeInstance& shape : *shapes) {
-                        content.insert({kind, shape.pos.x, shape.pos.y, shape.size.x, shape.size.y, shape.corner_radius, static_cast<float>(shape.fill_color.r), static_cast<float>(shape.fill_color.a)});
+                        content.insert({kind, shape.pos.x, shape.pos.y, shape.size.x, shape.size.y, shape.corner_radius, static_cast<float>(shape.fill_color.r),
+                            static_cast<float>(shape.fill_color.a)});
                     }
                     kind += 1.0f;
                 }
@@ -428,7 +433,8 @@ namespace {
             std::vector<dCircuit::PinInfo> inputs;
             for (int i = 0; i < 15; i++) {
                 const ComponentType type = static_cast<ComponentType>(random() % std::to_underlying(ComponentType::COUNT));
-                const ComponentId id = bench.Add(type, {static_cast<int>(random() % 100), static_cast<int>(random() % 100)}, random() % 2 == 0 ? "Name" : "", static_cast<Rotation>(random() % 4));
+                const ComponentId id = bench.Add(type, {static_cast<int>(random() % 100), static_cast<int>(random() % 100)}, random() % 2 == 0 ? "Name" : "",
+                    static_cast<Rotation>(random() % 4));
                 for (const dCircuit::PinInfo& pin : circuit::Get_pins(bench.project, bench.main.components.at(id))) {
                     (pin.ref.direction == dCircuit::PinDirection::INPUT ? inputs : outputs).push_back(pin);
                 }
@@ -486,7 +492,9 @@ namespace {
             const render::CanvasScene off = build(type, 0, 1);
             const render::CanvasScene on = build(type, 1, 1);
             const bool looks_different = type == ComponentType::NUMBER_DISPLAY
-                || !std::equal(off.shapes.begin(), off.shapes.end(), on.shapes.begin(), on.shapes.end(), [](const auto& a, const auto& b) { return Is_same(a.fill_color, b.fill_color) && a.pos == b.pos; });
+                || !std::equal(off.shapes.begin(), off.shapes.end(), on.shapes.begin(), on.shapes.end(), [](const auto& a, const auto& b) {
+                    return Is_same(a.fill_color, b.fill_color) && a.pos == b.pos;
+                });
             Check(name + " looks different when it is on", looks_different);
         }
         build(ComponentType::NUMBER_DISPLAY, 123, 8);

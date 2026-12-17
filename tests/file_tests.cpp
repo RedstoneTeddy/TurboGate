@@ -163,7 +163,7 @@ namespace {
     void Test_file_names() {
         const TemporaryFolder folder;
         Project project;
-        const std::vector<std::string> names = {"", "CON", "con", "nul", "Aux", "ALU", "alu", "Alu", "a/b", "a\\b", "a:b", "a_b", "../evil", ".", "..", " ", "x.json",
+        const std::vector<std::string> names = {"", "CON", "con", "nul", "Aux", "COM1", "lpt9", "ALU", "alu", "Alu", "a/b", "a\\b", "a:b", "a_b", "../evil", ".", "..", " ", "x.json",
                                                 "\xC3\xA4", "\xC3\xB6", std::string(300, 'x'), std::string(300, 'x') + "y", "ALU"};
         for (const std::string& name : names) {
             project.main_module = Add_module(project, name).id;
@@ -178,10 +178,26 @@ namespace {
             Check("Only once, also on Windows: " + path, found.insert(lower).second);
             Check("Not too long: " + path, path.size() < 120);
             const std::string name = std::filesystem::path(lower).stem().string();
-            Check("Windows allows this name: " + path, name != "con" && name != "nul" && name != "aux" && name != "prn" && !name.empty());
+            Check("Windows allows this name: " + path, name != "con" && name != "nul" && name != "aux" && name != "prn" && name != "com1" && name != "lpt9" && !name.empty());
         }
         Check_equal("Number of files", found.size(), names.size() + 1);
         Check("Nothing is outside of the folder", !std::filesystem::exists(folder.path.parent_path() / "evil.json") && !std::filesystem::exists(folder.path / "evil.json"));
+    }
+
+    // On Windows, "ALU.json" and "alu.json" are the same file. Cleaning up the old one must not delete the new one.
+    void Test_rename_letter_case() {
+        const TemporaryFolder folder;
+        Project project = circuits::Create_counter_project().project;
+        Module& module = Add_module(project, "ALU");
+        circuit::Save_project(project, folder.path);
+        module.name = "alu";
+        circuit::Save_project(project, folder.path);
+        Check("Nothing is lost", circuit::Load_project(folder.path) == project);
+        Check_equal("Number of files", Read_folder(folder.path).size(), project.modules.size() + 1);
+        module.name = "Adder";
+        circuit::Save_project(project, folder.path);
+        Check("Nothing is lost with a really new name", circuit::Load_project(folder.path) == project);
+        Check_equal("The old file is gone", Read_folder(folder.path).size(), project.modules.size() + 1);
     }
 
     // Every mistake in a file gives a message, and the message contains the name of the file
@@ -208,12 +224,16 @@ namespace {
             const std::size_t pos = text.find(old_text);
             Check("The test is right: " + old_text, pos != std::string::npos);
             text.replace(pos, old_text.size(), new_text);
-            in_project ? write(text, good_module) : write(good_project, text);
+            if (in_project) {
+                write(text, good_module);
+            } else {
+                write(good_project, text);
+            }
             Check_error(old_text + " -> " + new_text, error, [&] { circuit::Load_project(folder.path); });
             Check_error("The file is in the message", in_project ? "project.json" : "Main.json", [&] { circuit::Load_project(folder.path); });
         };
         check(true, "\"format_version\": 5", "\"format_version\": 6", "newer version");
-        check(true, "\"format_version\": 5", "\"format_version\": 0", "newer version");
+        check(true, "\"format_version\": 5", "\"format_version\": 0", "Invalid format version");
         check(true, "\"format_version\": 5, ", "", "format_version");
         check(true, "0000000000000001", "0000000000000002", "main module does not exist");
         check(true, "0000000000000001", "1", "Invalid module id");
@@ -356,6 +376,7 @@ std::vector<Test> Get_file_tests() {
         {"Random projects: save and load", Test_random_save_and_load},
         {"Small changes in the files", Test_small_changes},
         {"Names of the files", Test_file_names},
+        {"Only upper and lower case of a name changes", Test_rename_letter_case},
         {"Broken files", Test_broken_files},
         {"Randomly damaged files", Test_damaged_files},
         {"Saving does not work", Test_failed_save},

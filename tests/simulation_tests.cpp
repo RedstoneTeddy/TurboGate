@@ -45,15 +45,24 @@ namespace {
         }
     }
 
-    // Returns false if the circuit can not run
-    // The simulation thread first finishes the ticks it is doing right now, and on a slow computer this can take a while.
-    // It does all commands in their order, so if it has answered this one, the pause before it is done too.
+    // Without waiting a fixed time, because a busy computer can need longer.
+    // The simulation thread does all commands in their order, so if it has answered the second one, the pause is done too.
     void Pause_and_wait(sim::Simulation& simulation) {
         simulation.Pause();
         Get_error([&] { simulation.Copy_memory(dSim::ZERO_NODE); }); // The answer is an error, but this does not matter
-        Wait(simulation, 20); // For the newest values
+
+        // The next values can still be from before the pause, but not the ones after them.
+        // Every new request for the signal meters gives new values, also while it is paused.
+        for (std::uint64_t i = 1; i <= 2; i++) {
+            simulation.Watch_meters(dSim::MeterRequest{});
+            simulation.Watch_meters(dSim::MeterRequest{.nodes = {}, .tick_count = i});
+            Wait_until("the values after the pause", simulation, [&, old_revision = simulation.Get_values_revision()] {
+                return simulation.Get_values_revision() != old_revision;
+            });
+        }
     }
 
+    // Returns false if the circuit can not run
     bool Start(sim::Simulation& simulation, const dCircuit::Project& project) {
         simulation.Start(project, "");
         Check("it is starting", simulation.Get_state() == RunState::STARTING && !simulation.Is_active() && !simulation.Can_edit());
@@ -480,7 +489,9 @@ namespace {
     void Test_unsettled() {
         const auto find = [](const sim::Simulation& simulation) {
             std::vector<dCircuit::Problem> found;
-            std::copy_if(simulation.Get_problems().begin(), simulation.Get_problems().end(), std::back_inserter(found), [](const auto& problem) { return problem.message.contains("never settle"); });
+            std::copy_if(simulation.Get_problems().begin(), simulation.Get_problems().end(), std::back_inserter(found), [](const auto& problem) {
+                return problem.message.contains("never settle");
+            });
             return found;
         };
         sim::Simulation simulation;
@@ -504,7 +515,8 @@ namespace {
             last = gate;
         }
         Check("it still runs", Start(simulation, project));
-        Check("only one line, with the right gate", find(simulation).size() == 1 && find(simulation)[0].module_id == inner.id && find(simulation)[0].component == loop && find(simulation)[0].more_components.empty());
+        Check("only one line, with the right gate", find(simulation).size() == 1 && find(simulation)[0].module_id == inner.id
+            && find(simulation)[0].component == loop && find(simulation)[0].more_components.empty());
         Check("it is only a warning", find(simulation)[0].level == dCircuit::ProblemLevel::WARNING);
 
         // All gates of a longer loop

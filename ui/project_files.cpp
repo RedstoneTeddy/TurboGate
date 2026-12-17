@@ -64,7 +64,10 @@ namespace ui {
 
     void ProjectFiles::Open_last_project() {
         const std::vector<std::filesystem::path> folders = this->recent_projects; // A copy, because opening one changes the list
-        const auto last = std::find_if(folders.begin(), folders.end(), [](const std::filesystem::path& folder) { return std::filesystem::exists(folder / "project.json"); });
+        const auto last = std::find_if(folders.begin(), folders.end(), [](const std::filesystem::path& folder) {
+            std::error_code ignored; // For example a folder on a USB stick that is not there anymore
+            return std::filesystem::exists(folder / "project.json", ignored);
+        });
         if (last == folders.end()) {
             this->Open_project(Get_example_path(), true);
             return;

@@ -41,10 +41,16 @@ namespace util {
         std::ofstream file(new_path, std::ios::binary);
         file << content;
         file.close();
-        if (!file) {
-            throw std::runtime_error("Failed to write the file " + Path_to_text(new_path));
+
+        std::error_code error;
+        if (file) {
+            std::filesystem::rename(new_path, file_path, error);
         }
-        std::filesystem::rename(new_path, file_path);
+        if (!file || error) {
+            std::error_code ignored;
+            std::filesystem::remove(new_path, ignored);
+            throw std::runtime_error("Failed to write the file " + Path_to_text(file_path) + (error ? ": " + error.message() : ""));
+        }
     }
 
     std::filesystem::path Get_program_folder() {

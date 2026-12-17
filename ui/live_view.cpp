@@ -231,12 +231,7 @@ namespace ui {
             const bool pressed_enter = Input_text("##value", this->value_text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
             ImGui::SameLine();
             if (ImGui::Button("OK") || pressed_enter) {
-                const std::optional<std::uint64_t> value = Text_to_value(this->value_text);
-                if (!value) {
-                    this->value_error = "Write a number like 12, 0xC or 0b1100";
-                } else if (*value > dSim::Get_bit_mask(this->edited_width)) {
-                    this->value_error = std::format("The biggest value is {}", dSim::Get_bit_mask(this->edited_width));
-                } else {
+                if (const auto value = Text_to_value(this->value_text, this->edited_width, this->value_error)) {
                     simulation.Set_source(this->edited_node, *value);
                     ImGui::CloseCurrentPopup();
                 }

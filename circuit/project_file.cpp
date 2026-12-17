@@ -1,37 +1,24 @@
 #include "project_file.hpp"
 
 #include <algorithm>
-#include <array>
 #include <format>
 #include <map>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <vector>
-
-#include "json.hpp"
 
 #include "../utilities/file_handler.hpp"
 #include "editing.hpp"
+#include "module_json.hpp"
 #include "sorting.hpp"
-#include "validation.hpp"
 
 using dCircuit::ComponentType;
-using Json = nlohmann::ordered_json; // Keeps the order, so the files are easier to read
+using Json = nlohmann::ordered_json;
 
 // "Library-private" functions
 namespace {
-    // Increase this when the format changes, and still support the old versions in Upgrade_project
-    //   1: the first one
-    //   2: a RAM has no clock, a Button always has 1 bit, no module pins in the main module, cables can have a label and a color
-    //   3: modules can have tests
-    //   4: groups
-    //   5: comments
-    const int FORMAT_VERSION = 5;
-
-    // Files
     std::string Read_text(const std::filesystem::path& path) {
         const std::optional<std::string> text = util::Try_read_file(path);
         if (!text) {
@@ -62,7 +49,11 @@ namespace {
             std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             return text;
         };
-        const std::set<std::string> forbidden = {"", "con", "prn", "aux", "nul"};
+        static const std::set<std::string> forbidden = {
+            "", "con", "prn", "aux", "nul",
+            "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+            "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"
+        };
         if (forbidden.contains(to_lower(name)) || used_names.contains(to_lower(name))) {
             name += std::format("_{:016x}", module.id);
         }
@@ -72,295 +63,35 @@ namespace {
 
 
 
-    // Small converters
-    std::string Module_id_to_text(dCircuit::ModuleId id) {
-        return std::format("{:016x}", id);
-    }
-
-    dCircuit::ModuleId Text_to_module_id(const std::string& text) {
-        if (text.size() != 16 || text.find_first_not_of("0123456789abcdef") != std::string::npos) {
-            throw std::runtime_error("Invalid module id: " + text);
+    // Which module files did the last save create?
+    std::vector<std::string> Read_old_file_names(const std::filesystem::path& project_path) {
+        if (!std::filesystem::exists(project_path)) {
+            return {};
         }
-        return std::stoull(text, nullptr, 16);
-    }
-
-    template <typename Enum, std::size_t COUNT>
-    Enum Text_to_enum(const std::string& text, const std::array<std::string_view, COUNT>& names) {
-        const auto found = std::find(names.begin(), names.end(), text);
-        if (found == names.end()) {
-            throw std::runtime_error("Unknown name: " + text);
-        }
-        return static_cast<Enum>(found - names.begin());
-    }
-
-    Json Pos_to_json(const dCircuit::GridPos& pos) {
-        return Json::array({pos.x, pos.y});
-    }
-
-    dCircuit::GridPos Json_to_pos(const Json& json) {
-        return dCircuit::GridPos{json.at(0).get<int>(), json.at(1).get<int>()};
-    }
-
-
-
-    // Settings: every type needs one function to save and one to load
-    void Save_settings(Json& json, const dCircuit::GateSettings& settings) {
-        json["bit_width"] = settings.bit_width;
-        json["input_count"] = settings.input_count;
-        if (settings.delay != 1) {
-            json["delay"] = settings.delay;
-        }
-    }
-    void Load_settings(const Json& json, dCircuit::GateSettings& settings) {
-        json.at("bit_width").get_to(settings.bit_width);
-        json.at("input_count").get_to(settings.input_count);
-        if (json.contains("delay")) {
-            json.at("delay").get_to(settings.delay);
+        try {
+            std::vector<std::string> file_names;
+            Json::parse(Read_text(project_path)).at("module_files").get_to(file_names);
+            std::for_each(file_names.begin(), file_names.end(), Check_file_name);
+            return file_names;
+        } catch (const std::exception&) {
+            return {}; // The old file is broken. Then we just do not clean up.
         }
     }
 
-    void Save_settings(Json& json, const dCircuit::CableSettings& settings) {
-        json["part_widths"] = settings.part_widths;
-    }
-    void Load_settings(const Json& json, dCircuit::CableSettings& settings) {
-        json.at("part_widths").get_to(settings.part_widths);
-    }
-
-    void Save_settings(Json& json, const dCircuit::ConstantSettings& settings) {
-        json["bit_width"] = settings.bit_width;
-        json["value"] = settings.value;
-    }
-    void Load_settings(const Json& json, dCircuit::ConstantSettings& settings) {
-        json.at("bit_width").get_to(settings.bit_width);
-        json.at("value").get_to(settings.value);
-    }
-
-    void Save_settings(Json& json, const dCircuit::ClockSettings& settings) {
-        json["half_period"] = settings.half_period;
-    }
-    void Load_settings(const Json& json, dCircuit::ClockSettings& settings) {
-        json.at("half_period").get_to(settings.half_period);
-    }
-
-    void Save_settings(Json& json, const dCircuit::MemorySettings& settings) {
-        json["address_bits"] = settings.address_bits;
-        json["data_bits"] = settings.data_bits;
-        json["file_path"] = settings.file_path;
-    }
-    void Load_settings(const Json& json, dCircuit::MemorySettings& settings) {
-        json.at("address_bits").get_to(settings.address_bits);
-        json.at("data_bits").get_to(settings.data_bits);
-        json.at("file_path").get_to(settings.file_path);
-    }
-
-    void Save_settings(Json& json, const dCircuit::InteractionSettings& settings) {
-        json["bit_width"] = settings.bit_width;
-    }
-    void Load_settings(const Json& json, dCircuit::InteractionSettings& settings) {
-        json.at("bit_width").get_to(settings.bit_width);
-    }
-
-    void Save_settings(Json& json, const dCircuit::PortSettings& settings) {
-        json["bit_width"] = settings.bit_width;
-        json["order"] = settings.order;
-    }
-    void Load_settings(const Json& json, dCircuit::PortSettings& settings) {
-        json.at("bit_width").get_to(settings.bit_width);
-        json.at("order").get_to(settings.order);
-    }
-
-    void Save_settings(Json& json, const dCircuit::ModuleSettings& settings) {
-        json["module"] = Module_id_to_text(settings.module_id);
-    }
-    void Load_settings(const Json& json, dCircuit::ModuleSettings& settings) {
-        settings.module_id = Text_to_module_id(json.at("module").get<std::string>());
-    }
-
-    void Save_settings(Json& json, const dCircuit::GroupSettings& settings) {
-        json["width"] = settings.width;
-        json["height"] = settings.height;
-        json["color"] = dCircuit::cable_color_names[std::to_underlying(settings.color)];
-    }
-    void Load_settings(const Json& json, dCircuit::GroupSettings& settings) {
-        json.at("width").get_to(settings.width);
-        json.at("height").get_to(settings.height);
-        settings.color = Text_to_enum<dCircuit::CableColor>(json.at("color").get<std::string>(), dCircuit::cable_color_names);
-    }
-
-    void Save_settings(Json&, const dCircuit::CommentSettings&) {} // The text is the label
-    void Load_settings(const Json&, dCircuit::CommentSettings&) {}
-
-
-
-    // Components and wires
-    Json Component_to_json(const dCircuit::Component& component) {
-        Json json;
-        json["id"] = component.id;
-        json["type"] = dCircuit::component_type_names[std::to_underlying(component.type)];
-        json["pos"] = Pos_to_json(component.pos);
-        json["rotation"] = dCircuit::rotation_names[std::to_underlying(component.rotation)];
-        json["label"] = component.label;
-        std::visit([&json](const auto& settings) { Save_settings(json, settings); }, component.settings);
-        return json;
-    }
-
-    dCircuit::Component Json_to_component(const Json& json) {
-        dCircuit::Component component;
-        json.at("id").get_to(component.id);
-        component.type = Text_to_enum<dCircuit::ComponentType>(json.at("type").get<std::string>(), dCircuit::component_type_names);
-        component.pos = Json_to_pos(json.at("pos"));
-        component.rotation = Text_to_enum<dCircuit::Rotation>(json.at("rotation").get<std::string>(), dCircuit::rotation_names);
-        json.at("label").get_to(component.label);
-        component.settings = circuit::Get_default_settings(component.type);
-        std::visit([&json](auto& settings) { Load_settings(json, settings); }, component.settings);
-        return component;
-    }
-
-    Json Wire_to_json(const dCircuit::Wire& wire) {
-        Json json;
-        json["id"] = wire.id;
-        json["from"] = Json::array({wire.from.component, wire.from.pin});
-        json["to"] = Json::array({wire.to.component, wire.to.pin});
-        json["bend_points"] = Json::array();
-        for (const dCircuit::GridPos& point : wire.bend_points) {
-            json["bend_points"].push_back(Pos_to_json(point));
-        }
-        if (!wire.label.empty()) {
-            json["label"] = wire.label;
-        }
-        if (wire.color != dCircuit::CableColor::NONE) {
-            json["color"] = dCircuit::cable_color_names[std::to_underlying(wire.color)];
-        }
-        return json;
-    }
-
-    dCircuit::Wire Json_to_wire(const Json& json) {
-        dCircuit::Wire wire;
-        json.at("id").get_to(wire.id);
-        wire.from = circuit::Output_pin(json.at("from").at(0).get<dCircuit::ComponentId>(), json.at("from").at(1).get<std::uint32_t>());
-        wire.to = circuit::Input_pin(json.at("to").at(0).get<dCircuit::ComponentId>(), json.at("to").at(1).get<std::uint32_t>());
-        for (const Json& point : json.at("bend_points")) {
-            wire.bend_points.push_back(Json_to_pos(point));
-        }
-        if (json.contains("label")) {
-            json.at("label").get_to(wire.label);
-        }
-        if (json.contains("color")) {
-            wire.color = Text_to_enum<dCircuit::CableColor>(json.at("color").get<std::string>(), dCircuit::cable_color_names);
-        }
-        return wire;
-    }
-
-
-
-    // The content of a json list, with every entry in its own line
-    std::string Join_lines(const std::vector<std::string>& lines, std::size_t indent) {
-        std::string text;
-        for (const std::string& line : lines) {
-            text += (text.empty() ? "\n" : ",\n") + std::string(indent, ' ') + line;
-        }
-        return text;
-    }
-
-
-
-    // Tests
-    std::string Test_to_text(const dCircuit::ModuleTest& test) {
-        std::vector<std::string> steps;
-        for (const dCircuit::TestStep& step : test.steps) { // One line per step: [pin, value], [pin, value]...
-            Json values = Json::array();
-            for (const auto& [port, value] : step.values) {
-                values.push_back(Json::array({port, value}));
+    // Removes the files of modules which were renamed or deleted, but only files we created ourselves
+    void Remove_old_files(const std::filesystem::path& modules_folder, const std::vector<std::string>& old_files, const std::map<std::string, std::string>& new_files) {
+        for (const std::string& old_file : old_files) {
+            if (new_files.contains(old_file)) {
+                continue;
             }
-            steps.push_back(values.dump());
-        }
-        const std::string lines = steps.empty() ? "" : Join_lines(steps, 12) + "\n        ";
-        return "{\"name\": " + Json(test.name).dump() + ", \"ticks_per_step\": " + std::to_string(test.ticks_per_step) + ", \"steps\": [" + lines + "]}";
-    }
-
-    dCircuit::ModuleTest Json_to_test(const Json& json) {
-        dCircuit::ModuleTest test;
-        json.at("name").get_to(test.name);
-        json.at("ticks_per_step").get_to(test.ticks_per_step);
-        for (const Json& step_json : json.at("steps")) {
-            dCircuit::TestStep step;
-            for (const Json& value : step_json) {
-                step.values[value.at(0).get<dCircuit::ComponentId>()] = value.at(1).get<std::uint64_t>();
-            }
-            test.steps.push_back(std::move(step));
-        }
-        return test;
-    }
-
-
-
-    // Modules
-    std::string Module_to_text(const dCircuit::Module& module) {
-        // Sorted and one line each, so git only shows the lines that really changed
-        std::vector<std::string> components;
-        for (const dCircuit::Component* component : circuit::Sort_by_id(module.components)) {
-            components.push_back(Component_to_json(*component).dump());
-        }
-        std::vector<std::string> wires;
-        for (const dCircuit::Wire* wire : circuit::Sort_by_id(module.wires)) {
-            wires.push_back(Wire_to_json(*wire).dump());
-        }
-        std::vector<std::string> tests; // In the order of the user
-        for (const dCircuit::ModuleTest& test : module.tests) {
-            tests.push_back(Test_to_text(test));
-        }
-
-        std::string text = "{\n";
-        text += "    \"format_version\": " + std::to_string(FORMAT_VERSION) + ",\n";
-        text += "    \"id\": \"" + Module_id_to_text(module.id) + "\",\n";
-        text += "    \"name\": " + Json(module.name).dump() + ",\n";
-        text += "    \"next_id\": " + std::to_string(module.next_id) + ",\n";
-        text += "    \"components\": [" + Join_lines(components, 8) + "\n    ],\n";
-        text += "    \"wires\": [" + Join_lines(wires, 8) + "\n    ],\n";
-        text += "    \"tests\": [" + Join_lines(tests, 8) + "\n    ]\n";
-        text += "}\n";
-        return text;
-    }
-
-    int Check_version(const Json& json) {
-        const int version = json.at("format_version").get<int>();
-        if (version < 1 || version > FORMAT_VERSION) {
-            throw std::runtime_error("The file was made with a newer version of this program (format " + std::to_string(version) + ")");
-        }
-        return version;
-    }
-
-    dCircuit::Module Text_to_module(const std::string& text) {
-        const Json json = Json::parse(text);
-        Check_version(json);
-
-        dCircuit::Module module;
-        module.id = Text_to_module_id(json.at("id").get<std::string>());
-        json.at("name").get_to(module.name);
-        json.at("next_id").get_to(module.next_id);
-
-        std::set<std::uint32_t> used_ids;
-        const auto check_id = [&](std::uint32_t id) {
-            if (id == 0 || id >= module.next_id || !used_ids.insert(id).second) {
-                throw std::runtime_error("The id " + std::to_string(id) + " is invalid or used twice");
-            }
-        };
-        for (const Json& component_json : json.at("components")) {
-            const dCircuit::Component component = Json_to_component(component_json);
-            check_id(component.id);
-            module.components.emplace(component.id, component);
-        }
-        for (const Json& wire_json : json.at("wires")) {
-            const dCircuit::Wire wire = Json_to_wire(wire_json);
-            check_id(wire.id);
-            module.wires.emplace(wire.id, wire);
-        }
-        if (json.contains("tests")) { // Since version 3
-            for (const Json& test_json : json.at("tests")) {
-                module.tests.push_back(Json_to_test(test_json));
+            std::error_code ignored;
+            const bool is_same_file = std::any_of(new_files.begin(), new_files.end(), [&](const auto& new_file) { // "ALU.json" and "alu.json" on Windows
+                return std::filesystem::equivalent(modules_folder / old_file, modules_folder / new_file.first, ignored);
+            });
+            if (!is_same_file) {
+                std::filesystem::remove(modules_folder / old_file, ignored);
             }
         }
-        return module;
     }
 
     // Changes a project from an older version of this program, so it works with the current rules
@@ -394,7 +125,7 @@ namespace circuit {
         // Convert everything first. If something goes wrong here, no file was touched yet.
         std::set<std::string> used_names;
         std::map<std::string, std::string> module_files; // File name -> content
-        for (const dCircuit::Module* module : circuit::Sort_by_id(project.modules)) { // Sorted, so two modules with the same name always get the same files
+        for (const dCircuit::Module* module : Sort_by_id(project.modules)) { // Sorted, so two modules with the same name always get the same files
             const std::string file_name = Create_file_name(*module, used_names);
             module_files[file_name] = Module_to_text(*module);
         }
@@ -408,17 +139,8 @@ namespace circuit {
         }
         const std::string project_text = project_json.dump(4) + "\n";
 
-        // Which module files did the last save create?
         const std::filesystem::path project_path = folder / "project.json";
-        std::vector<std::string> old_files;
-        if (std::filesystem::exists(project_path)) {
-            try {
-                Json::parse(Read_text(project_path)).at("module_files").get_to(old_files);
-                std::for_each(old_files.begin(), old_files.end(), Check_file_name);
-            } catch (const std::exception&) {
-                old_files.clear(); // The old file is broken. Then we just do not clean up.
-            }
-        }
+        const std::vector<std::string> old_files = Read_old_file_names(project_path);
 
         std::filesystem::create_directories(folder / "modules");
         for (const auto& [file_name, text] : module_files) {
@@ -426,13 +148,7 @@ namespace circuit {
         }
         util::Write_file(project_path, project_text);
 
-        // Remove the files of modules which were renamed or deleted, but only files we created ourselves
-        for (const std::string& file_name : old_files) {
-            if (!module_files.contains(file_name)) {
-                std::error_code ignored;
-                std::filesystem::remove(folder / "modules" / file_name, ignored);
-            }
-        }
+        Remove_old_files(folder / "modules", old_files, module_files);
     }
 
     dCircuit::Project Load_project(const std::filesystem::path& folder) {

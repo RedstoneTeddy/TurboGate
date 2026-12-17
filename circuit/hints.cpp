@@ -17,6 +17,7 @@ using dCircuit::ComponentId;
 using dCircuit::ComponentType;
 using dCircuit::GridPos;
 using dCircuit::PinDirection;
+using dCircuit::Problem;
 using dCircuit::ProblemLevel;
 
 // "Library-private" functions
@@ -86,6 +87,51 @@ namespace {
         std::sort(result.begin(), result.end());
         return result;
     }
+
+
+
+    void Add_hint(std::vector<Problem>& hints, const dCircuit::Module& module, ProblemLevel level, const std::string& message, const std::vector<ComponentId>& ids) {
+        hints.push_back(Problem{level, message, module.id, ids.front(), 0, {ids.begin() + 1, ids.end()}});
+    }
+
+    // For a component without any wire at its outputs
+    void Add_unused_hint(std::vector<Problem>& hints, const dCircuit::Project& project, const dCircuit::Module& module, const Component& component) {
+        const std::vector<dCircuit::PinInfo> pins = circuit::Get_pins(project, component);
+        const auto output_count = std::count_if(pins.begin(), pins.end(), [](const dCircuit::PinInfo& pin) { return pin.ref.direction == PinDirection::OUTPUT; });
+        if (output_count == 0) {
+            return; // A lamp, for example
+        }
+        if (component.type == ComponentType::MODULE_INPUT) {
+            const std::string name = Is_blank(component.label) ? "" : "\"" + component.label + "\" ";
+            Add_hint(hints, module, ProblemLevel::INFO, "The module input " + name + "does nothing", {component.id});
+        } else {
+            Add_hint(hints, module, ProblemLevel::INFO, output_count == 1 ? "The output is not used" : "None of the outputs is used", {component.id});
+        }
+    }
+
+    // Module pins should have a name, and every name only once on each side
+    void Add_name_hints(std::vector<Problem>& hints, const dCircuit::Module& module, const std::vector<const Component*>& ports) {
+        std::vector<ComponentId> ports_without_name;
+        std::map<std::pair<PinDirection, std::string>, std::vector<ComponentId>> port_names;
+        for (const Component* port : ports) {
+            if (Is_blank(port->label)) {
+                ports_without_name.push_back(port->id);
+            } else {
+                const PinDirection direction = port->type == ComponentType::MODULE_INPUT ? PinDirection::INPUT : PinDirection::OUTPUT;
+                port_names[{direction, port->label}].push_back(port->id);
+            }
+        }
+        for (const auto& [key, ids] : port_names) {
+            if (ids.size() > 1) {
+                const std::string kind = key.first == PinDirection::INPUT ? " inputs" : " outputs";
+                Add_hint(hints, module, ProblemLevel::WARNING, std::to_string(ids.size()) + kind + " have the same name \"" + key.second + "\"", ids);
+            }
+        }
+        if (!ports_without_name.empty()) {
+            const std::size_t count = ports_without_name.size();
+            Add_hint(hints, module, ProblemLevel::INFO, count == 1 ? "A module pin has no name" : std::to_string(count) + " module pins have no name", ports_without_name);
+        }
+    }
 }
 
 
@@ -93,66 +139,36 @@ namespace circuit {
 
     std::vector<dCircuit::Problem> Find_hints(const dCircuit::Project& project, const dCircuit::Module& module) {
         std::vector<dCircuit::Problem> hints;
-        const auto add_hint = [&](ProblemLevel level, const std::string& message, const std::vector<ComponentId>& ids) {
-            hints.push_back(dCircuit::Problem{level, message, module.id, ids.front(), 0, {ids.begin() + 1, ids.end()}});
-        };
-
         std::unordered_set<ComponentId> used_components; // At least one of their outputs is connected
         for (const auto& [id, wire] : module.wires) {
             used_components.insert(wire.from.component);
         }
+
         std::vector<Box> boxes;
-        std::vector<ComponentId> ports_without_name;
-        std::map<std::pair<PinDirection, std::string>, std::vector<ComponentId>> port_names;
+        std::vector<const Component*> ports;
         for (const Component* component : Sort_by_id(module.components)) {
             if (dCircuit::Is_decoration(component->type) || !Check_settings(*component).empty()) { // Wrong settings are already an error
                 continue;
             }
             boxes.push_back(Box{component->id, component->pos, component->pos + Get_rotated_size(project, *component)});
-
             if (component->type == ComponentType::ROM && std::get<dCircuit::MemorySettings>(component->settings).file_path.empty()) {
-                add_hint(ProblemLevel::WARNING, "This ROM has no file, so it is always 0", {component->id});
+                Add_hint(hints, module, ProblemLevel::WARNING, "This ROM has no file, so it is always 0", {component->id});
             }
             if (dCircuit::Is_module_pin(component->type)) {
                 if (module.id == project.main_module) {
-                    continue; // Not allowed there at all
+                    continue; // Not allowed there at all, and this is already an error
                 }
-                if (Is_blank(component->label)) {
-                    ports_without_name.push_back(component->id);
-                } else {
-                    const PinDirection direction = component->type == ComponentType::MODULE_INPUT ? PinDirection::INPUT : PinDirection::OUTPUT;
-                    port_names[{direction, component->label}].push_back(component->id);
-                }
+                ports.push_back(component);
             }
-            if (used_components.contains(component->id)) {
-                continue;
-            }
-            const std::vector<dCircuit::PinInfo> pins = Get_pins(project, *component);
-            const auto output_count = std::count_if(pins.begin(), pins.end(), [](const dCircuit::PinInfo& pin) { return pin.ref.direction == PinDirection::OUTPUT; });
-            if (output_count == 0) {
-                continue; // A lamp, for example
-            }
-            if (component->type == ComponentType::MODULE_INPUT) {
-                const std::string name = Is_blank(component->label) ? "" : "\"" + component->label + "\" ";
-                add_hint(ProblemLevel::INFO, "The module input " + name + "does nothing", {component->id});
-            } else {
-                add_hint(ProblemLevel::INFO, output_count == 1 ? "The output is not used" : "None of the outputs is used", {component->id});
+            if (!used_components.contains(component->id)) {
+                Add_unused_hint(hints, project, module, *component);
             }
         }
 
         for (const std::vector<ComponentId>& pile : Find_piles(boxes)) {
-            add_hint(ProblemLevel::WARNING, std::to_string(pile.size()) + " components are on top of each other", pile);
+            Add_hint(hints, module, ProblemLevel::WARNING, std::to_string(pile.size()) + " components are on top of each other", pile);
         }
-        for (const auto& [key, ids] : port_names) {
-            if (ids.size() > 1) {
-                const std::string kind = key.first == PinDirection::INPUT ? " inputs" : " outputs";
-                add_hint(ProblemLevel::WARNING, std::to_string(ids.size()) + kind + " have the same name \"" + key.second + "\"", ids);
-            }
-        }
-        if (!ports_without_name.empty()) {
-            const std::size_t count = ports_without_name.size();
-            add_hint(ProblemLevel::INFO, count == 1 ? "A module pin has no name" : std::to_string(count) + " module pins have no name", ports_without_name);
-        }
+        Add_name_hints(hints, module, ports);
         return hints;
     }
 

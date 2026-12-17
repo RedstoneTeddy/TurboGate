@@ -221,6 +221,25 @@ namespace editor {
         return found;
     }
 
+    dEditor::Rectangle Get_area(const dEditor::Geometry& geometry, const dEditor::Selection& items) {
+        dEditor::Rectangle area;
+        for (const auto* shapes : {&geometry.components, &geometry.groups}) {
+            for (const dEditor::ComponentShape& shape : *shapes) {
+                if (items.components.contains(shape.id)) {
+                    area.Add(shape.min, shape.max);
+                }
+            }
+        }
+        for (const dEditor::WireShape& shape : geometry.wires) {
+            if (items.wires.contains(shape.id)) {
+                for (const GridPos& point : shape.path) {
+                    area.Add(point);
+                }
+            }
+        }
+        return area;
+    }
+
     GridPos Snap_to_grid(const Point& point) {
         return GridPos{static_cast<int>(std::lround(point.x)), static_cast<int>(std::lround(point.y))};
     }

@@ -513,7 +513,8 @@ namespace {
         Check_text("Message", find(inner, "no name").message, "A module pin has no name");
         inner.components.at(second).label = "  ";
         const dCircuit::Problem nameless = find(inner, "no name");
-        Check("Two in one line, and they do not have the same name", nameless.message == "2 module pins have no name" && nameless.level == INFO && nameless.more_components.size() == 1 && count(inner, "same name") == 0);
+        Check("Two in one line, and they do not have the same name", nameless.message == "2 module pins have no name" && nameless.level == INFO
+            && nameless.more_components.size() == 1 && count(inner, "same name") == 0);
         Add_component(main, ComponentType::MODULE_INPUT, {60, 0}, dCircuit::PortSettings{1, 0}, "");
         Check_equal("In the main module, the pin itself is the problem", count(main, "no name"), 0);
 
@@ -597,7 +598,9 @@ namespace {
         const dCircuit::ModuleId c = add("C");
         const dCircuit::ModuleId d = add("D");
         const dCircuit::ModuleId unused = add("Unused");
-        const auto place = [&project](dCircuit::ModuleId outer, dCircuit::ModuleId inner) { return Add_component(project.modules.at(outer), ComponentType::MODULE, {}, dCircuit::ModuleSettings{inner}); };
+        const auto place = [&project](dCircuit::ModuleId outer, dCircuit::ModuleId inner) {
+            return Add_component(project.modules.at(outer), ComponentType::MODULE, {}, dCircuit::ModuleSettings{inner});
+        };
         place(a, b);
         place(a, c);
         place(b, d);

@@ -373,13 +373,9 @@ namespace ui {
         if (text.find_first_not_of(' ') == std::string::npos) {
             return step.values.erase(port.id) != 0;
         }
-        const std::optional<std::uint64_t> new_value = Text_to_value(text);
+        const std::optional<std::uint64_t> new_value = Text_to_value(text, port.bit_width, this->input_error);
         if (!new_value) {
-            this->input_error = "Write a number like 12, 0xC or 0b1100";
-            return false;
-        }
-        if (*new_value > dSim::Get_bit_mask(port.bit_width)) {
-            this->input_error = std::format("The biggest value of {} is {}", port.name, dSim::Get_bit_mask(port.bit_width));
+            this->input_error = port.name + ": " + this->input_error;
             return false;
         }
         step.values[port.id] = *new_value;

@@ -116,7 +116,8 @@ namespace {
         const dCircuit::Problem error{CRITICAL, "error", main.id};
         const dCircuit::Problem warning{WARNING, "warning", main.id};
         const std::vector<dCircuit::Problem> merged = circuit::Merge_problems({info, problems.at(0), problems.at(0)}, {info, warning, error, problems.at(0)});
-        Check("Sorted, and new ones come first", merged.size() == 5 && merged[0].message == "error" && merged[1].message == "warning" && merged[2].level == WARNING && merged[4].message == "info");
+        Check("Sorted, and new ones come first", merged.size() == 5 && merged[0].message == "error" && merged[1].message == "warning"
+            && merged[2].level == WARNING && merged[4].message == "info");
         Check("There is only the warning about the second input", problems.size() == 1 && Has_problem(problems, WARNING, "not connected"));
 
         // A wire breaks, because a pin of the module gets wider

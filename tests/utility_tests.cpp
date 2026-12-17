@@ -56,6 +56,10 @@ namespace {
         const auto files = std::filesystem::directory_iterator(folder.path);
         Check_equal("Files in the folder, without a temporary one", static_cast<std::uint64_t>(std::distance(begin(files), end(files))), 1);
 
+        std::filesystem::create_directories(folder.path / "folder" / "inside"); // A file can not replace a folder
+        Check("Replacing a folder is an error", !Get_error([&] { util::Write_file(folder.path / "folder", "text"); }).empty());
+        Check("The new file does not stay there", !std::filesystem::exists(folder.path / "folder.new"));
+
         const std::filesystem::path impossible = folder.path / "missing" / "file.txt";
         Check("Writing into a missing folder is an error", !Get_error([&] { util::Write_file(impossible, "text"); }).empty());
         Check("It does not create the folder", !std::filesystem::exists(impossible.parent_path()));
@@ -124,6 +128,9 @@ namespace {
         std::vector<int> next_message(4, 0);
         int line_count = 0;
         for (std::string line; std::getline(text, line); line_count++) {
+            if (line.ends_with('\r')) { // Windows ends every line of a text file with "\r\n"
+                line.pop_back();
+            }
             for (int t = 0; t < 4; t++) {
                 if (line.contains("[file_" + std::to_string(t) + "]")) {
                     const std::string expected = " - info - [file_" + std::to_string(t) + "] - message " + std::to_string(next_message[static_cast<std::size_t>(t)]++);

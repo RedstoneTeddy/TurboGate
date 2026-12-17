@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <format>
-#include <utility>
 
 #include "imgui/imgui.h"
 
@@ -129,12 +128,15 @@ namespace ui {
         const bool pressed_enter = Input_text("##address", window.address_text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         ImGui::SetItemTooltip("The address to look for, for example 12, 0xC or 0b1100");
         ImGui::SameLine();
-        const std::optional<std::uint64_t> address = Text_to_value(window.address_text);
-        const bool is_valid = address && *address <= dSim::Get_bit_mask(settings.address_bits);
-        ImGui::BeginDisabled(!is_valid);
+        std::string error;
+        const std::optional<std::uint64_t> address = Text_to_value(window.address_text, settings.address_bits, error);
+        ImGui::BeginDisabled(!address);
         const bool is_clicked = ImGui::Button("Go to Address");
         ImGui::EndDisabled();
-        if ((is_clicked || pressed_enter) && is_valid) {
+        if (!error.empty() && !window.address_text.empty()) {
+            ImGui::SetItemTooltip("%s", error.c_str());
+        }
+        if ((is_clicked || pressed_enter) && address) {
             window.follow_address = false;
             window.wanted_address = address;
             window.marked_address = *address;

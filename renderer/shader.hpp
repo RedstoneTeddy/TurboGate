@@ -9,7 +9,7 @@
 namespace render {
 
     /**
-     * @brief Loads assets/shaders/<name>_vertex.glsl and <name>_fragment.glsl
+     * @brief Loads assets/shaders/<name>_vertex.glsl (with common_vertex.glsl in front of it) and <name>_fragment.glsl
      */
     class Shader {
     public:

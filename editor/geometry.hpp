@@ -35,5 +35,8 @@ namespace editor {
     // All components that touch the rectangle, and all wires and groups that are completely inside
     dEditor::Selection Find_in_rectangle(const dEditor::Geometry& geometry, const dEditor::Point& corner, const dEditor::Point& other_corner);
 
+    // The smallest rectangle around these components, groups and wires
+    dEditor::Rectangle Get_area(const dEditor::Geometry& geometry, const dEditor::Selection& items);
+
     dCircuit::GridPos Snap_to_grid(const dEditor::Point& point);
 }

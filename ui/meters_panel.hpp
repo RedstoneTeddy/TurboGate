@@ -33,6 +33,7 @@ namespace ui {
         void Draw_rows(sim::Simulation& simulation, float names_width, float wave_width);
         void Draw_name(const sim::MeterInfo& meter, const dSim::MeterSegment* segment, const Area& area) const;
         void Draw_wave(const Area& area, const dSim::MeterView& view, int bit_width) const;
+        static void Draw_number(const Area& area, float left, float right, const std::string& text, bool has_start);
         void Handle_mouse(const Area& area, std::uint64_t end_tick);
         std::optional<std::uint64_t> Find_hovered_tick(const Area& area, const dSim::MeterView* hovered_view, std::uint64_t end_tick) const;
 

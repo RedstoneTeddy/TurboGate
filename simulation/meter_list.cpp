@@ -52,14 +52,24 @@ namespace {
             }
             const sim::ModuleInstance& instance = this->instances[index];
             const dCircuit::Module& parent = this->project.modules.at(this->instances[instance.parent].module_id);
-            const std::string place = this->Get(instance.parent) + circuit::Get_instance_title(this->project, parent, instance.component) + " > ";
+            const std::string place = this->Get(instance.parent) + this->Get_title(parent, instance.component) + " > ";
             return this->places[index] = place;
         }
 
     private:
+        std::string Get_title(const dCircuit::Module& parent, dCircuit::ComponentId id) {
+            auto numbers = this->instance_numbers.find(parent.id);
+            if (numbers == this->instance_numbers.end()) {
+                numbers = this->instance_numbers.emplace(parent.id, circuit::Get_instance_numbers(parent)).first;
+            }
+            const auto number = numbers->second.find(id);
+            return circuit::Get_instance_title(this->project, parent.components.at(id), number == numbers->second.end() ? 0 : number->second);
+        }
+
         const dCircuit::Project& project;
         const std::vector<sim::ModuleInstance>& instances;
         std::unordered_map<sim::InstanceIndex, std::string> places;
+        std::unordered_map<dCircuit::ModuleId, std::unordered_map<dCircuit::ComponentId, int>> instance_numbers; // Of all modules that were needed so far
     };
 }
 

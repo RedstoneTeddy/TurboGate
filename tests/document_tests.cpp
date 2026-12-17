@@ -1,7 +1,6 @@
 #include "test_tools.hpp"
 
 #include <algorithm>
-#include <map>
 #include <set>
 
 #include "../circuit/editing.hpp"
@@ -40,7 +39,8 @@ namespace {
     std::vector<std::string> Get_texts(const Document& document) {
         std::vector<std::string> texts;
         for (const dCircuit::Problem& problem : document.Get_problems()) {
-            std::string text = std::to_string(static_cast<int>(problem.level)) + " " + problem.message + " " + std::to_string(problem.module_id) + " " + std::to_string(problem.wire) + " " + std::to_string(problem.component);
+            std::string text = std::to_string(static_cast<int>(problem.level)) + " " + problem.message + " " + std::to_string(problem.module_id) + " "
+                + std::to_string(problem.wire) + " " + std::to_string(problem.component);
             for (const ComponentId id : problem.more_components) {
                 text += " " + std::to_string(id);
             }
@@ -73,7 +73,8 @@ namespace {
         const dCircuit::ModuleId outer = document.Add_module("Outer");
         Place(document, outer, ComponentType::MODULE, dCircuit::ModuleSettings{inner}, {0, 0});
         Check("Outer is not used either", document.Get_unused_modules() == std::unordered_set{inner, outer});
-        Check("The text says it", Find_problem(document, inner, "only used inside of modules that are never used") != nullptr && Find_problem(document, outer, "This module is never used") != nullptr);
+        Check("The text says it", Find_problem(document, inner, "only used inside of modules that are never used") != nullptr
+            && Find_problem(document, outer, "This module is never used") != nullptr);
 
         Place(document, main, ComponentType::MODULE, dCircuit::ModuleSettings{outer}, {0, 0});
         Check("Now both are used", document.Get_unused_modules().empty() && Find_problem(document, inner, "never used") == nullptr && Find_problem(document, outer, "never used") == nullptr);
@@ -87,7 +88,9 @@ namespace {
         Place(document, main, ComponentType::MODULE, dCircuit::ModuleSettings{empty}, {30, 0});
         Place(document, main, ComponentType::MODULE, dCircuit::ModuleSettings{empty}, {60, 0});
         Check("It is empty", Find_problem(document, empty, "it is empty") != nullptr && Find_problem(document, empty, "it is empty")->level == WARNING);
-        Check_equal("Only one line for 2 instances", static_cast<std::uint64_t>(std::count_if(document.Get_problems().begin(), document.Get_problems().end(), [](const auto& problem) { return problem.message.contains("it is empty"); })), 1);
+        Check_equal("Only one line for 2 instances", static_cast<std::uint64_t>(std::count_if(document.Get_problems().begin(), document.Get_problems().end(), [](const auto& problem) {
+            return problem.message.contains("it is empty");
+        })), 1);
         Place(document, empty, ComponentType::GROUP, dCircuit::GroupSettings{}, {0, 0});
         Place(document, empty, ComponentType::COMMENT, dCircuit::CommentSettings{}, {0, 60});
         Check("Groups and comments alone do nothing", Find_problem(document, empty, "it is empty") != nullptr);
@@ -212,7 +215,8 @@ namespace {
         Write_file(folder.path / "First" / "memory" / "a.bin", "new");
         Document document;
         const dCircuit::ModuleId main = document.Get_project().main_module;
-        for (const std::string& path : {std::string("memory/a.bin"), std::string("../outside.bin"), std::string("missing.bin"), std::string(), util::Path_to_text(folder.path / "outside.bin")}) {
+        for (const std::string& path : {std::string("memory/a.bin"), std::string("../outside.bin"), std::string("missing.bin"), std::string(),
+            util::Path_to_text(folder.path / "outside.bin")}) {
             Place(document, main, ComponentType::ROM, dCircuit::MemorySettings{4, 8, path}, {0, 0});
         }
         document.Save_as(folder.path / "First");
@@ -307,7 +311,9 @@ namespace {
                 for (const auto& [id, module] : document.Get_project().modules) {
                     modules.push_back(id);
                 }
-                std::sort(modules.begin(), modules.end(), [&](const auto left, const auto right) { return document.Get_project().modules.at(left).name < document.Get_project().modules.at(right).name; });
+                std::sort(modules.begin(), modules.end(), [&](const auto left, const auto right) {
+                    return document.Get_project().modules.at(left).name < document.Get_project().modules.at(right).name;
+                });
                 const dCircuit::ModuleId module_id = modules[random() % modules.size()];
                 ModuleEditor& editor = document.Get_editor(module_id);
 
@@ -392,7 +398,9 @@ namespace {
             sim::Compiler compiler;
             const bool has_error = !document.Get_problems().empty() && document.Get_problems().front().level == dCircuit::ProblemLevel::CRITICAL;
             const bool can_run = compiler.Compile(document.Get_project(), folder.path);
-            Check("Without an error, it can run", can_run || has_error || std::any_of(compiler.Get_problems().begin(), compiler.Get_problems().end(), [](const auto& problem) { return problem.message.contains("loop"); }));
+            Check("Without an error, it can run", can_run || has_error || std::any_of(compiler.Get_problems().begin(), compiler.Get_problems().end(), [](const auto& problem) {
+                return problem.message.contains("loop");
+            }));
             if (can_run) {
                 sim::EventSimulator simulator;
                 simulator.Load(compiler.Get_circuit());

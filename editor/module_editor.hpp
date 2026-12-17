@@ -90,6 +90,7 @@ namespace editor {
         void Restore(std::vector<dCircuit::Module>& from, std::vector<dCircuit::Module>& to);
         void Module_changed();
 
+        // Mouse, see module_editor_mouse.cpp
         void Press_component(dCircuit::ComponentId id, bool keep);
         void Press_wire(const dEditor::WireHit& hit, bool keep);
         void Start_dragging();

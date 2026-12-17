@@ -50,7 +50,9 @@ test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
 assets/             Sprites, shaders, fonts, example project
 ```
 
-In `ui/`, `user_interface` only puts everything together. The work is done by parts with one job each: `simulation_controls` (toolbar, shortcuts, full window), `project_files` (open, save, recent projects, saving automatically), `memory_files` (files of RAMs and ROMs), one file per panel, and `canvas_tab`. Small widgets that more than one panel needs are in `widgets`.
+In `ui/`, `user_interface` only puts everything together. The work is done by parts with one job each: `simulation_controls` (toolbar, shortcuts, full window), `project_files` (open, save, recent projects, saving automatically), `memory_files` (files of RAMs and ROMs), `module_popups` (making and deleting modules), one file per panel, `canvas_tab` with its `context_menu`, and `status_bar`. The properties also use `port_list` (the order of the pins) and `property_rows`. Small widgets that more than one panel needs are in `widgets`.
+
+Some big parts are split into two files: `circuit/project_file` handles the files of a project, and `circuit/module_json` what is inside of one. `editor/module_editor_mouse.cpp` is the part of `module_editor` that reacts to the mouse.
 
 Lists that the user can see, and files, must not depend on the order in an `unordered_map`. `circuit/sorting.hpp` sorts them by id or by name.
 
@@ -593,7 +595,7 @@ The structs are in `renderer/canvas_types.hpp`. Every list is one draw call, and
 | `ShapeInstance` (pins) | Pins and the dots where a wire splits up |
 | `GlyphInstance` | One letter, with its rotation |
 
-`renderer/scene_builder` turns a module into these lists. There is no MSAA: the shaders calculate smooth edges themselves.
+`renderer/scene_builder` turns a module into these lists: it does the signals and the wires, and `component_painter` knows how every component looks like. All vertex shaders start with the same code, so it is only once in `common_vertex.glsl`. There is no MSAA: the shaders calculate smooth edges themselves.
 
 This is what makes it fast:
 
@@ -725,12 +727,13 @@ Every milestone ends with something you can try out.
 
 | File in `tests/` | What it checks |
 |---|---|
-| `main.cpp` | The simulator: gates, delays, clocks, memories, a small CPU, random circuits against a slow but simple simulator |
+| `simulator_tests` | The simulator: gates, delays, clocks, memories, a small CPU, random circuits against a slow but simple simulator |
 | `component_tests` | Every type of component: limits of its settings, pins, and what it does. Also the list of problems, the tips and the compiler |
 | `circuit_tests` | Pins, connection rules, project files, paths of the wires |
 | `file_tests` | Random projects survive saving and loading, broken files give a message and never a crash, file names for Windows, the examples |
 | `geometry_tests` | Finding, moving, rotating and copying without a mouse, free ways for wires |
 | `editor_tests`, `module_editor_tests` | Building circuits with the mouse, undo, cancelling, selection |
+| `own_module_tests` | Making, deleting and changing modules, and a 16-bit ALU out of them |
 | `document_tests` | Opening and saving, changes in several modules, random actions of a user |
 | `simulation_tests` | The simulation thread: run, pause, steps, speed, signal meters, tests of modules |
 | `scene_tests` | Which lines, boxes and texts are drawn. The font is replaced with one that only writes down the text |

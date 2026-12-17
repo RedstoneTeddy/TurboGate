@@ -14,6 +14,7 @@
 #include "memory_files.hpp"
 #include "memory_panel.hpp"
 #include "meters_panel.hpp"
+#include "module_popups.hpp"
 #include "problems_panel.hpp"
 #include "project_files.hpp"
 #include "properties_panel.hpp"
@@ -44,9 +45,6 @@ namespace ui {
 
         void Draw_frame(); // Draws into the current framebuffer
 
-        const std::vector<std::unique_ptr<CanvasTab>>& Get_tabs() const { return this->tabs; }
-        editor::Document& Get_document() { return this->document; }
-
     private:
         // Parts of the frame
         void Draw_dock_space();
@@ -59,12 +57,8 @@ namespace ui {
         void Handle_library();
         void Draw_canvas();
         void Draw_tabs();
-        void Draw_status_bar();
-        void Draw_simulation_status();
-        void Draw_editor_status();
         void Draw_settings_window();
-        void Draw_make_module_popup();
-        void Draw_delete_module_popup();
+        void Draw_popups();
         void Show_file_dialogs();
 
         CanvasTab* Get_current_tab();                // The last one that was used, or nullptr
@@ -74,7 +68,6 @@ namespace ui {
         void Open_instance(sim::InstanceIndex instance, std::optional<sim::InstanceIndex> last_instance); // Shows the inside of a module while the simulation is active
         void Start_floating(const dEditor::Fragment& fragment);
         void Copy(bool delete_original);
-        void Ask_to_make_module(); // Out of the selected components
         void Delete_module(dCircuit::ModuleId module_id);
 
         engine::Window& window;
@@ -90,6 +83,7 @@ namespace ui {
         SimulationControls controls;
         ProjectFiles project_files;
         MemoryFiles memory_files;
+        ModulePopups module_popups;
         PropertiesPanel properties;
         ProblemsPanel problems;
         TestsPanel tests;
@@ -103,10 +97,5 @@ namespace ui {
         bool is_dragging_from_library = false; // The mouse button is still down
 
         bool show_settings = false;
-        bool show_make_module_popup = false;
-        std::string new_module_name;
-        std::string new_module_info; // What the new module will look like
-        bool show_delete_module_popup = false;
-        dCircuit::ModuleId module_to_delete = 0;
     };
 }

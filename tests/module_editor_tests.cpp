@@ -1,6 +1,5 @@
 #include "test_tools.hpp"
 
-#include <algorithm>
 
 #include "../circuit/editing.hpp"
 #include "../circuit/pins.hpp"
@@ -455,7 +454,8 @@ namespace {
 
         // Dragging something that is not selected selects and moves only this one
         bench.Drag({22, 2}, {25, 10});
-        Check("Only the right one", is_selected({{right}, {}}) && bench.Get_module().components.at(right).pos == GridPos{23, 8} && bench.Get_module().components.at(bottom).pos == GridPos{0, 20});
+        Check("Only the right one", is_selected({{right}, {}}) && bench.Get_module().components.at(right).pos == GridPos{23, 8}
+            && bench.Get_module().components.at(bottom).pos == GridPos{0, 20});
         editor.Select({{left, bottom}, {}});
         bench.Click({2, 2});
         Check("A click on one of them selects only this one", is_selected({{left}, {}}));

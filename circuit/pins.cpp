@@ -66,10 +66,18 @@ namespace {
                     const std::string name = width == 1
                         ? std::to_string(total_width)
                         : std::to_string(total_width) + "-" + std::to_string(total_width + width - 1);
-                    is_splitter ? add_output(width, name) : add_input(width, name);
+                    if (is_splitter) {
+                        add_output(width, name);
+                    } else {
+                        add_input(width, name);
+                    }
                     total_width += width;
                 }
-                is_splitter ? add_input(total_width, "") : add_output(total_width, "");
+                if (is_splitter) {
+                    add_input(total_width, "");
+                } else {
+                    add_output(total_width, "");
+                }
                 break;
             }
             case ComponentType::CONSTANT:

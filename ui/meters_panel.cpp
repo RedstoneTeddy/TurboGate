@@ -284,20 +284,8 @@ namespace ui {
                 continue;
             }
 
-            if (is_bus) { // A box with the number in it
-                draw_list->AddRectFilled(ImVec2(left, area.top), ImVec2(right, area.bottom), BUS_FILL_COLOR);
-                draw_list->AddLine(ImVec2(left, area.top), ImVec2(right, area.top), BUS_COLOR);
-                draw_list->AddLine(ImVec2(left, area.bottom), ImVec2(right, area.bottom), BUS_COLOR);
-                if (i > 0) {
-                    draw_list->AddLine(ImVec2(left, area.top), ImVec2(left, area.bottom), BUS_COLOR, 2.0f);
-                }
-                const std::string text = Format_word(segment.value, bit_width, this->format);
-                const ImVec2 text_size = ImGui::CalcTextSize(text.c_str());
-                const float visible_left = std::max(left, area.left);
-                const float visible_right = std::min(right, area.left + area.width);
-                if (text_size.x + 6.0f <= visible_right - visible_left) {
-                    draw_list->AddText(ImVec2((visible_left + visible_right - text_size.x) * 0.5f, (area.top + area.bottom - text_size.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), text.c_str());
-                }
+            if (is_bus) {
+                this->Draw_number(area, left, right, Format_word(segment.value, bit_width, this->format), i > 0);
                 continue;
             }
 
@@ -312,6 +300,24 @@ namespace ui {
             }
         }
         draw_list->PopClipRect();
+    }
+
+    // A box with the number in it, if there is enough space. "has_start" is false if the signal already had this value before.
+    void MetersPanel::Draw_number(const Area& area, float left, float right, const std::string& text, bool has_start) {
+        ImDrawList* draw_list = ImGui::GetWindowDrawList();
+        draw_list->AddRectFilled(ImVec2(left, area.top), ImVec2(right, area.bottom), BUS_FILL_COLOR);
+        draw_list->AddLine(ImVec2(left, area.top), ImVec2(right, area.top), BUS_COLOR);
+        draw_list->AddLine(ImVec2(left, area.bottom), ImVec2(right, area.bottom), BUS_COLOR);
+        if (has_start) {
+            draw_list->AddLine(ImVec2(left, area.top), ImVec2(left, area.bottom), BUS_COLOR, 2.0f);
+        }
+        const ImVec2 text_size = ImGui::CalcTextSize(text.c_str());
+        const float visible_left = std::max(left, area.left);
+        const float visible_right = std::min(right, area.left + area.width);
+        if (text_size.x + 6.0f <= visible_right - visible_left) {
+            const ImVec2 pos((visible_left + visible_right - text_size.x) * 0.5f, (area.top + area.bottom - text_size.y) * 0.5f);
+            draw_list->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), text.c_str());
+        }
     }
 
     void MetersPanel::Handle_mouse(const Area& area, std::uint64_t end_tick) {
@@ -333,7 +339,8 @@ namespace ui {
             this->follow = false;
             ImGui::ResetMouseDragDelta(ImGuiMouseButton_Left);
         }
-        const bool is_click = ImGui::IsItemDeactivated() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < CLICK_DISTANCE * CLICK_DISTANCE;
+        const bool was_moved = io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= CLICK_DISTANCE * CLICK_DISTANCE;
+        const bool is_click = ImGui::IsItemDeactivated() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !was_moved;
         if (is_click && this->hovered_tick) {
             this->marker_tick = this->hovered_tick;
         }

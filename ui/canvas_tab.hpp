@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -11,6 +10,7 @@
 #include "../editor/document.hpp"
 #include "../renderer/canvas_renderer.hpp"
 #include "../simulation/simulation.hpp"
+#include "context_menu.hpp"
 #include "live_view.hpp"
 
 namespace ui {
@@ -38,6 +38,7 @@ namespace ui {
         std::optional<dCircuit::ComponentId> Get_requested_memory() const { return this->requested_memory; } // The user wants to see the content of this RAM or ROM
         bool Wants_to_edit_comment() const { return this->wants_to_edit_comment; } // The selected one
         bool Wants_to_make_module() const { return this->wants_to_make_module; } // Out of the selection
+        bool Wants_focus() const { return this->focus_next_frame; }
         bool Is_open() const { return this->is_open; }
         bool Is_focused() const { return this->is_focused; }
         bool Is_hovered() const { return this->is_hovered; } // The mouse is on the canvas
@@ -50,7 +51,6 @@ namespace ui {
         void Handle_editing(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach);
         bool Handle_double_click(editor::ModuleEditor& module_editor, const dEditor::Point& mouse);
         void Handle_right_click(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach);
-        void Draw_context_menu(editor::Document& document, editor::ModuleEditor& module_editor); // The menu of the right mouse button
         void Update_meshes(editor::Document& document, editor::ModuleEditor& module_editor, const render::Font& font);
         void Update_camera(editor::ModuleEditor& module_editor);
         void Draw_meshes(const editor::ModuleEditor& module_editor, const sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, bool is_live);
@@ -79,10 +79,7 @@ namespace ui {
         std::optional<sim::InstanceIndex> requested_instance;
         std::optional<dCircuit::ComponentId> requested_memory;
 
-        // In the context menu. The text is used when the menu closes.
-        std::string cable_label;
-        bool has_new_label = false;
-
+        ContextMenu context_menu;
         dCircuit::ModuleId double_clicked_module = 0;
         bool wants_to_make_module = false;
         bool wants_to_edit_comment = false;

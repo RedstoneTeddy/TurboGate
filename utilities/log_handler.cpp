@@ -14,8 +14,9 @@ namespace {
     std::ofstream log_file; // Stays open the whole time
 
     void Write_entry(const std::string& level, const std::string& caller_file_name, const std::string& message) {
+        // In UTC. The time zone of the user would need a database, which is not there on every computer.
         const auto now = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
-        const std::string line = std::format("{:%Y-%m-%d %H:%M:%S} - {} - [{}] - {}", now, level, caller_file_name, message);
+        const std::string line = std::format("{:%Y-%m-%d %H:%M:%S} UTC - {} - [{}] - {}", now, level, caller_file_name, message);
 
         const std::lock_guard lock(log_mutex);
         if (log_file.is_open()) {
