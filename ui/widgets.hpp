@@ -31,10 +31,17 @@ namespace ui {
 
     void Error_text(const std::string& text); // Draws nothing if it is empty
 
+    // Popups in the middle of the window, which have to be answered before anything else works
+    bool Begin_popup(const char* title, bool& should_open); // If it returns true, call ImGui::EndPopup at the end. "should_open" is set to false again.
+    bool Cancel_button();                                   // Also true if the user pressed escape
+    bool Path_field(std::string& path_text, const std::string& error); // To type a path. Returns true if the user pressed enter.
+    bool Is_any_popup_open();
+
     // All 16 colors as small buttons, and one for no color. Returns what the user has clicked on.
     std::optional<dCircuit::CableColor> Color_palette(std::optional<dCircuit::CableColor> current_color);
 
     std::string Format_number(std::uint64_t number); // 1234567 -> "1 234 567"
+    std::string Format_count(std::size_t count, const std::string& name); // "1 input" or "3 inputs"
     std::string Format_word(std::uint64_t word, int bit_width, NumberFormat format); // All words with the same width have the same length
     std::string Format_value(std::uint64_t value, int bit_width); // Decimal, hexadecimal and binary in 3 lines
     std::optional<std::uint64_t> Text_to_value(std::string text); // Understands 12, 0xC and 0b1100

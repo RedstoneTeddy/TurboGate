@@ -4,12 +4,12 @@
 #include <chrono>
 #include <format>
 #include <optional>
-#include <tuple>
 #include <utility>
 
 #include "imgui/imgui.h"
 
 #include "../circuit/pins.hpp"
+#include "../circuit/sorting.hpp"
 #include "../data_classes/data_simulation.hpp"
 #include "../utilities/log_handler.hpp"
 #include "widgets.hpp"
@@ -21,16 +21,11 @@ namespace {
     const ImU32 RIGHT_VALUE_COLOR = IM_COL32(200, 240, 200, 255);
 
     std::vector<dCircuit::ModuleId> Get_modules_with_tests(const dCircuit::Project& project) {
-        std::vector<const dCircuit::Module*> modules;
-        for (const auto& [id, module] : project.modules) {
-            if (!module.tests.empty()) {
-                modules.push_back(&module);
-            }
-        }
-        std::sort(modules.begin(), modules.end(), [](const auto* left, const auto* right) { return std::tie(left->name, left->id) < std::tie(right->name, right->id); });
         std::vector<dCircuit::ModuleId> ids;
-        for (const dCircuit::Module* module : modules) {
-            ids.push_back(module->id);
+        for (const dCircuit::Module* module : circuit::Sort_by_name(project.modules)) {
+            if (!module->tests.empty()) {
+                ids.push_back(module->id);
+            }
         }
         return ids;
     }
@@ -274,38 +269,20 @@ namespace ui {
             ImGui::TableSetupColumn("Result");
             ImGui::TableHeadersRow();
 
-            std::optional<std::size_t> copied_step;
+            std::optional<std::size_t> copied_step; // Done after the loop, so the list does not change while it is drawn
             std::optional<std::size_t> removed_step;
-            ImGuiListClipper clipper;
+            ImGuiListClipper clipper; // Only draws the visible rows
             clipper.Begin(static_cast<int>(test.steps.size()));
             while (clipper.Step()) {
                 for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++) {
                     const std::size_t i = static_cast<std::size_t>(row);
                     const sim::TestStepResult* step_result = result != nullptr && i < result->steps.size() ? &result->steps[i] : nullptr;
-                    ImGui::PushID(row);
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    if (ImGui::SmallButton("x")) {
+                    const RowAction action = this->Draw_step(test.steps[i], i, ports, step_result, has_changed);
+                    if (action == RowAction::COPY) {
+                        copied_step = i;
+                    } else if (action == RowAction::REMOVE) {
                         removed_step = i;
                     }
-                    ImGui::SetItemTooltip("Remove this step");
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("+")) {
-                        copied_step = i;
-                    }
-                    ImGui::SetItemTooltip("Copy this step");
-                    ImGui::SameLine();
-                    ImGui::Text("%zu", i + 1);
-                    for (const Port& port : ports) {
-                        ImGui::TableNextColumn();
-                        has_changed |= this->Draw_value(test.steps[i], port, step_result);
-                    }
-                    ImGui::TableNextColumn();
-                    if (step_result != nullptr) {
-                        const bool is_ok = step_result->error.empty();
-                        ImGui::TextColored(is_ok ? READY_TEXT_COLOR : ERROR_TEXT_COLOR, "%s", is_ok ? "ok" : step_result->error.c_str());
-                    }
-                    ImGui::PopID();
                 }
             }
             ImGui::EndTable();
@@ -329,6 +306,36 @@ namespace ui {
             ImGui::TextColored(ERROR_TEXT_COLOR, "%s", this->input_error.c_str());
         }
         return has_changed;
+    }
+
+    // One row of the table
+    TestsPanel::RowAction TestsPanel::Draw_step(dCircuit::TestStep& step, std::size_t index, const std::vector<Port>& ports, const sim::TestStepResult* result, bool& has_changed) {
+        RowAction action = RowAction::NONE;
+        ImGui::PushID(static_cast<int>(index));
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        if (ImGui::SmallButton("x")) {
+            action = RowAction::REMOVE;
+        }
+        ImGui::SetItemTooltip("Remove this step");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("+")) {
+            action = RowAction::COPY;
+        }
+        ImGui::SetItemTooltip("Copy this step");
+        ImGui::SameLine();
+        ImGui::Text("%zu", index + 1);
+        for (const Port& port : ports) {
+            ImGui::TableNextColumn();
+            has_changed |= this->Draw_value(step, port, result);
+        }
+        ImGui::TableNextColumn();
+        if (result != nullptr) {
+            const bool is_ok = result->error.empty();
+            ImGui::TextColored(is_ok ? READY_TEXT_COLOR : ERROR_TEXT_COLOR, "%s", is_ok ? "ok" : result->error.c_str());
+        }
+        ImGui::PopID();
+        return action;
     }
 
     // One cell of the table

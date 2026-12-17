@@ -2,6 +2,7 @@
 
 #include <random>
 #include <stdexcept>
+#include <utility>
 
 #include "validation.hpp"
 
@@ -10,7 +11,14 @@ using dCircuit::ComponentType;
 namespace circuit {
 
     dCircuit::ComponentSettings Get_default_settings(ComponentType type) {
-        switch (type) {
+        switch (type) { // Without a default case, so the compiler warns if a type is missing
+            case ComponentType::AND:
+            case ComponentType::OR:
+            case ComponentType::XOR:
+            case ComponentType::NAND:
+            case ComponentType::NOR:
+            case ComponentType::XNOR:
+                return dCircuit::GateSettings{};
             case ComponentType::NOT:
             case ComponentType::BUFFER:
                 return dCircuit::GateSettings{1, 1};
@@ -39,9 +47,10 @@ namespace circuit {
                 return dCircuit::GroupSettings{};
             case ComponentType::COMMENT:
                 return dCircuit::CommentSettings{};
-            default: // All gates with 2 or more inputs
-                return dCircuit::GateSettings{};
+            case ComponentType::COUNT:
+                break;
         }
+        return dCircuit::GateSettings{};
     }
 
     dCircuit::Module& Add_module(dCircuit::Project& project, const std::string& name) {

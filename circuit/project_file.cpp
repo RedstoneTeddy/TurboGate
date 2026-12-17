@@ -3,10 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <format>
-#include <fstream>
 #include <map>
+#include <optional>
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +15,7 @@
 
 #include "../utilities/file_handler.hpp"
 #include "editing.hpp"
+#include "sorting.hpp"
 #include "validation.hpp"
 
 using dCircuit::ComponentType;
@@ -33,26 +33,11 @@ namespace {
 
     // Files
     std::string Read_text(const std::filesystem::path& path) {
-        std::ifstream file(path, std::ios::binary);
-        if (!file.is_open()) {
-            throw std::runtime_error("The file does not exist or can not be opened");
+        const std::optional<std::string> text = util::Try_read_file(path);
+        if (!text) {
+            throw std::runtime_error("The file does not exist or can not be opened"); // Load_project adds the path
         }
-        std::stringstream buffer;
-        buffer << file.rdbuf();
-        return buffer.str();
-    }
-
-    // Writes a new file first and then replaces the old one. So a crash while saving never destroys the old file.
-    void Write_text(const std::filesystem::path& path, const std::string& text) {
-        std::filesystem::path new_path = path;
-        new_path += ".new";
-        std::ofstream file(new_path, std::ios::binary);
-        file << text;
-        file.close();
-        if (!file) {
-            throw std::runtime_error("Failed to write the file " + util::Path_to_text(new_path));
-        }
-        std::filesystem::rename(new_path, path);
+        return *text;
     }
 
     // Only a name inside of the modules folder, not a path to somewhere else
@@ -202,7 +187,6 @@ namespace {
         settings.color = Text_to_enum<dCircuit::CableColor>(json.at("color").get<std::string>(), dCircuit::cable_color_names);
     }
 
-
     void Save_settings(Json&, const dCircuit::CommentSettings&) {} // The text is the label
     void Load_settings(const Json&, dCircuit::CommentSettings&) {}
 
@@ -269,17 +253,29 @@ namespace {
 
 
 
+    // The content of a json list, with every entry in its own line
+    std::string Join_lines(const std::vector<std::string>& lines, std::size_t indent) {
+        std::string text;
+        for (const std::string& line : lines) {
+            text += (text.empty() ? "\n" : ",\n") + std::string(indent, ' ') + line;
+        }
+        return text;
+    }
+
+
+
     // Tests
     std::string Test_to_text(const dCircuit::ModuleTest& test) {
-        std::string text = "{\"name\": " + Json(test.name).dump() + ", \"ticks_per_step\": " + std::to_string(test.ticks_per_step) + ", \"steps\": [";
-        for (std::size_t i = 0; i < test.steps.size(); i++) { // One line per step: [pin, value], [pin, value]...
+        std::vector<std::string> steps;
+        for (const dCircuit::TestStep& step : test.steps) { // One line per step: [pin, value], [pin, value]...
             Json values = Json::array();
-            for (const auto& [port, value] : test.steps[i].values) {
+            for (const auto& [port, value] : step.values) {
                 values.push_back(Json::array({port, value}));
             }
-            text += (i == 0 ? "\n            " : ",\n            ") + values.dump();
+            steps.push_back(values.dump());
         }
-        return text + (test.steps.empty() ? "]}" : "\n        ]}");
+        const std::string lines = steps.empty() ? "" : Join_lines(steps, 12) + "\n        ";
+        return "{\"name\": " + Json(test.name).dump() + ", \"ticks_per_step\": " + std::to_string(test.ticks_per_step) + ", \"steps\": [" + lines + "]}";
     }
 
     dCircuit::ModuleTest Json_to_test(const Json& json) {
@@ -301,34 +297,27 @@ namespace {
     // Modules
     std::string Module_to_text(const dCircuit::Module& module) {
         // Sorted and one line each, so git only shows the lines that really changed
-        std::map<dCircuit::ComponentId, std::string> component_lines;
-        for (const auto& [id, component] : module.components) {
-            component_lines[id] = Component_to_json(component).dump();
+        std::vector<std::string> components;
+        for (const dCircuit::Component* component : circuit::Sort_by_id(module.components)) {
+            components.push_back(Component_to_json(*component).dump());
         }
-        std::map<dCircuit::WireId, std::string> wire_lines;
-        for (const auto& [id, wire] : module.wires) {
-            wire_lines[id] = Wire_to_json(wire).dump();
+        std::vector<std::string> wires;
+        for (const dCircuit::Wire* wire : circuit::Sort_by_id(module.wires)) {
+            wires.push_back(Wire_to_json(*wire).dump());
         }
-        const auto join_lines = [](const std::map<std::uint32_t, std::string>& lines) {
-            std::string text;
-            for (const auto& [id, line] : lines) {
-                text += (text.empty() ? "\n        " : ",\n        ") + line;
-            }
-            return text + "\n    ";
-        };
+        std::vector<std::string> tests; // In the order of the user
+        for (const dCircuit::ModuleTest& test : module.tests) {
+            tests.push_back(Test_to_text(test));
+        }
 
         std::string text = "{\n";
         text += "    \"format_version\": " + std::to_string(FORMAT_VERSION) + ",\n";
         text += "    \"id\": \"" + Module_id_to_text(module.id) + "\",\n";
         text += "    \"name\": " + Json(module.name).dump() + ",\n";
         text += "    \"next_id\": " + std::to_string(module.next_id) + ",\n";
-        text += "    \"components\": [" + join_lines(component_lines) + "],\n";
-        text += "    \"wires\": [" + join_lines(wire_lines) + "],\n";
-        std::map<std::uint32_t, std::string> tests; // In the order of the user
-        for (const dCircuit::ModuleTest& test : module.tests) {
-            tests[static_cast<std::uint32_t>(tests.size())] = Test_to_text(test);
-        }
-        text += "    \"tests\": [" + join_lines(tests) + "]\n";
+        text += "    \"components\": [" + Join_lines(components, 8) + "\n    ],\n";
+        text += "    \"wires\": [" + Join_lines(wires, 8) + "\n    ],\n";
+        text += "    \"tests\": [" + Join_lines(tests, 8) + "\n    ]\n";
         text += "}\n";
         return text;
     }
@@ -386,7 +375,7 @@ namespace {
                     std::erase_if(module.wires, [&](const auto& entry) { return entry.second.to == circuit::Input_pin(component.id, old_clock_pin); });
                 } else if (component.type == ComponentType::BUTTON) {
                     component.settings = dCircuit::InteractionSettings{1};
-                } else if (module_id == project.main_module && circuit::Is_module_pin(component.type)) {
+                } else if (module_id == project.main_module && dCircuit::Is_module_pin(component.type)) {
                     // In the main module, these worked exactly like a switch and a lamp
                     const int bit_width = std::get<dCircuit::PortSettings>(component.settings).bit_width;
                     const ComponentType output_type = bit_width == 1 ? ComponentType::LAMP : ComponentType::NUMBER_DISPLAY;
@@ -403,12 +392,11 @@ namespace circuit {
 
     void Save_project(const dCircuit::Project& project, const std::filesystem::path& folder) {
         // Convert everything first. If something goes wrong here, no file was touched yet.
-        const std::map<dCircuit::ModuleId, dCircuit::Module> modules(project.modules.begin(), project.modules.end());
         std::set<std::string> used_names;
         std::map<std::string, std::string> module_files; // File name -> content
-        for (const auto& [id, module] : modules) {
-            const std::string file_name = Create_file_name(module, used_names);
-            module_files[file_name] = Module_to_text(module);
+        for (const dCircuit::Module* module : circuit::Sort_by_id(project.modules)) { // Sorted, so two modules with the same name always get the same files
+            const std::string file_name = Create_file_name(*module, used_names);
+            module_files[file_name] = Module_to_text(*module);
         }
         Json project_json;
         project_json["format_version"] = FORMAT_VERSION;
@@ -434,9 +422,9 @@ namespace circuit {
 
         std::filesystem::create_directories(folder / "modules");
         for (const auto& [file_name, text] : module_files) {
-            Write_text(folder / "modules" / file_name, text);
+            util::Write_file(folder / "modules" / file_name, text);
         }
-        Write_text(project_path, project_text);
+        util::Write_file(project_path, project_text);
 
         // Remove the files of modules which were renamed or deleted, but only files we created ourselves
         for (const std::string& file_name : old_files) {

@@ -1,4 +1,4 @@
-#include "cable_colors.hpp"
+#include "colors.hpp"
 
 #include <array>
 #include <utility>

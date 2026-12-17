@@ -1,14 +1,13 @@
 #include "simulation.hpp"
 
 #include <algorithm>
-#include <functional>
 #include <iterator>
 #include <map>
 #include <set>
 #include <stdexcept>
-#include <tuple>
+#include <utility>
 
-#include "../circuit/instances.hpp"
+#include "../circuit/validation.hpp"
 
 using dCircuit::ComponentType;
 using dSim::RunState;
@@ -37,7 +36,7 @@ namespace sim {
             }
         });
         try {
-            if (this->compiler.Compile(this->project, this->folder)) {
+            if (this->compiler.Compile(std::move(this->project), this->folder)) {
                 auto new_simulator = std::make_unique<EventSimulator>();
                 new_simulator->Load(this->compiler.Get_circuit());
                 this->simulator = std::move(new_simulator);
@@ -68,23 +67,20 @@ namespace sim {
         this->problems = this->compiler.Get_problems();
         if (finished->simulator == nullptr) {
             if (!finished->error.empty()) {
-                this->problems.push_back(dCircuit::Problem{.message = finished->error, .module_id = finished->project.main_module});
+                this->problems.push_back(dCircuit::Problem{.message = finished->error, .module_id = this->compiler.Get_project().main_module});
             }
-            std::stable_partition(this->problems.begin(), this->problems.end(), [](const dCircuit::Problem& problem) {
-                return problem.level == dCircuit::ProblemLevel::CRITICAL; // Real errors first
-            });
+            circuit::Sort_by_level(this->problems);
             this->state = RunState::STOPPED;
             return;
         }
 
-        const std::vector<dSim::Node>& nodes = this->compiler.Get_circuit().nodes;
-        this->gate_count = static_cast<std::size_t>(std::count_if(nodes.begin(), nodes.end(), [](const dSim::Node& node) {
-            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY && node.kind != dSim::NodeKind::METER;
-        }));
+        this->gate_count = Count_gates(this->compiler.Get_circuit());
         const auto values = finished->simulator->Get_values();
         this->snapshot = dSim::Snapshot{.values = {values.begin(), values.end()}, .memories = {}, .meters = {}};
         this->Forget_meters(); // The ones of the last simulation
-        this->Find_meters(finished->project);
+        if (!this->compiler.Get_circuit().meters.empty()) { // Otherwise nobody needs all these names
+            this->meters = Find_meters(this->compiler.Get_project(), this->compiler.Get_instances());
+        }
         this->Report_unsettled(finished->simulator->Get_unsettled_nodes());
         this->thread = std::make_unique<SimulationThread>(std::move(finished->simulator));
         this->state = RunState::PAUSED;
@@ -206,8 +202,7 @@ namespace sim {
 
     // RAM and ROM
     std::optional<dSim::NodeIndex> Simulation::Get_memory_node(InstanceIndex instance, const dCircuit::Component& component) const {
-        const bool is_memory = component.type == ComponentType::RAM || component.type == ComponentType::ROM;
-        return is_memory ? this->compiler.Get_node(instance, component.id) : std::nullopt;
+        return dCircuit::Is_memory(component.type) ? this->compiler.Get_node(instance, component.id) : std::nullopt;
     }
 
     void Simulation::Watch_memories(const std::vector<dSim::MemoryRange>& ranges) {
@@ -237,55 +232,6 @@ namespace sim {
 
 
     // Signal meters
-    void Simulation::Find_meters(const dCircuit::Project& project) {
-        if (this->compiler.Get_circuit().meters.empty()) {
-            return; // Nobody needs all these names
-        }
-        const std::vector<ModuleInstance>& instances = this->compiler.Get_instances();
-        std::unordered_map<InstanceIndex, std::string> places = {{MAIN_INSTANCE, ""}};
-        const std::function<const std::string&(InstanceIndex)> get_place = [&](InstanceIndex index) -> const std::string& {
-            if (const auto known = places.find(index); known != places.end()) {
-                return known->second;
-            }
-            const ModuleInstance& instance = instances[index];
-            const dCircuit::Module& parent = project.modules.at(instances[instance.parent].module_id);
-            const auto numbers = circuit::Get_instance_numbers(parent);
-            const auto number = numbers.find(instance.component);
-            const std::string title = circuit::Get_instance_title(project, parent.components.at(instance.component), number == numbers.end() ? 0 : number->second);
-            return places[index] = get_place(instance.parent) + title + " > ";
-        };
-
-        std::unordered_map<dCircuit::ModuleId, std::vector<const dCircuit::Component*>> module_meters;
-        for (const auto& [id, module] : project.modules) {
-            std::vector<const dCircuit::Component*>& found = module_meters[id];
-            for (const auto& [component_id, component] : module.components) {
-                if (component.type == ComponentType::METER) {
-                    found.push_back(&component);
-                }
-            }
-            std::sort(found.begin(), found.end(), [](const dCircuit::Component* left, const dCircuit::Component* right) {
-                return std::tie(left->pos.y, left->pos.x, left->id) < std::tie(right->pos.y, right->pos.x, right->id);
-            });
-        }
-        const auto get_name = [](const dCircuit::Module& module, const dCircuit::Component& meter) -> std::string {
-            if (!meter.label.empty()) {
-                return meter.label;
-            }
-            for (const auto& [id, wire] : module.wires) { // Maybe at least the cable has a name
-                if (wire.to.component == meter.id && !wire.label.empty()) {
-                    return wire.label;
-                }
-            }
-            return "Meter";
-        };
-        for (InstanceIndex i = 0; i < instances.size(); i++) {
-            for (const dCircuit::Component* meter : module_meters.at(instances[i].module_id)) {
-                const int bit_width = std::get<dCircuit::InteractionSettings>(meter->settings).bit_width;
-                this->meters.push_back(MeterInfo{instances[i].nodes.at(meter->id), bit_width, get_name(project.modules.at(instances[i].module_id), *meter), get_place(i)});
-            }
-        }
-    }
-
     void Simulation::Forget_meters() {
         this->meters.clear();
         this->watched_meters = {};
@@ -314,6 +260,7 @@ namespace sim {
 
 
 
+    // Instances
     std::vector<InstanceIndex> Simulation::Find_instances(dCircuit::ModuleId module_id) const {
         std::vector<InstanceIndex> found;
         const std::vector<ModuleInstance>& instances = this->compiler.Get_instances();

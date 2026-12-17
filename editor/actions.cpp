@@ -2,14 +2,13 @@
 
 #include <algorithm>
 #include <functional>
-#include <limits>
 #include <optional>
-#include <set>
 #include <unordered_map>
 #include <utility>
 
 #include "../circuit/editing.hpp"
 #include "../circuit/pins.hpp"
+#include "../circuit/sorting.hpp"
 #include "../circuit/validation.hpp"
 #include "../circuit/wire_path.hpp"
 
@@ -19,29 +18,17 @@ using dCircuit::GridPos;
 using dCircuit::Module;
 using dCircuit::Project;
 using dCircuit::Wire;
+using dEditor::Rectangle;
 
 // "Library-private" functions
 namespace {
-    GridPos Get_rotated_size(const Project& project, const Component& component) {
-        if (!circuit::Check_settings(component).empty()) {
-            return GridPos{0, 0};
-        }
-        GridPos size = circuit::Get_size(project, component);
-        if (component.rotation == dCircuit::Rotation::down || component.rotation == dCircuit::Rotation::up) {
-            std::swap(size.x, size.y);
-        }
-        return size;
+    GridPos Get_space(const Project& project, const Component& component) { // How much it needs on the canvas
+        return circuit::Check_settings(component).empty() ? circuit::Get_rotated_size(project, component) : GridPos{};
     }
 
-    struct Rectangle {
-        GridPos min{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
-        GridPos max{std::numeric_limits<int>::lowest(), std::numeric_limits<int>::lowest()};
-
-        void Add(const GridPos& pos, const GridPos& size) {
-            this->min = GridPos{std::min(this->min.x, pos.x), std::min(this->min.y, pos.y)};
-            this->max = GridPos{std::max(this->max.x, pos.x + size.x), std::max(this->max.y, pos.y + size.y)};
-        }
-    };
+    void Add_component_to_area(const Project& project, const Component& component, Rectangle& area) {
+        area.Add(component.pos, component.pos + Get_space(project, component));
+    }
 
     // Turns the position clockwise. The top left corner of the rectangle stays at the same place,
     // so after 4 rotations everything is exactly where it was before.
@@ -52,32 +39,35 @@ namespace {
     // A comment is never rotated, so its size stays the same. Only its middle goes around the area.
     GridPos Get_comment_middle(const Project& project, const Component& comment) {
         const GridPos size = circuit::Get_size(project, comment);
-        return GridPos{comment.pos.x + size.x / 2, comment.pos.y + size.y / 2};
+        return comment.pos + GridPos{size.x / 2, size.y / 2};
     }
 
     // What turns. Of the comments, only the middle counts. Otherwise the area changes its shape with every rotation.
     void Add_to_turning_area(const Project& project, const Component& component, Rectangle& area) {
         if (component.type == dCircuit::ComponentType::COMMENT) {
-            area.Add(Get_comment_middle(project, component), GridPos{0, 0});
+            area.Add(Get_comment_middle(project, component));
         } else {
-            area.Add(component.pos, Get_rotated_size(project, component));
+            Add_component_to_area(project, component, area);
         }
     }
 
     void Rotate_component(const Project& project, Component& component, const Rectangle& area) {
         if (component.type == dCircuit::ComponentType::COMMENT) {
             const GridPos middle = Get_comment_middle(project, component);
-            const GridPos new_middle = Rotate_pos(middle, area);
-            component.pos = GridPos{component.pos.x + new_middle.x - middle.x, component.pos.y + new_middle.y - middle.y};
+            component.pos = component.pos + Rotate_pos(middle, area) - middle;
             return;
         }
-        const GridPos size = Get_rotated_size(project, component);
-        component.pos = Rotate_pos(GridPos{component.pos.x, component.pos.y + size.y}, area); // This corner is the new top left one
+        const int height = Get_space(project, component).y;
+        component.pos = Rotate_pos(component.pos + GridPos{0, height}, area); // The bottom left corner is the new top left one
         if (auto* group = std::get_if<dCircuit::GroupSettings>(&component.settings)) { // Its title should always be at the top
             std::swap(group->width, group->height);
             return;
         }
         component.rotation = static_cast<dCircuit::Rotation>((std::to_underlying(component.rotation) + 1) % std::to_underlying(dCircuit::Rotation::COUNT));
+    }
+
+    bool Is_on_one_line(const GridPos& a, const GridPos& b, const GridPos& c) {
+        return (a.x == b.x && b.x == c.x) || (a.y == b.y && b.y == c.y);
     }
 
     // Writes the real corners of the path into the bend points, without useless ones
@@ -88,12 +78,7 @@ namespace {
         std::vector<GridPos> clean;
         for (const GridPos& point : circuit::Get_wire_path(from, to, wire.bend_points)) {
             // If the wire goes forward and back on the same line, or just straight on, the point in the middle is useless
-            while (clean.size() >= 2) {
-                const GridPos& before = clean[clean.size() - 2];
-                const GridPos& last = clean.back();
-                if (!(before.x == last.x && last.x == point.x) && !(before.y == last.y && last.y == point.y)) {
-                    break;
-                }
+            while (clean.size() >= 2 && Is_on_one_line(clean[clean.size() - 2], clean.back(), point)) {
                 clean.pop_back();
             }
             if (clean.empty() || clean.back() != point) {
@@ -115,18 +100,16 @@ namespace {
         }
     }
 
-    // Changes the components, and then all wires connected to them
+    // Changes the components, and then all wires connected to them. "connected_wires" has to contain all of these.
+    // "change_component" and "change_pos" do the same with a component and with a bend point.
+    // "only_moved" means that nothing was rotated, so the wires to other components can keep their shape.
     void Change_positions(const Project& project, Module& module, const std::unordered_set<ComponentId>& ids, const std::unordered_set<dCircuit::WireId>& connected_wires, bool only_moved,
                           const std::function<void(Component&)>& change_component, const std::function<GridPos(const GridPos&)>& change_pos) {
-        struct OldPins {
-            std::optional<dCircuit::PinInfo> from;
-            std::optional<dCircuit::PinInfo> to;
-        };
-        std::unordered_map<dCircuit::WireId, OldPins> old_pins;
+        std::unordered_map<dCircuit::WireId, std::optional<circuit::WirePins>> old_pins; // Wires without bend points find their way by themselves
         for (const dCircuit::WireId id : connected_wires) {
             const Wire& wire = module.wires.at(id);
             if (!wire.bend_points.empty()) {
-                old_pins[id] = OldPins{circuit::Find_pin(project, module, wire.from), circuit::Find_pin(project, module, wire.to)};
+                old_pins[id] = circuit::Find_wire_pins(project, module, wire);
             }
         }
 
@@ -144,25 +127,16 @@ namespace {
                 }
                 continue;
             }
-            const auto from = circuit::Find_pin(project, module, wire.from);
-            const auto to = circuit::Find_pin(project, module, wire.to);
-            if (!old.from || !old.to || !from || !to) {
+            const auto pins = circuit::Find_wire_pins(project, module, wire);
+            if (!old || !pins) {
                 continue; // A broken wire
             }
             if (only_moved) {
-                Follow_pin(wire.bend_points.front(), old.from->pos, from->pos);
-                Follow_pin(wire.bend_points.back(), old.to->pos, to->pos);
+                Follow_pin(wire.bend_points.front(), old->from.pos, pins->from.pos);
+                Follow_pin(wire.bend_points.back(), old->to.pos, pins->to.pos);
             }
-            Clean_bend_points(wire, from->pos, to->pos);
+            Clean_bend_points(wire, pins->from.pos, pins->to.pos);
         }
-    }
-
-    Rectangle Get_area(const Project& project, const dEditor::Fragment& fragment) {
-        Rectangle area;
-        for (const Component& component : fragment.components) {
-            area.Add(component.pos, Get_rotated_size(project, component));
-        }
-        return area;
     }
 }
 
@@ -179,13 +153,27 @@ namespace editor {
         return found;
     }
 
+    std::unordered_set<dCircuit::WireId> Find_cables(const Module& module, const std::unordered_set<dCircuit::WireId>& ids) {
+        std::unordered_set<std::uint64_t> outputs;
+        for (const dCircuit::WireId id : ids) {
+            outputs.insert(dCircuit::Get_pin_key(module.wires.at(id).from));
+        }
+        std::unordered_set<dCircuit::WireId> found;
+        for (const auto& [id, wire] : module.wires) {
+            if (outputs.contains(dCircuit::Get_pin_key(wire.from))) {
+                found.insert(id);
+            }
+        }
+        return found;
+    }
+
     void Move_components(const Project& project, Module& module, const std::unordered_set<ComponentId>& ids, const GridPos& offset) {
         Move_components(project, module, ids, Find_connected_wires(module, ids), offset);
     }
 
     void Move_components(const Project& project, Module& module, const std::unordered_set<ComponentId>& ids,
                          const std::unordered_set<dCircuit::WireId>& connected_wires, const GridPos& offset) {
-        const auto move = [&offset](const GridPos& pos) { return GridPos{pos.x + offset.x, pos.y + offset.y}; };
+        const auto move = [&offset](const GridPos& pos) { return pos + offset; };
         Change_positions(project, module, ids, connected_wires, true, [&move](Component& component) { component.pos = move(component.pos); }, move);
     }
 
@@ -211,28 +199,27 @@ namespace editor {
 
     void Move_wire_line(const Project& project, Module& module, const dEditor::WireHit& hit, const GridPos& offset) {
         Wire& wire = module.wires.at(hit.id);
-        const auto from = circuit::Find_pin(project, module, wire.from);
-        const auto to = circuit::Find_pin(project, module, wire.to);
-        if (!from || !to) {
+        const auto pins = circuit::Find_wire_pins(project, module, wire);
+        if (!pins) {
             return;
         }
-        std::vector<GridPos> path = circuit::Get_wire_path(from->pos, to->pos, wire.bend_points);
+        std::vector<GridPos> path = circuit::Get_wire_path(pins->from.pos, pins->to.pos, wire.bend_points);
         if (hit.line + 1 >= path.size()) {
             return;
         }
 
         const bool is_horizontal = path[hit.line].y == path[hit.line + 1].y;
-        const int length = is_horizontal ? path[hit.line + 1].x - path[hit.line].x : path[hit.line + 1].y - path[hit.line].y;
-        const int direction = length > 0 ? 1 : -1;
+        const GridPos line = path[hit.line + 1] - path[hit.line];
+        const int direction = (is_horizontal ? line.x : line.y) > 0 ? 1 : -1;
         const GridPos step = is_horizontal ? GridPos{direction, 0} : GridPos{0, direction};
 
         // The pins do not move. So if the line starts or ends at a pin, a short piece stays there.
         std::size_t start = hit.line;
         if (start + 2 == path.size()) {
-            path.insert(path.end() - 1, GridPos{path.back().x - step.x, path.back().y - step.y});
+            path.insert(path.end() - 1, path.back() - step);
         }
         if (start == 0) {
-            path.insert(path.begin() + 1, GridPos{path.front().x + step.x, path.front().y + step.y});
+            path.insert(path.begin() + 1, path.front() + step);
             start = 1;
         }
         for (const std::size_t i : {start, start + 1}) {
@@ -243,7 +230,7 @@ namespace editor {
             }
         }
         wire.bend_points.assign(path.begin() + 1, path.end() - 1);
-        Clean_bend_points(wire, from->pos, to->pos);
+        Clean_bend_points(wire, pins->from.pos, pins->to.pos);
     }
 
     void Resize_group(Component& group, const dEditor::GroupHit& edges, const GridPos& offset) {
@@ -263,10 +250,8 @@ namespace editor {
 
     void Clean_wire(const Project& project, Module& module, dCircuit::WireId id) {
         Wire& wire = module.wires.at(id);
-        const auto from = circuit::Find_pin(project, module, wire.from);
-        const auto to = circuit::Find_pin(project, module, wire.to);
-        if (from && to) {
-            Clean_bend_points(wire, from->pos, to->pos);
+        if (const auto pins = circuit::Find_wire_pins(project, module, wire)) {
+            Clean_bend_points(wire, pins->from.pos, pins->to.pos);
         }
     }
 
@@ -304,15 +289,8 @@ namespace editor {
     }
 
     void Change_cables(Module& module, const std::unordered_set<dCircuit::WireId>& ids, const std::function<void(Wire&)>& change) {
-        std::set<std::pair<ComponentId, std::uint32_t>> outputs;
-        for (const dCircuit::WireId id : ids) {
-            const Wire& wire = module.wires.at(id);
-            outputs.insert({wire.from.component, wire.from.pin});
-        }
-        for (auto& [id, wire] : module.wires) {
-            if (outputs.contains({wire.from.component, wire.from.pin})) {
-                change(wire);
-            }
+        for (const dCircuit::WireId id : Find_cables(module, ids)) {
+            change(module.wires.at(id));
         }
     }
 
@@ -325,7 +303,7 @@ namespace editor {
         component.id = 1; // Gets a new one when it is placed
         component.type = type;
         component.settings = settings;
-        if (type == dCircuit::ComponentType::MODULE_INPUT || type == dCircuit::ComponentType::MODULE_OUTPUT) { // These need a name
+        if (dCircuit::Is_module_pin(type)) { // These need a name
             const bool is_input = type == dCircuit::ComponentType::MODULE_INPUT;
             const std::size_t count = circuit::Get_ports(module, is_input ? dCircuit::PinDirection::INPUT : dCircuit::PinDirection::OUTPUT).size();
             component.label = (is_input ? "In " : "Out ") + std::to_string(count + 1);
@@ -337,20 +315,18 @@ namespace editor {
 
     dEditor::Fragment Copy_selection(const Module& module, const dEditor::Selection& selection) {
         dEditor::Fragment fragment;
-        for (const auto& [id, component] : module.components) {
-            if (selection.components.contains(id)) {
-                fragment.components.push_back(component);
+        // Sorted, so the copies are numbered in the same order as the originals
+        for (const Component* component : circuit::Sort_by_id(module.components)) {
+            if (selection.components.contains(component->id)) {
+                fragment.components.push_back(*component);
             }
         }
         // All wires between the components, even if only the components are selected
-        for (const auto& [id, wire] : module.wires) {
-            if (selection.components.contains(wire.from.component) && selection.components.contains(wire.to.component)) {
-                fragment.wires.push_back(wire);
+        for (const Wire* wire : circuit::Sort_by_id(module.wires)) {
+            if (selection.components.contains(wire->from.component) && selection.components.contains(wire->to.component)) {
+                fragment.wires.push_back(*wire);
             }
         }
-        // Sorted, so the copies are numbered in the same order as the originals
-        std::sort(fragment.components.begin(), fragment.components.end(), [](const Component& left, const Component& right) { return left.id < right.id; });
-        std::sort(fragment.wires.begin(), fragment.wires.end(), [](const Wire& left, const Wire& right) { return left.id < right.id; });
         return fragment;
     }
 
@@ -370,16 +346,19 @@ namespace editor {
     }
 
     GridPos Get_fragment_middle(const Project& project, const dEditor::Fragment& fragment) {
-        const Rectangle area = Get_area(project, fragment);
         if (fragment.components.empty()) {
             return GridPos{};
         }
-        return GridPos{area.min.x + (area.max.x - area.min.x) / 2, area.min.y + (area.max.y - area.min.y) / 2};
+        Rectangle area;
+        for (const Component& component : fragment.components) {
+            Add_component_to_area(project, component, area);
+        }
+        return area.min + GridPos{area.Get_size().x / 2, area.Get_size().y / 2};
     }
 
     std::string Check_fragment(const Project& project, const Module& module, const dEditor::Fragment& fragment) {
         for (const Component& component : fragment.components) {
-            if (module.id == project.main_module && circuit::Is_module_pin(component.type)) {
+            if (module.id == project.main_module && dCircuit::Is_module_pin(component.type)) {
                 return "The main module can not have module pins. Use a Switch or a Lamp, or open another module";
             }
             if (const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings)) {
@@ -408,8 +387,7 @@ namespace editor {
         for (Component component : fragment.components) {
             const ComponentId old_id = component.id;
             component.id = module.next_id++;
-            component.pos.x += offset.x;
-            component.pos.y += offset.y;
+            component.pos = component.pos + offset;
             if (auto* port = std::get_if<dCircuit::PortSettings>(&component.settings)) {
                 port->order = next_order[component.type]++;
             }
@@ -422,11 +400,18 @@ namespace editor {
             wire.from.component = new_ids.at(wire.from.component);
             wire.to.component = new_ids.at(wire.to.component);
             for (GridPos& point : wire.bend_points) {
-                point.x += offset.x;
-                point.y += offset.y;
+                point = point + offset;
             }
             module.wires.emplace(wire.id, std::move(wire));
         }
         return inserted;
+    }
+
+    std::string Find_unique_name(const std::string& name, const std::function<bool(const std::string&)>& is_used) {
+        std::string unique_name = name;
+        for (int number = 2; is_used(unique_name); number++) {
+            unique_name = name + " " + std::to_string(number);
+        }
+        return unique_name;
     }
 }

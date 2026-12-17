@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -14,6 +16,22 @@ namespace dEditor {
     struct Point { // A position on the canvas in grid units, but not snapped to the grid
         double x = 0.0;
         double y = 0.0;
+    };
+
+    struct Rectangle { // The smallest one around everything that was added to it
+        dCircuit::GridPos min = {std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
+        dCircuit::GridPos max = {std::numeric_limits<int>::lowest(), std::numeric_limits<int>::lowest()};
+
+        bool Is_empty() const { return this->min.x > this->max.x; } // Nothing was added yet
+        dCircuit::GridPos Get_size() const { return this->max - this->min; }
+        void Add(const dCircuit::GridPos& pos) {
+            this->min = {std::min(this->min.x, pos.x), std::min(this->min.y, pos.y)};
+            this->max = {std::max(this->max.x, pos.x), std::max(this->max.y, pos.y)};
+        }
+        void Add(const dCircuit::GridPos& other_min, const dCircuit::GridPos& other_max) {
+            this->Add(other_min);
+            this->Add(other_max);
+        }
     };
 
     // What the left mouse button is doing

@@ -7,7 +7,7 @@
 #include "../circuit/editing.hpp"
 #include "../circuit/pins.hpp"
 #include "../editor/geometry.hpp"
-#include "../renderer/cable_colors.hpp"
+#include "../renderer/colors.hpp"
 #include "../renderer/live_scene.hpp"
 #include "../renderer/scene_builder.hpp"
 #include "../renderer/sprites.hpp"

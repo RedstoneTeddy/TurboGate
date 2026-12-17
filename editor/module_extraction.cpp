@@ -9,7 +9,9 @@
 
 #include "../circuit/editing.hpp"
 #include "../circuit/pins.hpp"
+#include "../circuit/sorting.hpp"
 #include "../circuit/validation.hpp"
+#include "actions.hpp"
 #include "geometry.hpp"
 #include "routing.hpp"
 
@@ -35,16 +37,7 @@ namespace {
         GridPos inner_pos; // The highest pin inside, so the new pins are in the same order as the old wires
         std::string name;
     };
-
-    // The wires in a module have no order, but the result should always be the same
-    std::vector<Wire> Get_sorted_wires(const Module& module) {
-        std::vector<Wire> wires;
-        for (const auto& [id, wire] : module.wires) {
-            wires.push_back(wire);
-        }
-        std::sort(wires.begin(), wires.end(), [](const Wire& left, const Wire& right) { return left.id < right.id; });
-        return wires;
-    }
+    using CrossingMap = std::map<dCircuit::PinRef, Crossing>; // One for every source
 
     bool Is_lower(const GridPos& left, const GridPos& right) {
         return std::tie(left.y, left.x) < std::tie(right.y, right.x);
@@ -66,11 +59,16 @@ namespace {
         if (source.type != ComponentType::MODULE && !source.label.empty()) {
             return source.label;
         }
-        const bool has_pin_names = target.type == ComponentType::MODULE || target.type == ComponentType::RAM || target.type == ComponentType::ROM;
+        const bool has_pin_names = target.type == ComponentType::MODULE || dCircuit::Is_memory(target.type);
         return has_pin_names ? to.name : "";
     }
 
-    void Add_ports(Module& content, std::vector<Crossing> crossings, bool is_input, int x, std::set<std::string>& used_names, std::vector<editor::PortWire>& result) {
+    // Creates one module pin for every crossing, in the same order as the old wires
+    void Add_ports(Module& content, const CrossingMap& crossing_map, bool is_input, int x, std::set<std::string>& used_names, std::vector<editor::PortWire>& result) {
+        std::vector<Crossing> crossings;
+        for (const auto& [source, crossing] : crossing_map) {
+            crossings.push_back(crossing);
+        }
         std::stable_sort(crossings.begin(), crossings.end(), [](const Crossing& left, const Crossing& right) { return Is_lower(left.inner_pos, right.inner_pos); });
         int order = 0;
         GridPos pos{x, 0};
@@ -79,10 +77,8 @@ namespace {
             pos.y = order == 0 ? wanted_y : std::max(pos.y + PORT_DISTANCE, wanted_y);
 
             const std::string first_name = crossing.name.empty() ? (is_input ? "In " : "Out ") + std::to_string(order + 1) : crossing.name;
-            std::string name = first_name;
-            for (int number = 2; !used_names.insert(name).second; number++) {
-                name = first_name + " " + std::to_string(number);
-            }
+            const std::string name = editor::Find_unique_name(first_name, [&used_names](const std::string& other_name) { return used_names.contains(other_name); });
+            used_names.insert(name);
 
             const ComponentType type = is_input ? ComponentType::MODULE_INPUT : ComponentType::MODULE_OUTPUT;
             const ComponentId port = circuit::Add_component(content, type, pos, dCircuit::PortSettings{crossing.source.bit_width, order++}, name);
@@ -104,6 +100,56 @@ namespace {
         }
     }
 
+    // The components for the new module. Returns an error message, or an empty string.
+    std::string Copy_components(const Module& module, const std::unordered_set<ComponentId>& ids, editor::ExtractedModule& result) {
+        bool has_gates = false;
+        for (const ComponentId id : ids) {
+            const auto component = module.components.find(id);
+            if (component == module.components.end() || !editor::Can_extract(component->second.type)) {
+                continue;
+            }
+            if (!circuit::Check_settings(component->second).empty()) {
+                return "A selected component has invalid settings, look at the problems";
+            }
+            result.components.insert(id);
+            result.content.components.emplace(id, component->second);
+            has_gates = has_gates || !dCircuit::Is_decoration(component->second.type);
+        }
+        return has_gates ? "" : "Select the gates for the new module first. Switches, lamps and module pins always stay outside";
+    }
+
+    // What is completely inside, and what goes through the border? Returns an error message, or an empty string.
+    std::string Copy_wires(const Project& project, const Module& module, editor::ExtractedModule& result, CrossingMap& inputs, CrossingMap& outputs) {
+        for (const Wire* sorted_wire : circuit::Sort_by_id(module.wires)) { // Sorted, so the result is always the same
+            const Wire& wire = *sorted_wire;
+            const bool starts_inside = result.components.contains(wire.from.component);
+            const bool ends_inside = result.components.contains(wire.to.component);
+            if (starts_inside && ends_inside) {
+                result.content.wires.emplace(wire.id, wire);
+                continue;
+            }
+            if (!starts_inside && !ends_inside) {
+                continue;
+            }
+            const auto outer = module.components.find(starts_inside ? wire.to.component : wire.from.component);
+            const bool is_valid = outer != module.components.end() && circuit::Check_settings(outer->second).empty();
+            const auto pins = is_valid ? circuit::Find_wire_pins(project, module, wire) : std::nullopt;
+            if (!pins) {
+                return "A wire of the selection is broken, look at the problems";
+            }
+            const GridPos inner_pos = starts_inside ? pins->from.pos : pins->to.pos;
+            Crossing& crossing = (starts_inside ? outputs : inputs).try_emplace(wire.from, Crossing{pins->from, {}, inner_pos, ""}).first->second;
+            crossing.wires.push_back(wire);
+            if (Is_lower(inner_pos, crossing.inner_pos)) {
+                crossing.inner_pos = inner_pos;
+            }
+            if (crossing.name.empty()) {
+                crossing.name = Find_name(module, wire, pins->from, pins->to);
+            }
+        }
+        return "";
+    }
+
     // As near as possible to the wanted position, but not on top of another component
     GridPos Find_free_place(const dEditor::Geometry& geometry, const GridPos& wanted, const GridPos& size) {
         const auto is_free = [&](const GridPos& pos) {
@@ -115,7 +161,7 @@ namespace {
             for (int y = -distance; y <= distance; y++) {
                 const bool is_edge = std::abs(y) == distance; // Only the border of the square, the inside was already checked
                 for (int x = -distance; x <= distance; x += is_edge ? 1 : std::max(2 * distance, 1)) {
-                    const GridPos pos{wanted.x + x, wanted.y + y};
+                    const GridPos pos = wanted + GridPos{x, y};
                     if (is_free(pos)) {
                         return pos;
                     }
@@ -146,91 +192,39 @@ namespace editor {
     ExtractedModule Extract_module(const Project& project, const Module& module, const std::unordered_set<ComponentId>& ids) {
         ExtractedModule result;
         result.content.next_id = module.next_id; // Everything keeps its id
-        for (const ComponentId id : ids) {
-            const auto component = module.components.find(id);
-            if (component == module.components.end() || !Can_extract(component->second.type)) {
-                continue;
-            }
-            if (!circuit::Check_settings(component->second).empty()) {
-                result.error = "A selected component has invalid settings, look at the problems";
-                return result;
-            }
-            result.components.insert(id);
-            result.content.components.emplace(id, component->second);
-        }
-        const bool has_gates = std::any_of(result.content.components.begin(), result.content.components.end(), [](const auto& entry) { return !dCircuit::Is_decoration(entry.second.type); });
-        if (!has_gates) {
-            result.error = "Select the gates for the new module first. Switches, lamps and module pins always stay outside";
+        result.error = Copy_components(module, ids, result);
+        if (!result.error.empty()) {
             return result;
         }
-
-        // What is completely inside, and what goes through the border?
-        std::map<std::pair<ComponentId, std::uint32_t>, Crossing> inputs; // One for every source
-        std::map<std::pair<ComponentId, std::uint32_t>, Crossing> outputs;
-        for (const Wire& wire : Get_sorted_wires(module)) {
-            const bool starts_inside = result.components.contains(wire.from.component);
-            const bool ends_inside = result.components.contains(wire.to.component);
-            if (starts_inside && ends_inside) {
-                result.content.wires.emplace(wire.id, wire);
-                continue;
-            }
-            if (!starts_inside && !ends_inside) {
-                continue;
-            }
-            const ComponentId outer_id = starts_inside ? wire.to.component : wire.from.component;
-            const auto outer = module.components.find(outer_id);
-            const bool is_valid = outer != module.components.end() && circuit::Check_settings(outer->second).empty();
-            const auto from = is_valid ? circuit::Find_pin(project, module, wire.from) : std::nullopt;
-            const auto to = is_valid ? circuit::Find_pin(project, module, wire.to) : std::nullopt;
-            if (!from || !to) {
-                result.error = "A wire of the selection is broken, look at the problems";
-                return result;
-            }
-            const GridPos inner_pos = starts_inside ? from->pos : to->pos;
-            auto& crossings = starts_inside ? outputs : inputs;
-            const auto [crossing, is_new] = crossings.try_emplace({wire.from.component, wire.from.pin}, Crossing{*from, {}, inner_pos, ""});
-            crossing->second.wires.push_back(wire);
-            if (Is_lower(inner_pos, crossing->second.inner_pos)) {
-                crossing->second.inner_pos = inner_pos;
-            }
-            if (crossing->second.name.empty()) {
-                crossing->second.name = Find_name(module, wire, *from, *to);
-            }
+        CrossingMap inputs;
+        CrossingMap outputs;
+        result.error = Copy_wires(project, module, result, inputs, outputs);
+        if (!result.error.empty()) {
+            return result;
         }
 
         // The pins go to the left and to the right of everything else
         const dEditor::Geometry geometry = Build_geometry(project, result.content);
-        int min_x = geometry.components.front().min.x;
-        int max_x = geometry.components.front().max.x;
+        dEditor::Rectangle area;
         for (const auto* shapes : {&geometry.components, &geometry.groups}) {
             for (const dEditor::ComponentShape& shape : *shapes) {
-                min_x = std::min(min_x, shape.min.x);
-                max_x = std::max(max_x, shape.max.x);
+                area.Add(shape.min, shape.max);
             }
         }
         for (const dEditor::WireShape& shape : geometry.wires) {
             for (const GridPos& point : shape.path) {
-                min_x = std::min(min_x, point.x);
-                max_x = std::max(max_x, point.x);
+                area.Add(point);
             }
         }
-        const auto get_values = [](const auto& map) {
-            std::vector<Crossing> values;
-            for (const auto& [key, value] : map) {
-                values.push_back(value);
-            }
-            return values;
-        };
         std::set<std::string> used_names;
-        Add_ports(result.content, get_values(inputs), true, min_x - PORT_SPACE - PORT_WIDTH, used_names, result.inputs);
-        Add_ports(result.content, get_values(outputs), false, max_x + PORT_SPACE, used_names, result.outputs);
+        Add_ports(result.content, inputs, true, area.min.x - PORT_SPACE - PORT_WIDTH, used_names, result.inputs);
+        Add_ports(result.content, outputs, false, area.max.x + PORT_SPACE, used_names, result.outputs);
 
         std::unordered_set<ComponentId> ports;
-        for (const PortWire& port : result.inputs) {
-            ports.insert(port.port);
-        }
-        for (const PortWire& port : result.outputs) {
-            ports.insert(port.port);
+        for (const auto* port_wires : {&result.inputs, &result.outputs}) {
+            for (const PortWire& port : *port_wires) {
+                ports.insert(port.port);
+            }
         }
         Find_free_ways(project, result.content, ports);
         return result;
@@ -238,29 +232,25 @@ namespace editor {
 
     ComponentId Insert_extracted_module(const Project& project, Module& module, const ExtractedModule& extracted, dCircuit::ModuleId new_module) {
         // The middle of the old components
-        GridPos min = module.components.at(*extracted.components.begin()).pos;
-        GridPos max = min;
+        dEditor::Rectangle area;
         const dEditor::Geometry geometry = Build_geometry(project, module);
         for (const auto* shapes : {&geometry.components, &geometry.groups}) {
             for (const dEditor::ComponentShape& shape : *shapes) {
                 if (extracted.components.contains(shape.id)) {
-                    min = GridPos{std::min(min.x, shape.min.x), std::min(min.y, shape.min.y)};
-                    max = GridPos{std::max(max.x, shape.max.x), std::max(max.y, shape.max.y)};
+                    area.Add(shape.min, shape.max);
                 }
             }
         }
 
-        std::erase_if(module.wires, [&extracted](const auto& entry) {
-            return extracted.components.contains(entry.second.from.component) || extracted.components.contains(entry.second.to.component);
-        });
-        std::erase_if(module.components, [&extracted](const auto& entry) { return extracted.components.contains(entry.first); });
+        Delete_selection(module, dEditor::Selection{extracted.components, {}});
 
         Component instance;
         instance.id = module.next_id++;
         instance.type = ComponentType::MODULE;
         instance.settings = dCircuit::ModuleSettings{new_module};
         const GridPos size = circuit::Get_size(project, instance);
-        const GridPos wanted_pos{min.x + (max.x - min.x - size.x) / 2, min.y + (max.y - min.y - size.y) / 2};
+        const GridPos free_space = area.Get_size() - size;
+        const GridPos wanted_pos = area.min + GridPos{free_space.x / 2, free_space.y / 2};
         instance.pos = Find_free_place(Build_geometry(project, module), wanted_pos, size);
         module.components.emplace(instance.id, instance);
 

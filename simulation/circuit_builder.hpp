@@ -27,6 +27,8 @@ namespace sim {
     Signal Merge(const std::vector<Signal>& signals);                     // What a Merger does, lowest bits first
     Signal Repeat(const Signal& signal, int count);                       // Merges the same signal several times
 
+    std::size_t Count_gates(const dSim::CompiledCircuit& circuit); // What the user calls a gate: AND, OR, XOR and DELAY nodes
+
     /**
      * @brief Builds a CompiledCircuit step by step.
      *
@@ -47,11 +49,12 @@ namespace sim {
 
         void Connect(const Signal& output, const std::vector<Signal>& inputs); // Sets all inputs of the gate, delay, meter or memory with this output
 
-        int Get_gate_count() const; // AND, OR, XOR and DELAY nodes
+        std::size_t Get_gate_count() const { return Count_gates(this->circuit); }
         dSim::CompiledCircuit Build() const;
 
     private:
         dSim::NodeIndex Add_node(dSim::NodeKind kind, bool inverted, int bit_width, std::uint64_t start_value);
+        Signal Finish_node(dSim::NodeIndex node, int bit_width, const std::vector<Signal>& inputs); // Connects it if there are inputs, and returns its output
 
         dSim::CompiledCircuit circuit;                // Without inputs and readers, Build() adds them
         std::vector<std::vector<Signal>> node_inputs; // One entry per node

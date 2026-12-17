@@ -136,7 +136,7 @@ windows_object = build/windows/$(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(1)))
 # functions, so glad.c is needed too, but nothing of it is ever called there.
 APP_SRC       := $(filter-out ./tests/% ./benchmark/% ./test_circuits/%,$(SRC))
 HEADLESS_SRC  := $(filter ./circuit/% ./simulation/% ./editor/% ./utilities/% ./test_circuits/%,$(SRC))
-SCENE_SRC     := ./renderer/scene_builder.cpp ./renderer/live_scene.cpp ./renderer/cable_colors.cpp ./renderer/sprites.cpp ./renderer/image.cpp ./glad.c
+SCENE_SRC     := ./renderer/scene_builder.cpp ./renderer/live_scene.cpp ./renderer/colors.cpp ./renderer/sprites.cpp ./renderer/image.cpp ./glad.c
 TESTS_SRC     := $(filter ./tests/%,$(SRC)) $(HEADLESS_SRC) $(SCENE_SRC)
 BENCHMARK_SRC := $(filter ./benchmark/%,$(SRC)) $(HEADLESS_SRC)
 

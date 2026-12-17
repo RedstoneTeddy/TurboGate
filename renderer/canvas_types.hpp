@@ -42,6 +42,11 @@ namespace render {
         std::uint32_t signal = 0; // For the whole shape, not only for the border
     };
 
+    // A circle with this diameter
+    inline ShapeInstance Make_circle(const glm::vec2& middle, float size, float border_width, const Color& fill_color, const Color& border_color, std::uint32_t signal = 0) {
+        return ShapeInstance{middle - size * 0.5f, glm::vec2(size), size * 0.5f, border_width, fill_color, border_color, signal};
+    }
+
     struct SpriteInstance {
         glm::vec2 pos;
         glm::vec2 size;
@@ -80,6 +85,10 @@ namespace render {
         glm::vec2 min{0.0f, 0.0f};
         glm::vec2 max{0.0f, 0.0f};
     };
+
+    inline glm::vec2 To_vec2(const dCircuit::GridPos& pos) {
+        return glm::vec2(pos.x, pos.y);
+    }
 
     struct Camera { // One per open tab
         glm::dvec2 center{0.0, 0.0}; // The grid position in the middle of the canvas

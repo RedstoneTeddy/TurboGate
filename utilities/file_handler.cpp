@@ -4,6 +4,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 #ifdef _WIN32
     #define WIN32_LEAN_AND_MEAN
@@ -17,13 +18,33 @@
 namespace util {
 
     std::string Read_file(const std::filesystem::path& file_path) {
+        std::optional<std::string> content = Try_read_file(file_path);
+        if (!content) {
+            throw std::runtime_error("Failed to open file: " + Path_to_text(file_path));
+        }
+        return std::move(*content);
+    }
+
+    std::optional<std::string> Try_read_file(const std::filesystem::path& file_path) {
         std::ifstream file(file_path, std::ios::binary);
         if (!file.is_open()) {
-            throw std::runtime_error("Failed to open file: " + Path_to_text(file_path));
+            return std::nullopt;
         }
         std::stringstream buffer;
         buffer << file.rdbuf();
-        return buffer.str();
+        return std::move(buffer).str();
+    }
+
+    void Write_file(const std::filesystem::path& file_path, const std::string& content) {
+        std::filesystem::path new_path = file_path;
+        new_path += ".new";
+        std::ofstream file(new_path, std::ios::binary);
+        file << content;
+        file.close();
+        if (!file) {
+            throw std::runtime_error("Failed to write the file " + Path_to_text(new_path));
+        }
+        std::filesystem::rename(new_path, file_path);
     }
 
     std::filesystem::path Get_program_folder() {

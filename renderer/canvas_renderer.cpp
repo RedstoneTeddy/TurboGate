@@ -7,6 +7,10 @@ namespace {
     // If one grid unit is smaller than this (in pixels), the details are too small to see
     const double MIN_ZOOM_FOR_PINS = 3.0;
     const double MIN_ZOOM_FOR_TEXT = 5.0;
+
+    void Use_normal_blending() {
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // The canvas itself always stays opaque
+    }
 }
 
 
@@ -71,7 +75,7 @@ namespace render {
         glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         glEnable(GL_BLEND);
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        Use_normal_blending();
         glActiveTexture(GL_TEXTURE0);
 
         if (show_grid) {
@@ -105,7 +109,7 @@ namespace render {
         this->sprite_texture.Bind();
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // The colors of the sprites are already multiplied with alpha
         mesh.sprites.Draw();
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        Use_normal_blending();
 
         if (camera.zoom >= MIN_ZOOM_FOR_PINS) {
             this->Use_shader(this->shape_shader, camera, target);

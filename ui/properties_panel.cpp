@@ -20,6 +20,18 @@ using dCircuit::ComponentType;
 
 // "Library-private" functions
 namespace {
+    const char* const EQUAL_PARTS_POPUP = "equal_parts";
+
+    // Two columns: the names and the widgets. Like ImGui::BeginTable, it only needs an EndTable if it returns true.
+    bool Begin_table(const char* id) {
+        if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp)) {
+            return false;
+        }
+        ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+        return true;
+    }
+
     // Starts a new row with a name on the left. The widget comes into the right column.
     void Begin_row(const char* name) {
         ImGui::TableNextRow();
@@ -80,7 +92,7 @@ namespace {
         return step;
     }
 
-    // "3" or "4-7"
+    // "Bit 3" or "Bits 4-7"
     std::string Get_bits_text(int first_bit, int bit_width) {
         return bit_width <= 1 ? std::format("Bit {}", first_bit) : std::format("Bits {}-{}", first_bit, first_bit + bit_width - 1);
     }
@@ -101,24 +113,7 @@ namespace ui {
                 const std::size_t selected_count = selection.components.size() + selection.wires.size();
                 const dCircuit::ComponentId selected_component = selected_count == 1 && !selection.components.empty() ? *selection.components.begin() : 0;
 
-                const bool is_old = this->shown_module != module_id || this->shown_component != selected_component || this->shown_revision != document.Get_revision()
-                    || this->shown_selection_revision != module_editor.Get_selection_revision();
-                if (is_old) {
-                    this->shown_module = module_id;
-                    this->shown_component = selected_component;
-                    this->shown_revision = document.Get_revision();
-                    this->shown_selection_revision = module_editor.Get_selection_revision();
-                    this->module_name = module_editor.Get_module().name;
-                    this->input_order = Get_port_ids(module_editor.Get_module(), dCircuit::PinDirection::INPUT);
-                    this->output_order = Get_port_ids(module_editor.Get_module(), dCircuit::PinDirection::OUTPUT);
-                    if (selected_component != 0) {
-                        this->component = module_editor.Get_module().components.at(selected_component);
-                    }
-                    if (!selection.wires.empty()) {
-                        this->cable_label = module_editor.Get_module().wires.at(*std::min_element(selection.wires.begin(), selection.wires.end())).label;
-                    }
-                }
-
+                this->Update_copies(document, module_editor, selected_component);
                 if (selected_count > 0 && selected_component == 0) {
                     if (!selection.components.empty()) {
                         ImGui::Text("%zu components", selection.components.size());
@@ -128,9 +123,7 @@ namespace ui {
                     }
                 } else if (selected_component != 0 && this->component.type == ComponentType::COMMENT) {
                     this->Draw_comment(module_editor);
-                } else if (ImGui::BeginTable("properties", 2, ImGuiTableFlags_SizingStretchProp)) {
-                    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.42f);
-                    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+                } else if (Begin_table("properties")) {
                     ImGui::PushID(static_cast<int>(selected_component)); // So a text field never continues with another component
                     if (selected_component == 0) {
                         this->Draw_module(document.Get_project(), module_editor);
@@ -151,6 +144,30 @@ namespace ui {
             ImGui::EndDisabled();
         }
         ImGui::End();
+    }
+
+    // The user edits copies of the texts and numbers. After every change of the module or the selection, they are copied again.
+    void PropertiesPanel::Update_copies(const editor::Document& document, const editor::ModuleEditor& module_editor, dCircuit::ComponentId selected_component) {
+        const dCircuit::Module& module = module_editor.Get_module();
+        const bool is_old = this->shown_module != module.id || this->shown_component != selected_component || this->shown_revision != document.Get_revision()
+            || this->shown_selection_revision != module_editor.Get_selection_revision();
+        if (!is_old) {
+            return;
+        }
+        this->shown_module = module.id;
+        this->shown_component = selected_component;
+        this->shown_revision = document.Get_revision();
+        this->shown_selection_revision = module_editor.Get_selection_revision();
+
+        this->module_name = module.name;
+        this->input_order = Get_port_ids(module, dCircuit::PinDirection::INPUT);
+        this->output_order = Get_port_ids(module, dCircuit::PinDirection::OUTPUT);
+        if (selected_component != 0) {
+            this->component = module.components.at(selected_component);
+        }
+        if (const auto& wires = module_editor.Get_selection().wires; !wires.empty()) {
+            this->cable_label = module.wires.at(*std::min_element(wires.begin(), wires.end())).label;
+        }
     }
 
     void PropertiesPanel::Draw_module(const dCircuit::Project& project, editor::ModuleEditor& module_editor) {
@@ -256,21 +273,8 @@ namespace ui {
         this->removed_part.reset();
         has_changed |= this->Draw_settings(document);
 
-        if (std::holds_alternative<dCircuit::PortSettings>(this->component.settings)) {
-            const dCircuit::PinDirection direction = this->component.type == ComponentType::MODULE_INPUT ? dCircuit::PinDirection::INPUT : dCircuit::PinDirection::OUTPUT;
-            std::vector<dCircuit::ComponentId> order = Get_port_ids(module_editor.Get_module(), direction);
-            const auto place = std::find(order.begin(), order.end(), this->component.id);
-            const std::size_t index = static_cast<std::size_t>(place - order.begin());
-            Begin_row("Position");
-            const int step = Order_buttons(index, order.size());
-            ImGui::SameLine();
-            ImGui::Text("%zu of %zu", index + 1, order.size());
-            ImGui::SetItemTooltip("Where this pin is on the module, from top to bottom");
-            if (step != 0) {
-                std::iter_swap(place, place + step);
-                module_editor.Set_port_order(order);
-                return;
-            }
+        if (std::holds_alternative<dCircuit::PortSettings>(this->component.settings) && this->Draw_port_position(module_editor)) {
+            return; // Everything else has to wait, because the module is different now
         }
         Begin_row("Direction");
         if (ImGui::Button("Rotate (R)")) {
@@ -280,6 +284,25 @@ namespace ui {
         } else if (has_changed) {
             module_editor.Change_component(this->component);
         }
+    }
+
+    // MODULE_INPUT and MODULE_OUTPUT: their place in the order of the pins. Returns true if the user has changed it.
+    bool PropertiesPanel::Draw_port_position(editor::ModuleEditor& module_editor) {
+        const dCircuit::PinDirection direction = this->component.type == ComponentType::MODULE_INPUT ? dCircuit::PinDirection::INPUT : dCircuit::PinDirection::OUTPUT;
+        std::vector<dCircuit::ComponentId> order = Get_port_ids(module_editor.Get_module(), direction);
+        const auto place = std::find(order.begin(), order.end(), this->component.id);
+        const std::size_t index = static_cast<std::size_t>(place - order.begin());
+        Begin_row("Position");
+        const int step = Order_buttons(index, order.size());
+        ImGui::SameLine();
+        ImGui::Text("%zu of %zu", index + 1, order.size());
+        ImGui::SetItemTooltip("Where this pin is on the module, from top to bottom");
+        if (step == 0) {
+            return false;
+        }
+        std::iter_swap(place, place + step);
+        module_editor.Set_port_order(order);
+        return true;
     }
 
     bool PropertiesPanel::Draw_settings(const editor::Document& document) {
@@ -334,7 +357,7 @@ namespace ui {
         bool has_changed = false;
         const float remove_width = ImGui::GetFrameHeight();
         const int total_width = std::accumulate(part_widths.begin(), part_widths.end(), 0);
-        Text_row("Whole cable", std::format("{} bit{}", total_width, total_width == 1 ? "" : "s"));
+        Text_row("Whole cable", Format_count(static_cast<std::size_t>(std::max(total_width, 0)), "bit"));
 
         int first_bit = 0;
         for (std::size_t i = 0; i < part_widths.size(); i++) {
@@ -366,29 +389,36 @@ namespace ui {
         if (ImGui::Button("Equal Pins...")) {
             this->new_part_count = static_cast<int>(part_widths.size());
             this->new_part_width = std::max(part_widths.front(), 1);
-            ImGui::OpenPopup("equal_parts");
+            ImGui::OpenPopup(EQUAL_PARTS_POPUP);
         }
         ImGui::SetItemTooltip("For example 8 pins with 1 bit each");
-        if (ImGui::BeginPopup("equal_parts")) {
-            const float number_width = ImGui::GetFontSize() * 8.0f;
-            ImGui::SetNextItemWidth(number_width);
-            ImGui::InputInt("pins", &this->new_part_count);
-            ImGui::SetNextItemWidth(number_width);
-            ImGui::InputInt("bits each", &this->new_part_width);
-            this->new_part_width = std::clamp(this->new_part_width, 1, dCircuit::MAX_BIT_WIDTH);
-            this->new_part_count = std::clamp(this->new_part_count, 1, dCircuit::MAX_BIT_WIDTH);
-            const int new_total = this->new_part_count * this->new_part_width;
-            ImGui::BeginDisabled(new_total > dCircuit::MAX_BIT_WIDTH);
-            if (ImGui::Button("OK")) {
-                part_widths.assign(static_cast<std::size_t>(this->new_part_count), this->new_part_width);
-                has_changed = true;
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            ImGui::TextDisabled("= %d bit%s", new_total, new_total > dCircuit::MAX_BIT_WIDTH ? ", too many" : "");
-            ImGui::EndPopup();
+        has_changed |= this->Draw_equal_parts_popup(part_widths);
+        return has_changed;
+    }
+
+    bool PropertiesPanel::Draw_equal_parts_popup(std::vector<int>& part_widths) {
+        if (!ImGui::BeginPopup(EQUAL_PARTS_POPUP)) {
+            return false;
         }
+        bool has_changed = false;
+        const float number_width = ImGui::GetFontSize() * 8.0f;
+        ImGui::SetNextItemWidth(number_width);
+        ImGui::InputInt("pins", &this->new_part_count);
+        ImGui::SetNextItemWidth(number_width);
+        ImGui::InputInt("bits each", &this->new_part_width);
+        this->new_part_width = std::clamp(this->new_part_width, 1, dCircuit::MAX_BIT_WIDTH);
+        this->new_part_count = std::clamp(this->new_part_count, 1, dCircuit::MAX_BIT_WIDTH);
+        const int new_total = this->new_part_count * this->new_part_width;
+        ImGui::BeginDisabled(new_total > dCircuit::MAX_BIT_WIDTH);
+        if (ImGui::Button("OK")) {
+            part_widths.assign(static_cast<std::size_t>(this->new_part_count), this->new_part_width);
+            has_changed = true;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::TextDisabled("= %s%s", Format_count(static_cast<std::size_t>(new_total), "bit").c_str(), new_total > dCircuit::MAX_BIT_WIDTH ? ", too many" : "");
+        ImGui::EndPopup();
         return has_changed;
     }
 
@@ -417,9 +447,14 @@ namespace ui {
         }
         if (memory.file_path.empty()) {
             Text_row("", "No file, starts with 0");
-            return has_changed;
+        } else {
+            Draw_file_info(memory, project_folder, is_valid);
         }
+        return has_changed;
+    }
 
+    // If the file exists, and how much of the memory it fills
+    void PropertiesPanel::Draw_file_info(const dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder, bool is_valid) {
         const std::filesystem::path path = project_folder / util::Text_to_path(memory.file_path);
         Text_row("", util::Path_to_text(path.filename()));
         ImGui::SetItemTooltip("%s", util::Path_to_text(path).c_str());
@@ -437,7 +472,6 @@ namespace ui {
                 ImGui::TextWrapped("%s", std::format("fills {} of {} entries", (file_size + word_size - 1) / word_size, biggest_size / word_size).c_str());
             }
         }
-        return has_changed;
     }
 
     void PropertiesPanel::Draw_cables(const dCircuit::Project& project, editor::ModuleEditor& module_editor) {
@@ -447,11 +481,9 @@ namespace ui {
         const dCircuit::Wire& wire = module.wires.at(first_id);
         const bool same_color = std::all_of(wires.begin(), wires.end(), [&](dCircuit::WireId id) { return module.wires.at(id).color == wire.color; });
 
-        if (!ImGui::BeginTable("cable", 2, ImGuiTableFlags_SizingStretchProp)) {
+        if (!Begin_table("cable")) {
             return;
         }
-        ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.42f);
-        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
         ImGui::PushID(static_cast<int>(first_id));
         if (wires.size() == 1) {
             Text_row("Type", "Cable");

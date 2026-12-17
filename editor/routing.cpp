@@ -89,8 +89,8 @@ namespace editor {
     std::vector<GridPos> Find_free_way(const dEditor::Geometry& geometry, const dCircuit::Module& module, const PinInfo& from, const PinInfo& to) {
         // Only look at things that are near enough
         const Line pins(from.pos, to.pos);
-        const int space = SEARCH_DISTANCE + 4;
-        const Line area({pins.min.x - space, pins.min.y - space}, {pins.max.x + space, pins.max.y + space});
+        const GridPos space = {SEARCH_DISTANCE + 4, SEARCH_DISTANCE + 4};
+        const Line area(pins.min - space, pins.max + space);
         const auto is_near = [&area](const GridPos& min, const GridPos& max) {
             return max.x >= area.min.x && min.x <= area.max.x && max.y >= area.min.y && min.y <= area.max.y;
         };
@@ -160,15 +160,14 @@ namespace editor {
         dEditor::Geometry geometry = Build_geometry(project, module);
         for (const dCircuit::WireId id : wire_ids) {
             dCircuit::Wire& wire = module.wires.at(id);
-            const auto from = circuit::Find_pin(project, module, wire.from);
-            const auto to = circuit::Find_pin(project, module, wire.to);
-            if (!from || !to) {
+            const auto pins = circuit::Find_wire_pins(project, module, wire);
+            if (!pins) {
                 continue;
             }
-            wire.bend_points = Find_free_way(geometry, module, *from, *to);
+            wire.bend_points = Find_free_way(geometry, module, pins->from, pins->to);
             for (dEditor::WireShape& shape : geometry.wires) {
                 if (shape.id == id) {
-                    shape.path = circuit::Get_wire_path(from->pos, to->pos, wire.bend_points); // The next wires have to see the new way
+                    shape.path = circuit::Get_wire_path(pins->from.pos, pins->to.pos, wire.bend_points); // The next wires have to see the new way
                 }
             }
         }

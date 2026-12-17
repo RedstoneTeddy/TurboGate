@@ -196,31 +196,14 @@ namespace ui {
         }
         const std::uint64_t value_tick = this->hovered_tick ? *this->hovered_tick : this->marker_tick.value_or(end_tick == 0 ? 0 : end_tick - 1);
 
-        ImDrawList* draw_list = ImGui::GetWindowDrawList();
         for (int row = first_row; row < last_row; row++) {
-            const sim::MeterInfo& meter = meters[static_cast<std::size_t>(row)];
-            const dSim::MeterView* view = simulation.Get_meter_view(meter.node);
             const float top = content.y + static_cast<float>(row) * row_height;
             if (row % 2 == 0) {
-                draw_list->AddRectFilled(ImVec2(content.x, top), ImVec2(area.left + area.width, top + row_height), ROW_COLOR);
+                ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(content.x, top), ImVec2(area.left + area.width, top + row_height), ROW_COLOR);
             }
-
-            const dSim::MeterSegment* segment = Find_segment(view, value_tick);
-            const std::string value = segment == nullptr ? "" : (segment->is_busy ? "~" : Format_word(segment->value, meter.bit_width, this->format));
-            const float text_top = top + (row_height - ImGui::GetTextLineHeight()) * 0.5f;
-            const float space = ImGui::GetFontSize() * 0.5f;
-            const float value_left = std::max(area.left - space - ImGui::CalcTextSize(value.c_str()).x, content.x + names_width * 0.3f); // A long number never hides the whole name
-            const std::string name = meter.place + meter.name;
-            draw_list->PushClipRect(ImVec2(content.x, top), ImVec2(value_left - space, top + row_height), true);
-            draw_list->AddText(ImVec2(content.x + space, text_top), ImGui::GetColorU32(ImGuiCol_Text), Shorten_name(name, value_left - content.x - 2.0f * space).c_str());
-            draw_list->PopClipRect();
-            draw_list->PushClipRect(ImVec2(value_left, top), ImVec2(area.left - space * 0.5f, top + row_height), true);
-            draw_list->AddText(ImVec2(value_left, text_top), meter.bit_width > 1 ? BUS_COLOR : HIGH_COLOR, value.c_str());
-            draw_list->PopClipRect();
-            if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(content.x, top), ImVec2(area.left, top + row_height))) {
-                ImGui::SetTooltip("%s%s%s", name.c_str(), segment == nullptr || segment->is_busy ? "" : "\n", segment == nullptr || segment->is_busy ? "" : Format_value(segment->value, meter.bit_width).c_str());
-            }
-
+            const sim::MeterInfo& meter = meters[static_cast<std::size_t>(row)];
+            const dSim::MeterView* view = simulation.Get_meter_view(meter.node);
+            this->Draw_name(meter, Find_segment(view, value_tick), Area{content.x, names_width, top, top + row_height});
             if (view != nullptr) {
                 const float border = row_height * 0.18f;
                 this->Draw_wave(Area{area.left, area.width, top + border, top + row_height - border}, *view, meter.bit_width);
@@ -230,7 +213,7 @@ namespace ui {
         const auto draw_line = [&](std::uint64_t tick, ImU32 color) {
             const float x = this->Get_x(area, static_cast<double>(tick));
             if (x >= area.left && x <= area.left + area.width) {
-                draw_list->AddLine(ImVec2(x, area.top), ImVec2(x, area.bottom), color);
+                ImGui::GetWindowDrawList()->AddLine(ImVec2(x, area.top), ImVec2(x, area.bottom), color);
             }
         };
         if (this->marker_tick) {
@@ -240,6 +223,29 @@ namespace ui {
             draw_line(*this->hovered_tick, CURSOR_COLOR);
         }
         ImGui::EndChild();
+    }
+
+    // On the left of the wave: the name of the meter, and its value at one tick. "segment" is nullptr if nobody knows it.
+    void MetersPanel::Draw_name(const sim::MeterInfo& meter, const dSim::MeterSegment* segment, const Area& area) const {
+        const float right = area.left + area.width;
+        const float space = ImGui::GetFontSize() * 0.5f;
+        const float text_top = (area.top + area.bottom - ImGui::GetTextLineHeight()) * 0.5f;
+        const bool has_value = segment != nullptr && !segment->is_busy;
+        const std::string value = has_value ? Format_word(segment->value, meter.bit_width, this->format) : (segment == nullptr ? "" : "~");
+        const float value_left = std::max(right - space - ImGui::CalcTextSize(value.c_str()).x, area.left + area.width * 0.3f); // A long number never hides the whole name
+        const std::string name = meter.place + meter.name;
+
+        ImDrawList* draw_list = ImGui::GetWindowDrawList();
+        draw_list->PushClipRect(ImVec2(area.left, area.top), ImVec2(value_left - space, area.bottom), true);
+        draw_list->AddText(ImVec2(area.left + space, text_top), ImGui::GetColorU32(ImGuiCol_Text), Shorten_name(name, value_left - area.left - 2.0f * space).c_str());
+        draw_list->PopClipRect();
+        draw_list->PushClipRect(ImVec2(value_left, area.top), ImVec2(right - space * 0.5f, area.bottom), true);
+        draw_list->AddText(ImVec2(value_left, text_top), meter.bit_width > 1 ? BUS_COLOR : HIGH_COLOR, value.c_str());
+        draw_list->PopClipRect();
+        if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(area.left, area.top), ImVec2(right, area.bottom))) {
+            const std::string details = has_value ? "\n" + Format_value(segment->value, meter.bit_width) : "";
+            ImGui::SetTooltip("%s%s", name.c_str(), details.c_str());
+        }
     }
 
     void MetersPanel::Draw_time_axis(const Area& area) const {
@@ -278,7 +284,7 @@ namespace ui {
                 continue;
             }
 
-            if (is_bus) {
+            if (is_bus) { // A box with the number in it
                 draw_list->AddRectFilled(ImVec2(left, area.top), ImVec2(right, area.bottom), BUS_FILL_COLOR);
                 draw_list->AddLine(ImVec2(left, area.top), ImVec2(right, area.top), BUS_COLOR);
                 draw_list->AddLine(ImVec2(left, area.bottom), ImVec2(right, area.bottom), BUS_COLOR);

@@ -48,9 +48,12 @@ namespace ui {
         void Draw_canvas(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, bool is_visible);
         dEditor::Point Handle_camera(const glm::dvec2& canvas_pos, const glm::dvec2& canvas_size, double pixel_ratio, bool is_simulating); // Returns where the mouse is
         void Handle_editing(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach);
+        bool Handle_double_click(editor::ModuleEditor& module_editor, const dEditor::Point& mouse);
+        void Handle_right_click(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach);
         void Draw_context_menu(editor::Document& document, editor::ModuleEditor& module_editor); // The menu of the right mouse button
         void Update_meshes(editor::Document& document, editor::ModuleEditor& module_editor, const render::Font& font);
         void Update_camera(editor::ModuleEditor& module_editor);
+        void Draw_meshes(const editor::ModuleEditor& module_editor, const sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, bool is_live);
 
         dCircuit::ModuleId module_id;
         render::Camera camera;

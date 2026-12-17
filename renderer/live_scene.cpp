@@ -3,15 +3,14 @@
 #include <algorithm>
 #include <string>
 
+#include "colors.hpp"
+
 using dCircuit::ComponentType;
 
 // "Library-private" functions
 namespace {
-    const render::Color LOW_COLOR = {110, 112, 122};
-    const render::Color LOW_BUS_COLOR = {62, 98, 168}; // Same as without simulation
     const render::Color HIGH_COLOR = {0, 190, 75};
 
-    const render::Color TEXT_COLOR = {35, 35, 45};
     const render::Color OFF_COLOR = {236, 237, 241};
     const render::Color ON_COLOR = {176, 240, 194};
     const render::Color OFF_KNOB_COLOR = {165, 168, 180};
@@ -23,7 +22,7 @@ namespace {
     const float SPACE = 0.3f; // To the edge of the component, so the border and the pins stay visible
 
     void Add_circle(render::CanvasScene& scene, const glm::vec2& middle, float radius, const render::Color& color) {
-        scene.shapes.push_back(render::ShapeInstance{middle - radius, glm::vec2(radius * 2.0f), radius, 0.0f, color, color});
+        scene.shapes.push_back(render::Make_circle(middle, radius * 2.0f, 0.0f, color, color));
     }
 
     void Add_component(render::CanvasScene& scene, const render::LiveComponent& live, const render::Font& font) {
@@ -45,7 +44,7 @@ namespace {
             case ComponentType::SWITCH:
                 add_background(is_bus && is_on ? ON_COLOR : OFF_COLOR, 0.1f);
                 if (is_bus) {
-                    add_text(number, TEXT_COLOR);
+                    add_text(number, render::TEXT_COLOR);
                 } else {
                     const bool is_upright = live.size.y > live.size.x; // The component is rotated
                     const glm::vec2 size = is_upright ? glm::vec2(1.0f, 1.8f) : glm::vec2(1.8f, 1.0f);
@@ -62,7 +61,7 @@ namespace {
             case ComponentType::LAMP:
                 add_background(is_on ? LAMP_ON_COLOR : LAMP_OFF_COLOR, small_side * 0.5f - SPACE);
                 if (is_bus) {
-                    add_text(number, TEXT_COLOR);
+                    add_text(number, render::TEXT_COLOR);
                 }
                 break;
             case ComponentType::NUMBER_DISPLAY:
@@ -71,14 +70,17 @@ namespace {
                 break;
             case ComponentType::CLOCK:
                 add_background(is_on ? ON_COLOR : OFF_COLOR, 0.1f);
-                add_text("Clock", TEXT_COLOR);
+                add_text("Clock", render::TEXT_COLOR);
                 break;
-            default: { // MODULE_INPUT and MODULE_OUTPUT
+            case ComponentType::MODULE_INPUT:
+            case ComponentType::MODULE_OUTPUT: {
                 add_background(is_on ? ON_COLOR : OFF_COLOR, small_side * 0.5f - SPACE);
                 const std::string& label = live.component->label;
-                add_text(is_bus ? label + (label.empty() ? "" : " = ") + number : label, TEXT_COLOR);
+                add_text(is_bus ? label + (label.empty() ? "" : " = ") + number : label, render::TEXT_COLOR);
                 break;
             }
+            default:
+                break; // Is_live is false for everything else
         }
     }
 }
@@ -90,7 +92,7 @@ namespace render {
         if (value != 0) {
             return HIGH_COLOR;
         }
-        return has_blue_low ? LOW_BUS_COLOR : LOW_COLOR;
+        return has_blue_low ? BUS_COLOR : WIRE_COLOR; // The same as without the simulation
     }
 
     bool Is_live(ComponentType type) {

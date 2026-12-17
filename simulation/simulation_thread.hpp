@@ -38,7 +38,10 @@ namespace sim {
 
         // Only used by the simulation thread
         void Run();
+        bool Wait_for_work(std::vector<dSim::Command>& new_commands); // Until there are commands or the next tick has to be done. Returns false if the thread should stop
         void Do_command(const dSim::Command& command);
+        void Run_batch();       // A few ticks, if there are any to do
+        void Update_snapshot(); // Only if the window wants one and there is something new
         std::uint64_t Get_due_ticks(Clock::time_point now); // How many ticks have to be done right now
         void Run_ticks(std::uint64_t count);
         void Copy_watched_memories(std::vector<dSim::MemoryView>& views) const;
@@ -53,7 +56,8 @@ namespace sim {
         std::vector<dSim::CommandSetSource> waiting_sources; // They change after the next tick
         std::vector<dSim::MemoryRange> watched_memories;
         dSim::MeterRequest watched_meters;
-        std::uint64_t batch_size = 1;                        // For unlimited speed: ticks until we look at the commands again
+        std::uint64_t batch_size = 1;                        // The most ticks until we look at the commands again
+        Clock::time_point next_wake_up;                      // When the next ticks have to be done
         Clock::time_point timing_start;                      // For limited speed: when we started counting...
         std::uint64_t timing_ticks = 0;                      // ...and how many ticks we did since then
         Clock::time_point measure_start;

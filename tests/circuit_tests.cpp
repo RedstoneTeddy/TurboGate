@@ -730,7 +730,7 @@ namespace {
             }
             std::set<std::string> names;
             for (const auto& [id, component] : new_module.components) {
-                Check("Every pin has its own name", !circuit::Is_module_pin(component.type) || (!component.label.empty() && names.insert(component.label).second));
+                Check("Every pin has its own name", !dCircuit::Is_module_pin(component.type) || (!component.label.empty() && names.insert(component.label).second));
             }
             Check("Project " + std::to_string(seed) + " has the same connections", Get_connections(project, new_module.id) == before);
         }

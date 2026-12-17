@@ -1,7 +1,6 @@
 #include "validation.hpp"
 
 #include <algorithm>
-#include <map>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -10,6 +9,7 @@
 
 #include "editing.hpp"
 #include "pins.hpp"
+#include "sorting.hpp"
 
 using dCircuit::ComponentType;
 using dCircuit::PinDirection;
@@ -28,6 +28,85 @@ namespace {
 
     std::string Check_bit_width(int bit_width) {
         return Check_range("The bit width", bit_width, 1, dCircuit::MAX_BIT_WIDTH);
+    }
+
+    // One function for every type of settings. Without one, a new type does not compile.
+    std::string Check(ComponentType type, const dCircuit::GateSettings& gate) {
+        if (type == ComponentType::NOT || type == ComponentType::BUFFER) {
+            if (gate.input_count != 1) {
+                return "This gate can only have 1 input";
+            }
+        } else if (const std::string error = Check_range("The number of inputs", gate.input_count, 2, dCircuit::MAX_INPUT_COUNT); !error.empty()) {
+            return error;
+        }
+        if (type != ComponentType::BUFFER && gate.delay != 1) {
+            return "Only a Buffer can have a longer delay";
+        }
+        if (const std::string error = Check_range("The delay", gate.delay, 1, dCircuit::MAX_DELAY); !error.empty()) {
+            return error;
+        }
+        return Check_bit_width(gate.bit_width);
+    }
+
+    std::string Check(ComponentType, const dCircuit::CableSettings& cable) {
+        if (cable.part_widths.empty()) {
+            return "A Splitter or Merger needs at least one part";
+        }
+        std::int64_t total_width = 0;
+        for (const int width : cable.part_widths) {
+            if (const std::string error = Check_bit_width(width); !error.empty()) {
+                return error;
+            }
+            total_width += width;
+        }
+        return Check_range("The total bit width", total_width, 1, dCircuit::MAX_BIT_WIDTH);
+    }
+
+    std::string Check(ComponentType, const dCircuit::ConstantSettings& constant) {
+        if (const std::string error = Check_bit_width(constant.bit_width); !error.empty()) {
+            return error;
+        }
+        if (constant.bit_width < 64 && (constant.value >> constant.bit_width) != 0) { // A shift by 64 is not allowed in C++
+            return "The value " + std::to_string(constant.value) + " needs more than " + std::to_string(constant.bit_width) + " bits";
+        }
+        return "";
+    }
+
+    std::string Check(ComponentType, const dCircuit::ClockSettings& clock) {
+        return clock.half_period == 0 ? "The half period of a clock has to be at least 1 tick" : "";
+    }
+
+    std::string Check(ComponentType, const dCircuit::MemorySettings& memory) {
+        if (const std::string error = Check_range("The number of address bits", memory.address_bits, 1, dCircuit::MAX_ADDRESS_BITS); !error.empty()) {
+            return error;
+        }
+        return Check_bit_width(memory.data_bits);
+    }
+
+    std::string Check(ComponentType type, const dCircuit::InteractionSettings& interaction) {
+        if (type == ComponentType::BUTTON && interaction.bit_width != 1) {
+            return "A Button is on or off, so it always has 1 bit";
+        }
+        return Check_bit_width(interaction.bit_width);
+    }
+
+    std::string Check(ComponentType, const dCircuit::PortSettings& port) {
+        return Check_bit_width(port.bit_width);
+    }
+
+    std::string Check(ComponentType, const dCircuit::ModuleSettings&) {
+        return ""; // This needs the whole project, so Find_problems does it
+    }
+
+    std::string Check(ComponentType, const dCircuit::GroupSettings& group) {
+        if (const std::string error = Check_range("The width", group.width, dCircuit::MIN_GROUP_SIZE, dCircuit::MAX_GROUP_SIZE); !error.empty()) {
+            return error;
+        }
+        return Check_range("The height", group.height, dCircuit::MIN_GROUP_SIZE, dCircuit::MAX_GROUP_SIZE);
+    }
+
+    std::string Check(ComponentType, const dCircuit::CommentSettings&) {
+        return "";
     }
 
     // Adds everything inside of the module to "found"
@@ -51,70 +130,7 @@ namespace circuit {
         if (component.settings.index() != Get_default_settings(component.type).index()) {
             return "The settings do not fit to the type of the component";
         }
-
-        if (const auto* gate = std::get_if<dCircuit::GateSettings>(&component.settings)) {
-            if (component.type == ComponentType::NOT || component.type == ComponentType::BUFFER) {
-                if (gate->input_count != 1) {
-                    return "This gate can only have 1 input";
-                }
-            } else if (const std::string error = Check_range("The number of inputs", gate->input_count, 2, dCircuit::MAX_INPUT_COUNT); !error.empty()) {
-                return error;
-            }
-            if (component.type != ComponentType::BUFFER && gate->delay != 1) {
-                return "Only a Buffer can have a longer delay";
-            }
-            if (const std::string error = Check_range("The delay", gate->delay, 1, dCircuit::MAX_DELAY); !error.empty()) {
-                return error;
-            }
-            return Check_bit_width(gate->bit_width);
-        }
-        if (const auto* cable = std::get_if<dCircuit::CableSettings>(&component.settings)) {
-            if (cable->part_widths.empty()) {
-                return "A Splitter or Merger needs at least one part";
-            }
-            std::int64_t total_width = 0;
-            for (const int width : cable->part_widths) {
-                if (const std::string error = Check_bit_width(width); !error.empty()) {
-                    return error;
-                }
-                total_width += width;
-            }
-            return Check_range("The total bit width", total_width, 1, dCircuit::MAX_BIT_WIDTH);
-        }
-        if (const auto* constant = std::get_if<dCircuit::ConstantSettings>(&component.settings)) {
-            if (const std::string error = Check_bit_width(constant->bit_width); !error.empty()) {
-                return error;
-            }
-            if (constant->bit_width < 64 && (constant->value >> constant->bit_width) != 0) {
-                return "The value " + std::to_string(constant->value) + " needs more than " + std::to_string(constant->bit_width) + " bits";
-            }
-            return "";
-        }
-        if (const auto* clock = std::get_if<dCircuit::ClockSettings>(&component.settings)) {
-            return clock->half_period == 0 ? "The half period of a clock has to be at least 1 tick" : "";
-        }
-        if (const auto* memory = std::get_if<dCircuit::MemorySettings>(&component.settings)) {
-            if (const std::string error = Check_range("The number of address bits", memory->address_bits, 1, dCircuit::MAX_ADDRESS_BITS); !error.empty()) {
-                return error;
-            }
-            return Check_bit_width(memory->data_bits);
-        }
-        if (const auto* interaction = std::get_if<dCircuit::InteractionSettings>(&component.settings)) {
-            if (component.type == ComponentType::BUTTON && interaction->bit_width != 1) {
-                return "A Button is on or off, so it always has 1 bit";
-            }
-            return Check_bit_width(interaction->bit_width);
-        }
-        if (const auto* port = std::get_if<dCircuit::PortSettings>(&component.settings)) {
-            return Check_bit_width(port->bit_width);
-        }
-        if (const auto* group = std::get_if<dCircuit::GroupSettings>(&component.settings)) {
-            if (const std::string error = Check_range("The width", group->width, dCircuit::MIN_GROUP_SIZE, dCircuit::MAX_GROUP_SIZE); !error.empty()) {
-                return error;
-            }
-            return Check_range("The height", group->height, dCircuit::MIN_GROUP_SIZE, dCircuit::MAX_GROUP_SIZE);
-        }
-        return ""; // ModuleSettings are checked in Find_problems
+        return std::visit([&component](const auto& settings) { return Check(component.type, settings); }, component.settings);
     }
 
     std::string Check_wire(const dCircuit::Project& project, const dCircuit::Module& module, const dCircuit::PinRef& from, const dCircuit::PinRef& to) {
@@ -138,10 +154,6 @@ namespace circuit {
         return "";
     }
 
-    bool Is_module_pin(ComponentType type) {
-        return type == ComponentType::MODULE_INPUT || type == ComponentType::MODULE_OUTPUT;
-    }
-
     bool Contains_module(const dCircuit::Project& project, dCircuit::ModuleId outer, dCircuit::ModuleId inner) {
         std::unordered_set<dCircuit::ModuleId> found;
         Collect_modules(project, outer, found);
@@ -162,28 +174,25 @@ namespace circuit {
             problems.push_back(dCircuit::Problem{level, message, module.id, component, wire});
         };
 
-        // Sorted, so the list does not jump around in the Problems panel
-        const std::map<dCircuit::ComponentId, dCircuit::Component> components(module.components.begin(), module.components.end());
-        const std::map<dCircuit::WireId, dCircuit::Wire> wires(module.wires.begin(), module.wires.end());
-
-        // Wires
-        std::set<std::pair<dCircuit::ComponentId, std::uint32_t>> connected_inputs;
-        for (const auto& [id, wire] : wires) {
-            if (const std::string error = Check_wire(project, module, wire.from, wire.to); !error.empty()) {
-                add_problem(ProblemLevel::CRITICAL, error, 0, id);
+        // Both are sorted, so the list does not jump around in the Problems panel
+        std::set<std::pair<dCircuit::ComponentId, std::uint32_t>> connected_inputs; // Without the direction, because a broken wire can have a wrong one
+        for (const dCircuit::Wire* wire : Sort_by_id(module.wires)) {
+            if (const std::string error = Check_wire(project, module, wire->from, wire->to); !error.empty()) {
+                add_problem(ProblemLevel::CRITICAL, error, 0, wire->id);
             }
-            if (!connected_inputs.insert({wire.to.component, wire.to.pin}).second) {
-                add_problem(ProblemLevel::CRITICAL, "This input is already connected to another wire", wire.to.component, id);
+            if (!connected_inputs.insert({wire->to.component, wire->to.pin}).second) {
+                add_problem(ProblemLevel::CRITICAL, "This input is already connected to another wire", wire->to.component, wire->id);
             }
         }
 
-        // Components
-        for (const auto& [id, component] : components) {
+        for (const dCircuit::Component* sorted_component : Sort_by_id(module.components)) {
+            const dCircuit::Component& component = *sorted_component;
+            const dCircuit::ComponentId id = component.id;
             if (const std::string error = Check_settings(component); !error.empty()) {
                 add_problem(ProblemLevel::CRITICAL, error, id, 0);
                 continue;
             }
-            if (module.id == project.main_module && Is_module_pin(component.type)) {
+            if (module.id == project.main_module && dCircuit::Is_module_pin(component.type)) {
                 add_problem(ProblemLevel::CRITICAL, MAIN_PIN_ERROR, id, 0);
                 continue;
             }
@@ -220,7 +229,11 @@ namespace circuit {
             }
         }
         result.insert(result.end(), problems.begin(), problems.end()); // Also if one is there twice, for example for 2 inputs of the same gate
-        std::stable_sort(result.begin(), result.end(), [](const dCircuit::Problem& left, const dCircuit::Problem& right) { return left.level > right.level; });
+        Sort_by_level(result);
         return result;
+    }
+
+    void Sort_by_level(std::vector<dCircuit::Problem>& problems) {
+        std::stable_sort(problems.begin(), problems.end(), [](const dCircuit::Problem& left, const dCircuit::Problem& right) { return left.level > right.level; });
     }
 }

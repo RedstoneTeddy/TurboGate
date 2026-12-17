@@ -31,6 +31,7 @@ namespace ui {
             int bit_width = 1;
             bool is_input = true;
         };
+        enum class RowAction {NONE, COPY, REMOVE}; // Which button the user clicked in a row of the table
 
         void Start(const editor::Document& document, const std::vector<dCircuit::ModuleId>& module_ids); // In the background
         void Update_results(const editor::Document& document);
@@ -42,6 +43,7 @@ namespace ui {
         void Draw_list(editor::ModuleEditor& module_editor, bool can_edit);
         void Draw_test(editor::ModuleEditor& module_editor, const std::vector<Port>& ports, bool can_edit);
         bool Draw_steps(dCircuit::ModuleTest& test, const std::vector<Port>& ports, const sim::ModuleTestResult* result); // Returns true if something has changed
+        RowAction Draw_step(dCircuit::TestStep& step, std::size_t index, const std::vector<Port>& ports, const sim::TestStepResult* result, bool& has_changed);
         bool Draw_value(dCircuit::TestStep& step, const Port& port, const sim::TestStepResult* result);
 
         std::size_t selected_test = 0;

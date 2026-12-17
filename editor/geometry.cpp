@@ -15,6 +15,22 @@ using dCircuit::GridPos;
 using dCircuit::PinInfo;
 using dEditor::Point;
 
+// "Library-private" functions
+namespace {
+    // The positions of all items in the list for which "is_wanted" is true
+    template <typename Item, typename Function>
+    std::vector<std::size_t> Find_indexes(const std::vector<Item>& items, const Function& is_wanted) {
+        std::vector<std::size_t> found;
+        for (std::size_t i = 0; i < items.size(); i++) {
+            if (is_wanted(items[i])) {
+                found.push_back(i);
+            }
+        }
+        return found;
+    }
+}
+
+
 namespace editor {
 
     dEditor::Geometry Build_geometry(const dCircuit::Project& project, const dCircuit::Module& module) {
@@ -25,12 +41,8 @@ namespace editor {
             if (!circuit::Check_settings(component).empty()) {
                 continue; // Can not be drawn either
             }
-            GridPos size = circuit::Get_size(project, component);
-            if (component.rotation == dCircuit::Rotation::down || component.rotation == dCircuit::Rotation::up) {
-                std::swap(size.x, size.y);
-            }
             auto& shapes = component.type == dCircuit::ComponentType::GROUP ? geometry.groups : geometry.components;
-            shapes.push_back({id, component.pos, GridPos{component.pos.x + size.x, component.pos.y + size.y}});
+            shapes.push_back({id, component.pos, component.pos + circuit::Get_rotated_size(project, component)});
 
             const std::vector<PinInfo> pins = circuit::Get_pins(project, component);
             pin_ranges[id] = {geometry.pins.size(), geometry.pins.size() + pins.size()};
@@ -60,60 +72,39 @@ namespace editor {
     }
 
     MovingPlaces Find_places(const dEditor::Geometry& geometry, const dEditor::MovingParts& moving) {
+        const auto is_moving = [&moving](const dEditor::ComponentShape& shape) { return moving.components.contains(shape.id); };
         MovingPlaces places;
-        for (std::size_t i = 0; i < geometry.components.size(); i++) {
-            if (moving.components.contains(geometry.components[i].id)) {
-                places.components.push_back(i);
-            }
-        }
-        for (std::size_t i = 0; i < geometry.groups.size(); i++) {
-            if (moving.components.contains(geometry.groups[i].id)) {
-                places.groups.push_back(i);
-            }
-        }
-        for (std::size_t i = 0; i < geometry.pins.size(); i++) {
-            if (moving.components.contains(geometry.pins[i].ref.component)) {
-                places.pins.push_back(i);
-            }
-        }
-        for (std::size_t i = 0; i < geometry.wires.size(); i++) {
-            if (moving.wires.contains(geometry.wires[i].id)) {
-                places.wires.push_back(i);
-            }
-        }
+        places.components = Find_indexes(geometry.components, is_moving);
+        places.groups = Find_indexes(geometry.groups, is_moving);
+        places.pins = Find_indexes(geometry.pins, [&moving](const PinInfo& pin) { return moving.components.contains(pin.ref.component); });
+        places.wires = Find_indexes(geometry.wires, [&moving](const dEditor::WireShape& shape) { return moving.wires.contains(shape.id); });
         return places;
     }
 
     void Update_geometry(const dCircuit::Project& project, const dCircuit::Module& module, dEditor::Geometry& geometry, const MovingPlaces& places) {
         std::unordered_map<dCircuit::ComponentId, GridPos> offsets;
-        const auto move = [](GridPos& pos, const GridPos& offset) {
-            pos.x += offset.x;
-            pos.y += offset.y;
-        };
         for (const std::size_t i : places.components) {
             dEditor::ComponentShape& shape = geometry.components[i];
-            const GridPos& new_pos = module.components.at(shape.id).pos;
-            const GridPos offset = {new_pos.x - shape.min.x, new_pos.y - shape.min.y};
+            const GridPos offset = module.components.at(shape.id).pos - shape.min;
             offsets[shape.id] = offset;
-            move(shape.min, offset);
-            move(shape.max, offset);
+            shape.min = shape.min + offset;
+            shape.max = shape.max + offset;
         }
         for (const std::size_t i : places.groups) {
             dEditor::ComponentShape& shape = geometry.groups[i];
             const dCircuit::Component& group = module.components.at(shape.id);
-            const GridPos size = circuit::Get_size(project, group); // It can also have a new size
             shape.min = group.pos;
-            shape.max = GridPos{group.pos.x + size.x, group.pos.y + size.y};
+            shape.max = group.pos + circuit::Get_size(project, group); // It can also have a new size
         }
         for (const std::size_t i : places.pins) {
-            move(geometry.pins[i].pos, offsets.at(geometry.pins[i].ref.component));
+            PinInfo& pin = geometry.pins[i];
+            pin.pos = pin.pos + offsets.at(pin.ref.component);
         }
         for (const std::size_t i : places.wires) {
             dEditor::WireShape& shape = geometry.wires[i];
             const dCircuit::Wire& wire = module.wires.at(shape.id);
-            const auto from = circuit::Find_pin(project, module, wire.from);
-            const auto to = circuit::Find_pin(project, module, wire.to);
-            shape.path = circuit::Get_wire_path(from.value().pos, to.value().pos, wire.bend_points); // Broken wires are not in this list
+            const circuit::WirePins pins = circuit::Find_wire_pins(project, module, wire).value(); // Broken wires are not in this list
+            shape.path = circuit::Get_wire_path(pins.from.pos, pins.to.pos, wire.bend_points);
         }
     }
 
@@ -161,7 +152,7 @@ namespace editor {
         std::optional<dEditor::GroupHit> found;
         std::int64_t smallest_area = std::numeric_limits<std::int64_t>::max(); // If a group is inside of another one, the inner one is in front
         for (const dEditor::ComponentShape& shape : geometry.groups) {
-            const GridPos size = {shape.max.x - shape.min.x, shape.max.y - shape.min.y};
+            const GridPos size = shape.max - shape.min;
             const double title_height = circuit::Get_group_title_height(size);
             const double reach = std::min(edge_reach, title_height * 0.25); // There always has to be something left of the title
             if (point.x < shape.min.x - reach || point.x > shape.max.x + reach || point.y < shape.min.y - reach || point.y > shape.max.y + reach) {

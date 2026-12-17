@@ -4,7 +4,6 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
-#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -37,13 +36,14 @@ namespace sim {
     public:
         // Returns false if the circuit can not run. The reasons are in Get_problems().
         // The paths of the memory files are relative to the project folder.
-        bool Compile(const dCircuit::Project& new_project, const std::filesystem::path& project_folder);
+        bool Compile(dCircuit::Project new_project, const std::filesystem::path& project_folder);
 
         // Is called from time to time while compiling, with a number from 0 to 1. If it throws something, the compiler stops.
         void Set_progress_function(const std::function<void(double)>& function) { this->progress_function = function; }
 
         const std::vector<dCircuit::Problem>& Get_problems() const { return this->problems; } // Also contains warnings
         const dSim::CompiledCircuit& Get_circuit() const { return this->circuit; }
+        const dCircuit::Project& Get_project() const { return this->project; } // The copy that belongs to this circuit
 
         // To look inside of the running circuit
         const std::vector<ModuleInstance>& Get_instances() const { return this->instances; }
@@ -52,11 +52,21 @@ namespace sim {
         Signal Get_signal(InstanceIndex instance, const dCircuit::PinInfo& pin); // Read it with Signal::Read(values)
 
     private:
-        // One pin of one instance, and which bits of it: instance, component, direction, pin, first bit, width
-        using Request = std::tuple<InstanceIndex, dCircuit::ComponentId, dCircuit::PinDirection, std::uint32_t, int, int>;
+        struct PinBits { // Some neighbouring bits of one pin in one instance
+            InstanceIndex instance = MAIN_INSTANCE;
+            dCircuit::ComponentId component = 0;
+            std::uint32_t pin = 0;
+            int first_bit = 0;
+            int bit_width = 1;
+            bool operator==(const PinBits& other) const = default;
+        };
 
-        // input pin -> output pin, for every module
+        // Key of an input pin -> the output pin at the other end of its wire
         using WireLookup = std::unordered_map<std::uint64_t, dCircuit::PinRef>;
+
+        void Reset();
+        void Check_modules(); // Fills "problems" and "wire_lookups"
+        bool Can_run() const; // There is no critical problem
 
         std::uint64_t Count_components(dCircuit::ModuleId module_id); // With everything inside, and for every instance
         void Report_progress();                                         // One more component is done
@@ -65,16 +75,17 @@ namespace sim {
         void Add_node(InstanceIndex instance, const dCircuit::Component& component);
         void Connect_nodes(InstanceIndex instance);
 
-        // Follows the wire backwards until a real node is found, and adds the result to "signal"
-        void Follow_input(InstanceIndex instance, dCircuit::ComponentId component, std::uint32_t pin, int first_bit, int bit_width, Signal& signal);
-        void Follow_output(InstanceIndex instance, dCircuit::ComponentId component, std::uint32_t pin, int first_bit, int bit_width, Signal& signal);
+        // Both go backwards through wires, splitters, mergers and modules until they find the real nodes, and add them to "signal".
+        // They call each other: an input is where its wire comes from, and the output of a splitter is a part of its input.
+        void Follow_input(const PinBits& input, Signal& signal);
+        void Follow_output(const PinBits& output, Signal& signal);
 
         const dCircuit::Component& Get_component(InstanceIndex instance, dCircuit::ComponentId component) const;
         void Add_problem(InstanceIndex instance, dCircuit::ComponentId component, const std::string& message);
 
         dCircuit::Project project; // A copy, so the editor can not change it while the simulation runs
         std::filesystem::path folder;
-        std::unordered_map<dCircuit::ModuleId, WireLookup> wire_lookups;
+        std::unordered_map<dCircuit::ModuleId, WireLookup> wire_lookups; // One per module, not per instance
 
         std::function<void(double)> progress_function;
         std::unordered_map<dCircuit::ModuleId, std::uint64_t> component_counts; // See Count_components
@@ -83,7 +94,7 @@ namespace sim {
 
         CircuitBuilder builder;
         std::vector<ModuleInstance> instances;
-        std::vector<Request> open_requests; // Where Follow_output currently is, to find loops
+        std::vector<PinBits> open_outputs; // Where Follow_output currently is, to find loops
         std::vector<dCircuit::Problem> problems;
         dSim::CompiledCircuit circuit;
     };

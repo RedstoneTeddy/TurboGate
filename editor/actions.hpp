@@ -15,6 +15,7 @@ namespace editor {
     void Move_components(const dCircuit::Project& project, dCircuit::Module& module, const std::unordered_set<dCircuit::ComponentId>& ids,
                          const std::unordered_set<dCircuit::WireId>& connected_wires, const dCircuit::GridPos& offset);
     std::unordered_set<dCircuit::WireId> Find_connected_wires(const dCircuit::Module& module, const std::unordered_set<dCircuit::ComponentId>& ids);
+    std::unordered_set<dCircuit::WireId> Find_cables(const dCircuit::Module& module, const std::unordered_set<dCircuit::WireId>& ids); // All wires from the same outputs, including these
     void Rotate_components(const dCircuit::Project& project, dCircuit::Module& module, const std::unordered_set<dCircuit::ComponentId>& ids); // Clockwise
     void Delete_selection(dCircuit::Module& module, const dEditor::Selection& selection);
 
@@ -52,4 +53,7 @@ namespace editor {
     // Everything gets new ids. Returns an error message if this is not possible, or an empty string.
     std::string Check_fragment(const dCircuit::Project& project, const dCircuit::Module& module, const dEditor::Fragment& fragment);
     dEditor::Selection Insert_fragment(dCircuit::Module& module, const dEditor::Fragment& fragment, const dCircuit::GridPos& offset);
+
+    // "Counter", or "Counter 2", "Counter 3"... if this name is already used
+    std::string Find_unique_name(const std::string& name, const std::function<bool(const std::string&)>& is_used);
 }

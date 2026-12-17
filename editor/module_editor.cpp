@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -24,6 +23,8 @@ using dEditor::Point;
 namespace {
     const double PIN_REACH = 0.6;                 // In grid units. Pins are 1 grid unit apart, so more would be confusing
     const double DRAG_DISTANCE = 0.4;             // If the mouse moves less than this, it is still a click
+    const int GROUP_SPACE = 2;                    // Between a new group and the components in it
+    const int MIN_NEW_GROUP_WIDTH = 8;            // So there is enough space for its name
     const std::size_t MAX_UNDO_STEPS = 100;
     const std::size_t MAX_UNDO_ITEMS = 1'000'000; // Components, wires and test steps of all steps together, so huge modules do not fill up the memory
 
@@ -263,18 +264,7 @@ namespace editor {
         this->before_drag = module;
         this->mode = new_mode;
         this->drag_number++;
-        this->moving_parts = dEditor::MovingParts{components, wires, {}};
-
-        const auto get_key = [](const dCircuit::PinRef& pin) { return (static_cast<std::uint64_t>(pin.component) << 32) | pin.pin; };
-        std::unordered_set<std::uint64_t> outputs;
-        for (const dCircuit::WireId id : wires) {
-            outputs.insert(get_key(module.wires.at(id).from));
-        }
-        for (const auto& [id, wire] : module.wires) {
-            if (outputs.contains(get_key(wire.from))) {
-                this->moving_parts.cables.insert(id);
-            }
-        }
+        this->moving_parts = dEditor::MovingParts{components, wires, Find_cables(module, wires)};
         this->moving_places = Find_places(this->Get_geometry(), this->moving_parts);
     }
 
@@ -349,7 +339,8 @@ namespace editor {
                     }
                 }
                 break;
-            default:
+            case Mode::IDLE:
+            case Mode::FLOATING: // The click has already placed it in Mouse_down
                 break;
         }
     }
@@ -483,19 +474,17 @@ namespace editor {
 
     std::vector<GridPos> ModuleEditor::Get_wire_draft_path() const {
         const dEditor::WireDraft& draft = this->wire_draft;
+        const bool starts_at_input = draft.start.direction == PinDirection::INPUT;
         std::vector<GridPos> points = draft.bend_points;
         if (!this->wire_end_pin && !this->wire_end_wire) {
             points.push_back(draft.end_pos); // The next click adds a bend point here, so show how it would look like then
         }
-        const bool starts_at_output = draft.start.direction == PinDirection::OUTPUT;
-        if (points.empty() && !this->free_way.empty()) {
-            return circuit::Get_wire_path(starts_at_output ? draft.start_pos : draft.end_pos, starts_at_output ? draft.end_pos : draft.start_pos, this->free_way);
+        if (points.empty()) {
+            points = this->free_way; // Already goes from the output to the input, like every finished wire
+        } else if (starts_at_input) {
+            std::reverse(points.begin(), points.end());
         }
-        if (starts_at_output) {
-            return circuit::Get_wire_path(draft.start_pos, draft.end_pos, points);
-        }
-        std::reverse(points.begin(), points.end());
-        return circuit::Get_wire_path(draft.end_pos, draft.start_pos, points);
+        return starts_at_input ? circuit::Get_wire_path(draft.end_pos, draft.start_pos, points) : circuit::Get_wire_path(draft.start_pos, draft.end_pos, points);
     }
 
 
@@ -567,39 +556,34 @@ namespace editor {
     void ModuleEditor::Make_group() {
         this->Cancel();
         const dEditor::Geometry& shapes = this->Get_geometry();
-        GridPos min = {std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
-        GridPos max = {std::numeric_limits<int>::lowest(), std::numeric_limits<int>::lowest()};
-        const auto add_point = [&min, &max](const GridPos& pos) {
-            min = GridPos{std::min(min.x, pos.x), std::min(min.y, pos.y)};
-            max = GridPos{std::max(max.x, pos.x), std::max(max.y, pos.y)};
-        };
+        dEditor::Rectangle area;
         for (const auto* list : {&shapes.components, &shapes.groups}) {
             for (const dEditor::ComponentShape& shape : *list) {
                 if (this->selection.components.contains(shape.id)) {
-                    add_point(shape.min);
-                    add_point(shape.max);
+                    area.Add(shape.min, shape.max);
                 }
             }
         }
-        if (min.x > max.x) {
+        if (area.Is_empty()) {
             return; // Nothing is selected
         }
         for (const dEditor::WireShape& shape : shapes.wires) { // Wires can also go around the components
             const dCircuit::Wire& wire = this->Get_module().wires.at(shape.id);
             if (this->selection.components.contains(wire.from.component) && this->selection.components.contains(wire.to.component)) {
-                std::for_each(shape.path.begin(), shape.path.end(), add_point);
+                for (const GridPos& point : shape.path) {
+                    area.Add(point);
+                }
             }
         }
 
-        const int space = 2;
-        GridPos size = {max.x - min.x + 2 * space, max.y - min.y + 2 * space};
+        const GridPos space = {GROUP_SPACE, GROUP_SPACE};
+        const GridPos size = area.Get_size() + space + space;
         int title_height = circuit::Get_group_title_height(size);
-        title_height = circuit::Get_group_title_height(GridPos{size.x, size.y + title_height}); // The title makes it higher
-        size = GridPos{std::max(size.x, 8), size.y + title_height};
-        const GridPos pos = {min.x - space, min.y - space - title_height};
+        title_height = circuit::Get_group_title_height(size + GridPos{0, title_height}); // The title makes the group higher, and a higher group can have a bigger title
+        const GridPos pos = area.min - space - GridPos{0, title_height};
         dCircuit::GroupSettings settings;
-        settings.width = size.x;
-        settings.height = size.y;
+        settings.width = std::max(size.x, MIN_NEW_GROUP_WIDTH);
+        settings.height = size.y + title_height;
         dCircuit::ComponentId group = 0;
         this->Edit([&](Module& module) { group = circuit::Add_component(module, dCircuit::ComponentType::GROUP, pos, settings, "Group"); });
         this->Select(dEditor::Selection{{group}, {}});
@@ -618,8 +602,7 @@ namespace editor {
     }
 
     GridPos ModuleEditor::Get_floating_offset() const {
-        const GridPos pos = Snap_to_grid(this->mouse);
-        return GridPos{pos.x - this->floating_middle.x, pos.y - this->floating_middle.y};
+        return Snap_to_grid(this->mouse) - this->floating_middle;
     }
 
     void ModuleEditor::Place_floating(bool keep) {
@@ -705,8 +688,7 @@ namespace editor {
     void ModuleEditor::Delete_instances(dCircuit::ModuleId other_module) {
         dEditor::Selection instances;
         for (const auto& [id, component] : this->Get_module().components) {
-            const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings);
-            if (settings != nullptr && settings->module_id == other_module) {
+            if (dCircuit::Is_instance_of(component, other_module)) {
                 instances.components.insert(id);
             }
         }

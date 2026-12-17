@@ -17,6 +17,7 @@ namespace engine {
     };
 
     bool Can_show_file_dialog();
+    std::filesystem::path Get_start_folder(const std::filesystem::path& wanted_folder); // Where a dialog should start: here, or in the home folder if this one does not exist
 
     // These return nothing if the user clicked on "Cancel", and throw std::runtime_error if the window can not be opened
     std::optional<std::filesystem::path> Ask_for_file(const Window& window, const std::string& title, const std::filesystem::path& start_folder, const FileFilter& filter);

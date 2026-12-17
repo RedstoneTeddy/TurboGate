@@ -52,6 +52,7 @@ namespace ui {
         void Draw_window(const sim::Simulation& simulation, MemoryWindow& window, const FoundMemory& memory);
         void Draw_toolbar(MemoryWindow& window, const FoundMemory& memory);
         void Draw_words(const sim::Simulation& simulation, MemoryWindow& window, const FoundMemory& memory);
+        static void Draw_word(const MemoryWindow& window, const FoundMemory& memory, const dSim::MemoryView* view, std::uint64_t address); // "view" can be nullptr
 
         std::vector<MemoryWindow> windows;
         std::vector<dSim::MemoryRange> visible_ranges; // Of this frame

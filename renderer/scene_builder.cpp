@@ -14,7 +14,7 @@
 #include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
 #include "../circuit/wire_path.hpp"
-#include "cable_colors.hpp"
+#include "colors.hpp"
 #include "sprites.hpp"
 
 using dCircuit::Component;
@@ -23,15 +23,18 @@ using dCircuit::GridPos;
 using dCircuit::PinDirection;
 using dCircuit::PinInfo;
 using dCircuit::Rotation;
+using render::BUS_COLOR;
+using render::ERROR_COLOR;
+using render::NO_COLOR;
+using render::TEXT_COLOR;
+using render::To_vec2;
+using render::WIRE_COLOR;
 
 // "Library-private" functions
 namespace {
     const render::Color DARK = {48, 44, 46}; // Same color as the outline of the sprites
-    const render::Color TEXT_COLOR = {35, 35, 45};
+    const render::Color PIN_COLOR = {255, 255, 255};
     const render::Color PIN_TEXT_COLOR = {95, 95, 110};
-    const render::Color WIRE_COLOR = {110, 112, 122};
-    const render::Color BUS_COLOR = {62, 98, 168}; // Cables with more than 1 bit
-    const render::Color ERROR_COLOR = {215, 40, 40};
     const render::Color BLOCK_COLOR = {240, 241, 245};
     const render::Color MODULE_COLOR = {222, 233, 250};
     const render::Color PORT_COLOR = {228, 244, 228};
@@ -43,8 +46,6 @@ namespace {
 
     const render::Color COMMENT_COLOR = {255, 247, 196};
     const render::Color COMMENT_BORDER_COLOR = {205, 186, 110};
-
-    const render::Color NO_COLOR = {255, 255, 255, 0};
 
     const float WIRE_THICKNESS = 0.2f;
     const float BUS_THICKNESS = 0.4f;
@@ -66,10 +67,15 @@ namespace {
         return bit_width == 1 ? WIRE_THICKNESS : BUS_THICKNESS;
     }
 
-    glm::vec2 To_vec2(const GridPos& pos) {
-        return glm::vec2(pos.x, pos.y);
+    render::Color Get_wire_color(int bit_width) {
+        return bit_width == 1 ? WIRE_COLOR : BUS_COLOR;
     }
 
+    /**
+     * @brief Builds the scene of one module, and is thrown away after that.
+     *
+     * The components come first. They remember where their pins are, so the wires can be added after them.
+     */
     class SceneBuilder {
     public:
         // Without "moving", everything is built
@@ -83,7 +89,7 @@ namespace {
             this->output_pins.reserve(this->module.components.size());
             this->output_signals.reserve(this->module.components.size());
             for (const auto& [id, wire] : this->module.wires) {
-                this->wire_sources[Get_pin_key(wire.to)] = wire.from;
+                this->wire_sources[dCircuit::Get_pin_key(wire.to)] = wire.from;
             }
             this->instance_numbers = circuit::Get_instance_numbers(this->module);
             std::vector<const dCircuit::Wire*> wires;
@@ -112,7 +118,7 @@ namespace {
             for (const dCircuit::WireId id : this->moving->cables) {
                 const dCircuit::Wire& wire = this->module.wires.at(id);
                 wires.push_back(&wire);
-                this->wire_sources[Get_pin_key(wire.to)] = wire.from;
+                this->wire_sources[dCircuit::Get_pin_key(wire.to)] = wire.from;
                 for (const dCircuit::ComponentId component : {wire.from.component, wire.to.component}) {
                     if (!this->moving->components.contains(component) && components.contains(component)) {
                         neighbours.insert(component);
@@ -145,7 +151,7 @@ namespace {
             return std::move(this->scene);
         }
 
-        struct KnownPin {
+        struct KnownPin { // Where a wire starts or ends
             GridPos pos;
             int bit_width = 1;
             std::uint32_t signal = 0;
@@ -154,12 +160,15 @@ namespace {
         // Where is this position of an unrotated component on the canvas?
         static glm::vec2 To_canvas(const Component& component, const glm::vec2& size, const glm::vec2& pos) {
             const glm::vec2 corner = To_vec2(component.pos);
-            switch (component.rotation) {
+            switch (component.rotation) { // Like in circuit/pins.cpp, but the positions are not always on the grid
                 case Rotation::down: return corner + glm::vec2(size.y - pos.y, pos.x);
                 case Rotation::left: return corner + size - pos;
                 case Rotation::up: return corner + glm::vec2(pos.y, size.x - pos.x);
-                default: return corner + pos;
+                case Rotation::right:
+                case Rotation::COUNT:
+                    break;
             }
+            return corner + pos;
         }
 
         void Add_to_bounds(const glm::vec2& pos) {
@@ -167,21 +176,17 @@ namespace {
             this->max = glm::max(this->max, pos);
         }
 
-        static std::uint64_t Get_pin_key(const dCircuit::PinRef& pin) {
-            return (static_cast<std::uint64_t>(pin.component) << 32) | pin.pin;
-        }
-
         // The number of the signal at this pin. All pins connected to the same output have the same one.
         std::uint32_t Get_signal(const dCircuit::PinRef& pin, int bit_width) {
             dCircuit::PinRef source = pin;
             if (pin.direction == PinDirection::INPUT) {
-                const auto wire = this->wire_sources.find(Get_pin_key(pin));
+                const auto wire = this->wire_sources.find(dCircuit::Get_pin_key(pin));
                 if (wire != this->wire_sources.end()) {
                     source = wire->second;
                 }
             }
             auto& signals = source.direction == PinDirection::OUTPUT ? this->output_signals : this->input_signals;
-            const auto [signal, is_new] = signals.try_emplace(Get_pin_key(source), static_cast<std::uint32_t>(this->scene.signals.size() + 1));
+            const auto [signal, is_new] = signals.try_emplace(dCircuit::Get_pin_key(source), static_cast<std::uint32_t>(this->scene.signals.size() + 1));
             if (is_new) {
                 this->scene.signals.push_back(render::SceneSignal{PinInfo{source, {}, bit_width, ""}, false});
             }
@@ -210,7 +215,7 @@ namespace {
             }
             const std::vector<PinInfo> pins = circuit::Get_pins(this->project, component);
             const glm::vec2 size = To_vec2(circuit::Get_size(this->project, component));
-            const bool is_turned = component.rotation == Rotation::down || component.rotation == Rotation::up;
+            const bool is_turned = dCircuit::Is_turned(component.rotation);
             const glm::vec2 canvas_size = is_turned ? glm::vec2(size.y, size.x) : size;
             const glm::vec2 corner = To_vec2(component.pos);
             this->Add_to_bounds(corner);
@@ -228,7 +233,7 @@ namespace {
                     const std::string delay_text = std::to_string(gate->delay) + " ticks";
                     title = title.empty() ? delay_text : title + " (" + delay_text + ")";
                 }
-            } else if (component.type == ComponentType::SPLITTER || component.type == ComponentType::MERGER) {
+            } else if (std::holds_alternative<dCircuit::CableSettings>(component.settings)) {
                 this->Add_cable_component(component, size, pins);
             } else {
                 title = this->Add_block(component, corner, canvas_size, pins);
@@ -240,21 +245,21 @@ namespace {
             }
 
             for (const PinInfo& pin : pins) {
-                const std::uint32_t signal = this->Get_signal(pin.ref, pin.bit_width);
-                if (Has_bubble(component.type) && pin.ref.direction == PinDirection::OUTPUT) {
-                    // The bubble in the sprite already looks like a pin. It only gets filled while the simulation runs.
-                    const glm::vec2 middle = To_canvas(component, size, BUBBLE_POS);
-                    this->scene.pins.push_back(render::ShapeInstance{middle - BUBBLE_SIZE * 0.5f, glm::vec2(BUBBLE_SIZE), BUBBLE_SIZE * 0.5f, 0.0f, NO_COLOR, NO_COLOR, signal});
-                } else {
-                    const bool is_bus = pin.bit_width > 1;
-                    const float pin_size = is_bus ? PIN_SIZE * 1.3f : PIN_SIZE;
-                    this->scene.pins.push_back(render::ShapeInstance{
-                        To_vec2(pin.pos) - pin_size * 0.5f, glm::vec2(pin_size), pin_size * 0.5f, 0.1f, render::Color{255, 255, 255}, is_bus ? BUS_COLOR : DARK, signal
-                    });
-                }
-                this->Add_to_bounds(To_vec2(pin.pos));
-                this->Remember_pin(pin, signal);
+                this->Add_pin(component, size, pin);
             }
+        }
+
+        void Add_pin(const Component& component, const glm::vec2& size, const PinInfo& pin) {
+            const std::uint32_t signal = this->Get_signal(pin.ref, pin.bit_width);
+            if (Has_bubble(component.type) && pin.ref.direction == PinDirection::OUTPUT) {
+                // The bubble in the sprite already looks like a pin. It only gets filled while the simulation runs.
+                this->scene.pins.push_back(render::Make_circle(To_canvas(component, size, BUBBLE_POS), BUBBLE_SIZE, 0.0f, NO_COLOR, NO_COLOR, signal));
+            } else {
+                const bool is_bus = pin.bit_width > 1;
+                this->scene.pins.push_back(render::Make_circle(To_vec2(pin.pos), is_bus ? PIN_SIZE * 1.3f : PIN_SIZE, 0.1f, PIN_COLOR, is_bus ? BUS_COLOR : DARK, signal));
+            }
+            this->Add_to_bounds(To_vec2(pin.pos));
+            this->Remember_pin(pin, signal);
         }
 
         void Add_comment(const Component& comment) {
@@ -276,7 +281,7 @@ namespace {
         // So the wires know where they start and end
         void Remember_pin(const PinInfo& pin, std::uint32_t signal) {
             auto& pin_lookup = pin.ref.direction == PinDirection::INPUT ? this->input_pins : this->output_pins;
-            pin_lookup[Get_pin_key(pin.ref)] = KnownPin{pin.pos, pin.bit_width, signal};
+            pin_lookup[dCircuit::Get_pin_key(pin.ref)] = KnownPin{pin.pos, pin.bit_width, signal};
         }
 
         // The sprites only have lines for 1 or 2 inputs. Everything else is drawn here, below the sprite.
@@ -352,9 +357,9 @@ namespace {
             }
         }
 
-        // Everything that is just a box. Returns the title, which is drawn above it.
+        // Everything that is just a box. "size" is with rotation. Returns the title, which is drawn above it.
         std::string Add_block(const Component& component, const glm::vec2& corner, const glm::vec2& size, const std::vector<PinInfo>& pins) {
-            const bool is_turned = component.rotation == Rotation::down || component.rotation == Rotation::up;
+            const bool is_turned = dCircuit::Is_turned(component.rotation);
             const float width = is_turned ? size.y : size.x; // Along the text
             std::string title = component.label;
             std::string text; // Inside of the box
@@ -396,7 +401,7 @@ namespace {
                     color = MODULE_COLOR;
                     break;
                 }
-                default: break;
+                default: break; // Has its own function
             }
 
             this->scene.shapes.push_back(render::ShapeInstance{corner, size, radius, 0.2f, color, DARK});
@@ -404,22 +409,25 @@ namespace {
                 this->Add_text(text, corner + size * 0.5f, TEXT_SIZE * 0.9f, render::TextAlignment::CENTER, TEXT_COLOR, width - 1.0f, component.rotation);
             }
 
-            // The names of the pins, inside of the box next to the pin
+            this->Add_pin_names(component, corner, width * 0.5f - 0.8f, pins);
+            return title;
+        }
+
+        // Inside of the box, next to the pin
+        void Add_pin_names(const Component& component, const glm::vec2& corner, float max_width, const std::vector<PinInfo>& pins) {
             for (const PinInfo& pin : pins) {
                 const glm::vec2 pos = To_vec2(pin.pos);
-                const float max_width = width * 0.5f - 0.8f;
-                if (is_turned) { // The text goes from the inputs to the outputs, like always
+                if (dCircuit::Is_turned(component.rotation)) { // The text goes from the inputs to the outputs, like always
                     const bool is_input = pin.ref.direction == PinDirection::INPUT;
                     const float to_outputs = component.rotation == Rotation::down ? 1.0f : -1.0f;
                     const glm::vec2 offset(0.0f, is_input ? 0.5f * to_outputs : -0.5f * to_outputs);
                     this->Add_text(pin.name, pos + offset, PIN_TEXT_SIZE, is_input ? render::TextAlignment::LEFT : render::TextAlignment::RIGHT, PIN_TEXT_COLOR, max_width, component.rotation);
-                } else if (pos.x == corner.x) {
+                } else if (pos.x == corner.x) { // On the left border
                     this->Add_text(pin.name, pos + glm::vec2(0.5f, 0.0f), PIN_TEXT_SIZE, render::TextAlignment::LEFT, PIN_TEXT_COLOR, max_width);
                 } else {
                     this->Add_text(pin.name, pos - glm::vec2(0.5f, 0.0f), PIN_TEXT_SIZE, render::TextAlignment::RIGHT, PIN_TEXT_COLOR, max_width);
                 }
             }
-            return title;
         }
 
 
@@ -437,15 +445,15 @@ namespace {
 
             for (const dCircuit::Wire* wire_pointer : wires) {
                 const dCircuit::Wire& wire = *wire_pointer;
-                const auto from = this->output_pins.find(Get_pin_key(wire.from));
-                const auto to = this->input_pins.find(Get_pin_key(wire.to));
+                const auto from = this->output_pins.find(dCircuit::Get_pin_key(wire.from));
+                const auto to = this->input_pins.find(dCircuit::Get_pin_key(wire.to));
                 if (from == this->output_pins.end() || to == this->input_pins.end()) {
                     continue; // Nobody knows where this wire ends. It is in the list of problems.
                 }
                 const int bit_width = from->second.bit_width;
                 const bool is_broken = bit_width != to->second.bit_width;
                 const bool has_gray_stripes = bit_width == 1 || wire.color != dCircuit::CableColor::NONE; // Blue on blue would be invisible
-                const render::Color color = is_broken ? ERROR_COLOR : (has_gray_stripes ? WIRE_COLOR : BUS_COLOR);
+                const render::Color color = is_broken ? ERROR_COLOR : Get_wire_color(has_gray_stripes ? 1 : bit_width);
 
                 const std::uint32_t signal = from->second.signal;
                 if (wire.color != dCircuit::CableColor::NONE) {
@@ -458,7 +466,7 @@ namespace {
                 for (const GridPos& point : path) {
                     this->Add_to_bounds(To_vec2(point));
                 }
-                OutputWires& output = outputs[Get_pin_key(wire.from)];
+                OutputWires& output = outputs[dCircuit::Get_pin_key(wire.from)];
                 output.bit_width = bit_width;
                 output.signal = signal;
                 output.label = wire.label;
@@ -477,26 +485,22 @@ namespace {
 
         // Writes the label once, next to the longest straight piece of the whole cable
         void Add_cable_label(const std::string& label, const std::vector<std::vector<GridPos>>& paths) {
-            struct Line {
-                GridPos start;
-                GridPos end;
-                int score = 0;
-            };
-            Line best;
+            dEditor::Rectangle best{{0, 0}, {0, 0}};
+            int best_score = 0;
             for (const std::vector<GridPos>& path : paths) {
                 for (std::size_t i = 0; i + 1 < path.size(); i++) {
-                    Line line;
-                    line.start = GridPos{std::min(path[i].x, path[i + 1].x), std::min(path[i].y, path[i + 1].y)};
-                    line.end = GridPos{std::max(path[i].x, path[i + 1].x), std::max(path[i].y, path[i + 1].y)};
-                    line.score = (line.end.x - line.start.x) * 2 + (line.end.y - line.start.y); // Text fits better to horizontal lines
-                    if (std::tie(line.score, line.start.y, line.start.x) > std::tie(best.score, best.start.y, best.start.x)) {
+                    dEditor::Rectangle line; // Without any height or without any width
+                    line.Add(path[i], path[i + 1]);
+                    const int score = line.Get_size().x * 2 + line.Get_size().y; // Text fits better to horizontal lines
+                    if (std::tie(score, line.min.y, line.min.x) > std::tie(best_score, best.min.y, best.min.x)) {
                         best = line;
+                        best_score = score;
                     }
                 }
             }
-            const glm::vec2 middle = (To_vec2(best.start) + To_vec2(best.end)) * 0.5f;
-            if (best.start.y == best.end.y) {
-                const float max_width = std::max(static_cast<float>(best.end.x - best.start.x), 6.0f);
+            const glm::vec2 middle = (To_vec2(best.min) + To_vec2(best.max)) * 0.5f;
+            if (best.min.y == best.max.y) {
+                const float max_width = std::max(static_cast<float>(best.Get_size().x), 6.0f);
                 this->Add_text(label, middle - glm::vec2(0.0f, 0.7f), CABLE_LABEL_SIZE, render::TextAlignment::CENTER, TEXT_COLOR, max_width);
             } else {
                 this->Add_text(label, middle + glm::vec2(0.5f, 0.0f), CABLE_LABEL_SIZE, render::TextAlignment::LEFT, TEXT_COLOR, 8.0f);
@@ -512,29 +516,31 @@ namespace {
                 }
             }
 
+            const render::Color color = Get_wire_color(bit_width);
             for (const auto& [x, y] : points) {
-                std::array<bool, 4> has_line = {}; // Right, left, down, up
-                for (const auto& path : paths) {
-                    for (std::size_t i = 0; i + 1 < path.size(); i++) {
-                        const int min_x = std::min(path[i].x, path[i + 1].x);
-                        const int max_x = std::max(path[i].x, path[i + 1].x);
-                        const int min_y = std::min(path[i].y, path[i + 1].y);
-                        const int max_y = std::max(path[i].y, path[i + 1].y);
-                        if (x < min_x || x > max_x || y < min_y || y > max_y) {
-                            continue; // The point is not on this line
-                        }
-                        has_line[0] = has_line[0] || max_x > x;
-                        has_line[1] = has_line[1] || min_x < x;
-                        has_line[2] = has_line[2] || max_y > y;
-                        has_line[3] = has_line[3] || min_y < y;
-                    }
-                }
-                if (std::count(has_line.begin(), has_line.end(), true) >= 3) {
-                    const float size = Get_thickness(bit_width) * 2.6f;
-                    const render::Color color = bit_width == 1 ? WIRE_COLOR : BUS_COLOR;
-                    this->scene.pins.push_back(render::ShapeInstance{glm::vec2(x, y) - size * 0.5f, glm::vec2(size), size * 0.5f, 0.0f, color, color, signal});
+                if (Count_directions(paths, GridPos{x, y}) >= 3) {
+                    this->scene.pins.push_back(render::Make_circle(glm::vec2(x, y), Get_thickness(bit_width) * 2.6f, 0.0f, color, color, signal));
                 }
             }
+        }
+
+        // In how many of the 4 directions does this cable go from here?
+        static std::ptrdiff_t Count_directions(const std::vector<std::vector<GridPos>>& paths, const GridPos& point) {
+            std::array<bool, 4> has_line = {}; // Right, left, down, up
+            for (const std::vector<GridPos>& path : paths) {
+                for (std::size_t i = 0; i + 1 < path.size(); i++) {
+                    dEditor::Rectangle line;
+                    line.Add(path[i], path[i + 1]);
+                    if (point.x < line.min.x || point.x > line.max.x || point.y < line.min.y || point.y > line.max.y) {
+                        continue; // The point is not on this line
+                    }
+                    has_line[0] = has_line[0] || line.max.x > point.x;
+                    has_line[1] = has_line[1] || line.min.x < point.x;
+                    has_line[2] = has_line[2] || line.max.y > point.y;
+                    has_line[3] = has_line[3] || line.min.y < point.y;
+                }
+            }
+            return std::count(has_line.begin(), has_line.end(), true);
         }
 
         const dCircuit::Project& project;
@@ -546,7 +552,7 @@ namespace {
 
         std::unordered_map<dCircuit::ComponentId, int> instance_numbers;
 
-        // All with Get_pin_key
+        // All with dCircuit::Get_pin_key
         std::unordered_map<std::uint64_t, KnownPin> input_pins;
         std::unordered_map<std::uint64_t, KnownPin> output_pins;
         std::unordered_map<std::uint64_t, dCircuit::PinRef> wire_sources; // Input pin -> the output it is connected to

@@ -1,9 +1,13 @@
 #include "compiler.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
+#include "../circuit/editing.hpp"
+#include "../circuit/sorting.hpp"
 #include "../circuit/validation.hpp"
 #include "../utilities/file_handler.hpp"
 #include "memory_file.hpp"
@@ -24,64 +28,19 @@ namespace {
     const double CHECK_PROGRESS = 0.3;
     const double NODES_PROGRESS = 0.6;
     const std::uint64_t STEPS_PER_REPORT = 1000;
-
-    std::uint64_t Get_pin_key(ComponentId component, std::uint32_t pin) {
-        return (static_cast<std::uint64_t>(component) << 32) | pin;
-    }
-
-    // Sorted, so the same project always gives exactly the same circuit
-    std::vector<ComponentId> Get_sorted_ids(const dCircuit::Module& module) {
-        std::vector<ComponentId> ids;
-        for (const auto& [id, component] : module.components) {
-            ids.push_back(id);
-        }
-        std::sort(ids.begin(), ids.end());
-        return ids;
-    }
 }
 
 
 namespace sim {
 
-    bool Compiler::Compile(const dCircuit::Project& new_project, const std::filesystem::path& project_folder) {
-        this->project = new_project;
+    bool Compiler::Compile(dCircuit::Project new_project, const std::filesystem::path& project_folder) {
+        this->Reset();
+        this->project = std::move(new_project);
         this->folder = project_folder;
-        this->wire_lookups.clear();
-        this->builder = CircuitBuilder();
-        this->instances.clear();
-        this->open_requests.clear();
-        this->problems.clear();
-        this->circuit = dSim::CompiledCircuit();
-        this->component_counts.clear();
-        this->done_steps = 0;
-
-        const auto can_run = [this]() {
-            return std::none_of(this->problems.begin(), this->problems.end(), [](const dCircuit::Problem& problem) {
-                return problem.level == dCircuit::ProblemLevel::CRITICAL;
-            });
-        };
 
         // Check everything first, so the rest of the compiler can trust the data
-        if (!this->project.modules.contains(this->project.main_module)) {
-            this->problems.push_back(dCircuit::Problem{.message = "The main module does not exist"});
-            return false;
-        }
-        const auto used_modules = circuit::Get_used_modules(this->project, this->project.main_module);
-        std::size_t checked_modules = 0;
-        for (const dCircuit::ModuleId module_id : used_modules) {
-            if (this->progress_function) {
-                this->progress_function(CHECK_PROGRESS * static_cast<double>(checked_modules++) / static_cast<double>(used_modules.size()));
-            }
-            const dCircuit::Module& module = this->project.modules.at(module_id);
-            const std::vector<dCircuit::Problem> found = circuit::Find_problems(this->project, module);
-            this->problems.insert(this->problems.end(), found.begin(), found.end());
-
-            WireLookup& lookup = this->wire_lookups[module_id];
-            for (const auto& [id, wire] : module.wires) {
-                lookup[Get_pin_key(wire.to.component, wire.to.pin)] = wire.from;
-            }
-        }
-        if (!can_run()) {
+        this->Check_modules();
+        if (!this->Can_run()) {
             return false;
         }
 
@@ -91,9 +50,11 @@ namespace sim {
         for (InstanceIndex i = 0; i < this->instances.size(); i++) {
             this->Connect_nodes(i);
         }
-        if (!can_run()) {
+        if (!this->Can_run()) {
             return false;
         }
+
+        // The simulator is faster with another order of the nodes, so they all get new numbers
         this->circuit = this->builder.Build();
         const std::vector<dSim::NodeIndex> new_numbers = Improve_node_order(this->circuit);
         for (ModuleInstance& instance : this->instances) {
@@ -102,6 +63,44 @@ namespace sim {
             }
         }
         return true;
+    }
+
+    void Compiler::Reset() {
+        this->wire_lookups.clear();
+        this->component_counts.clear();
+        this->done_steps = 0;
+        this->builder = CircuitBuilder();
+        this->instances.clear();
+        this->open_outputs.clear();
+        this->problems.clear();
+        this->circuit = dSim::CompiledCircuit();
+    }
+
+    void Compiler::Check_modules() {
+        if (!this->project.modules.contains(this->project.main_module)) {
+            this->problems.push_back(dCircuit::Problem{.message = "The main module does not exist"});
+            return;
+        }
+        const std::vector<dCircuit::ModuleId> used_modules = circuit::Get_used_modules(this->project, this->project.main_module);
+        for (std::size_t i = 0; i < used_modules.size(); i++) {
+            if (this->progress_function) {
+                this->progress_function(CHECK_PROGRESS * static_cast<double>(i) / static_cast<double>(used_modules.size()));
+            }
+            const dCircuit::Module& module = this->project.modules.at(used_modules[i]);
+            const std::vector<dCircuit::Problem> found = circuit::Find_problems(this->project, module);
+            this->problems.insert(this->problems.end(), found.begin(), found.end());
+
+            WireLookup& lookup = this->wire_lookups[module.id];
+            for (const auto& [id, wire] : module.wires) {
+                lookup[dCircuit::Get_pin_key(wire.to)] = wire.from;
+            }
+        }
+    }
+
+    bool Compiler::Can_run() const {
+        return std::none_of(this->problems.begin(), this->problems.end(), [](const dCircuit::Problem& problem) {
+            return problem.level == dCircuit::ProblemLevel::CRITICAL;
+        });
     }
 
     std::uint64_t Compiler::Count_components(dCircuit::ModuleId module_id) {
@@ -134,13 +133,12 @@ namespace sim {
         }
 
         const dCircuit::Module& module = this->project.modules.at(module_id);
-        for (const ComponentId id : Get_sorted_ids(module)) {
+        for (const dCircuit::Component* inner : circuit::Sort_by_id(module.components)) { // Sorted, so the same project always gives exactly the same circuit
             this->Report_progress();
-            const dCircuit::Component& inner = module.components.at(id);
-            if (inner.type == ComponentType::MODULE) {
-                this->Add_instance(std::get<dCircuit::ModuleSettings>(inner.settings).module_id, index, id);
+            if (inner->type == ComponentType::MODULE) {
+                this->Add_instance(std::get<dCircuit::ModuleSettings>(inner->settings).module_id, index, inner->id);
             } else {
-                this->Add_node(index, inner);
+                this->Add_node(index, *inner);
             }
         }
     }
@@ -193,17 +191,26 @@ namespace sim {
             case ComponentType::METER:
                 output = this->builder.Add_meter(std::get<dCircuit::InteractionSettings>(component.settings).bit_width);
                 break;
-            default:
-                return; // Splitters, lamps, module pins... are no nodes
+            case ComponentType::SPLITTER: // These are no nodes. Follow_output goes through them, or nobody reads them
+            case ComponentType::MERGER:
+            case ComponentType::LAMP:
+            case ComponentType::NUMBER_DISPLAY:
+            case ComponentType::MODULE_INPUT:
+            case ComponentType::MODULE_OUTPUT:
+            case ComponentType::MODULE:
+            case ComponentType::GROUP:
+            case ComponentType::COMMENT:
+            case ComponentType::COUNT:
+                return;
         }
         this->instances[instance].nodes[component.id] = output.parts[0].node;
     }
 
     void Compiler::Connect_nodes(InstanceIndex instance) {
         const dCircuit::Module& module = this->project.modules.at(this->instances[instance].module_id);
-        for (const ComponentId id : Get_sorted_ids(module)) {
+        for (const dCircuit::Component* sorted_component : circuit::Sort_by_id(module.components)) {
+            const dCircuit::Component& component = *sorted_component;
             this->Report_progress();
-            const dCircuit::Component& component = module.components.at(id);
 
             // Which inputs does it have? This is faster than Get_pins
             std::vector<int> input_widths;
@@ -226,9 +233,9 @@ namespace sim {
 
             std::vector<Signal> inputs(input_widths.size());
             for (std::size_t i = 0; i < inputs.size(); i++) {
-                this->Follow_input(instance, id, static_cast<std::uint32_t>(i), 0, input_widths[i], inputs[i]);
+                this->Follow_input({instance, component.id, static_cast<std::uint32_t>(i), 0, input_widths[i]}, inputs[i]);
             }
-            const dSim::NodeIndex node = this->instances[instance].nodes.at(id);
+            const dSim::NodeIndex node = this->instances[instance].nodes.at(component.id);
             this->builder.Connect(Signal{{SignalPart{node, 0, output_width}}}, inputs);
         }
     }
@@ -236,69 +243,66 @@ namespace sim {
 
 
     // Following the cables
-    void Compiler::Follow_input(InstanceIndex instance, ComponentId component, std::uint32_t pin, int first_bit, int bit_width, Signal& signal) {
-        const WireLookup& lookup = this->wire_lookups.at(this->instances[instance].module_id);
-        const auto wire = lookup.find(Get_pin_key(component, pin));
+    void Compiler::Follow_input(const PinBits& input, Signal& signal) {
+        const WireLookup& lookup = this->wire_lookups.at(this->instances[input.instance].module_id);
+        const auto wire = lookup.find(dCircuit::Get_pin_key(circuit::Input_pin(input.component, input.pin)));
         if (wire == lookup.end()) {
-            signal.parts.push_back(SignalPart{dSim::ZERO_NODE, 0, bit_width}); // Not connected
+            signal.parts.push_back(SignalPart{dSim::ZERO_NODE, 0, input.bit_width}); // Not connected
             return;
         }
-        this->Follow_output(instance, wire->second.component, wire->second.pin, first_bit, bit_width, signal);
+        const dCircuit::PinRef& source = wire->second;
+        this->Follow_output({input.instance, source.component, source.pin, input.first_bit, input.bit_width}, signal);
     }
 
-    void Compiler::Follow_output(InstanceIndex instance, ComponentId component, std::uint32_t pin, int first_bit, int bit_width, Signal& signal) {
-        const ModuleInstance& current = this->instances[instance];
-        const auto node = current.nodes.find(component);
+    void Compiler::Follow_output(const PinBits& output, Signal& signal) {
+        const ModuleInstance& current = this->instances[output.instance];
+        const auto node = current.nodes.find(output.component);
         if (node != current.nodes.end()) {
-            signal.parts.push_back(SignalPart{node->second, first_bit, bit_width});
+            signal.parts.push_back(SignalPart{node->second, output.first_bit, output.bit_width});
             return;
         }
 
         // Did we already come here on the way? Then the cable is a loop without any gate, and has no value.
-        const Request request{instance, component, PinDirection::OUTPUT, pin, first_bit, bit_width};
-        if (std::find(this->open_requests.begin(), this->open_requests.end(), request) != this->open_requests.end()) {
-            this->Add_problem(instance, component, "This cable is a loop without any gate in it");
-            signal.parts.push_back(SignalPart{dSim::ZERO_NODE, 0, bit_width});
+        if (std::find(this->open_outputs.begin(), this->open_outputs.end(), output) != this->open_outputs.end()) {
+            this->Add_problem(output.instance, output.component, "This cable is a loop without any gate in it");
+            signal.parts.push_back(SignalPart{dSim::ZERO_NODE, 0, output.bit_width});
             return;
         }
-        this->open_requests.push_back(request);
+        this->open_outputs.push_back(output);
 
-        const dCircuit::Component& target = this->Get_component(instance, component);
+        const dCircuit::Component& target = this->Get_component(output.instance, output.component);
         switch (target.type) {
             case ComponentType::SPLITTER: {
                 // Skip the parts before this pin
-                const auto& part_widths = std::get<dCircuit::CableSettings>(target.settings).part_widths;
-                int offset = 0;
-                for (std::uint32_t i = 0; i < pin; i++) {
-                    offset += part_widths[i];
-                }
-                this->Follow_input(instance, component, 0, offset + first_bit, bit_width, signal);
+                const std::vector<int>& part_widths = std::get<dCircuit::CableSettings>(target.settings).part_widths;
+                const int offset = std::accumulate(part_widths.begin(), part_widths.begin() + output.pin, 0);
+                this->Follow_input({output.instance, output.component, 0, offset + output.first_bit, output.bit_width}, signal);
                 break;
             }
             case ComponentType::MERGER: {
                 // The bits we need can come from several inputs
-                const auto& part_widths = std::get<dCircuit::CableSettings>(target.settings).part_widths;
+                const std::vector<int>& part_widths = std::get<dCircuit::CableSettings>(target.settings).part_widths;
                 int part_start = 0;
                 for (std::uint32_t i = 0; i < part_widths.size(); i++) {
-                    const int start = std::max(first_bit, part_start);
-                    const int end = std::min(first_bit + bit_width, part_start + part_widths[i]);
+                    const int start = std::max(output.first_bit, part_start);
+                    const int end = std::min(output.first_bit + output.bit_width, part_start + part_widths[i]);
                     if (start < end) {
-                        this->Follow_input(instance, component, i, start - part_start, end - start, signal);
+                        this->Follow_input({output.instance, output.component, i, start - part_start, end - start}, signal);
                     }
                     part_start += part_widths[i];
                 }
                 break;
             }
             case ComponentType::MODULE: // Go into the module. The pin is the id of the MODULE_OUTPUT inside.
-                this->Follow_input(current.children.at(component), pin, 0, first_bit, bit_width, signal);
+                this->Follow_input({current.children.at(output.component), output.pin, 0, output.first_bit, output.bit_width}, signal);
                 break;
-            case ComponentType::MODULE_INPUT: // Go out of the module
-                this->Follow_input(current.parent, current.component, component, first_bit, bit_width, signal);
+            case ComponentType::MODULE_INPUT: // Go out of the module. From outside, the id of the MODULE_INPUT is the pin.
+                this->Follow_input({current.parent, current.component, output.component, output.first_bit, output.bit_width}, signal);
                 break;
             default:
                 throw std::logic_error("Follow_output: this component has no output");
         }
-        this->open_requests.pop_back();
+        this->open_outputs.pop_back();
     }
 
 
@@ -318,10 +322,11 @@ namespace sim {
 
     Signal Compiler::Get_signal(InstanceIndex instance, const dCircuit::PinInfo& pin) {
         Signal signal;
+        const PinBits bits{instance, pin.ref.component, pin.ref.pin, 0, pin.bit_width};
         if (pin.ref.direction == PinDirection::INPUT) {
-            this->Follow_input(instance, pin.ref.component, pin.ref.pin, 0, pin.bit_width, signal);
+            this->Follow_input(bits, signal);
         } else {
-            this->Follow_output(instance, pin.ref.component, pin.ref.pin, 0, pin.bit_width, signal);
+            this->Follow_output(bits, signal);
         }
         return signal;
     }

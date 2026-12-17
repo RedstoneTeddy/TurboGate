@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 using dCircuit::ComponentType;
 using dCircuit::GridPos;
@@ -173,9 +174,9 @@ namespace {
             return Get_comment_size(component.label);
         }
         int width = SMALL_BLOCK_WIDTH;
-        if (component.type == ComponentType::SPLITTER || component.type == ComponentType::MERGER) {
+        if (std::holds_alternative<dCircuit::CableSettings>(component.settings)) {
             width = CABLE_WIDTH;
-        } else if (component.type == ComponentType::RAM || component.type == ComponentType::ROM || component.type == ComponentType::MODULE) {
+        } else if (dCircuit::Is_memory(component.type) || component.type == ComponentType::MODULE) {
             width = BIG_BLOCK_WIDTH;
         }
         const int pin_rows = static_cast<int>(std::max(pins.inputs.size(), pins.outputs.size()));
@@ -190,13 +191,17 @@ namespace {
         return skip_middle ? y + 1 : y;
     }
 
+    // From the body without rotation to the rotated one. Both start at (0, 0)
     GridPos Rotate(const GridPos& pos, const GridPos& size, dCircuit::Rotation rotation) {
         switch (rotation) {
             case dCircuit::Rotation::down: return GridPos{size.y - pos.y, pos.x};
-            case dCircuit::Rotation::left: return GridPos{size.x - pos.x, size.y - pos.y};
+            case dCircuit::Rotation::left: return size - pos;
             case dCircuit::Rotation::up: return GridPos{pos.y, size.x - pos.x};
-            default: return pos;
+            case dCircuit::Rotation::right:
+            case dCircuit::Rotation::COUNT:
+                break;
         }
+        return pos;
     }
 }
 
@@ -205,6 +210,14 @@ namespace circuit {
 
     GridPos Get_size(const dCircuit::Project& project, const dCircuit::Component& component) {
         return Calculate_size(component, Get_pin_list(project, component));
+    }
+
+    GridPos Get_rotated_size(const dCircuit::Project& project, const dCircuit::Component& component) {
+        GridPos size = Get_size(project, component);
+        if (dCircuit::Is_turned(component.rotation)) {
+            std::swap(size.x, size.y);
+        }
+        return size;
     }
 
     int Get_group_title_height(const GridPos& size) {
@@ -238,9 +251,7 @@ namespace circuit {
         std::vector<PinInfo> pins = std::move(list.inputs);
         pins.insert(pins.end(), list.outputs.begin(), list.outputs.end());
         for (PinInfo& pin : pins) {
-            pin.pos = Rotate(pin.pos, size, component.rotation);
-            pin.pos.x += component.pos.x;
-            pin.pos.y += component.pos.y;
+            pin.pos = component.pos + Rotate(pin.pos, size, component.rotation);
         }
         return pins;
     }
@@ -256,6 +267,12 @@ namespace circuit {
             }
         }
         return std::nullopt;
+    }
+
+    std::optional<WirePins> Find_wire_pins(const dCircuit::Project& project, const dCircuit::Module& module, const dCircuit::Wire& wire) {
+        const auto from = Find_pin(project, module, wire.from);
+        const auto to = Find_pin(project, module, wire.to);
+        return from && to ? std::optional(WirePins{*from, *to}) : std::nullopt;
     }
 
     std::vector<const dCircuit::Component*> Get_ports(const dCircuit::Module& module, PinDirection direction) {

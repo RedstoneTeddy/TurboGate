@@ -1,8 +1,8 @@
 #include "instances.hpp"
 
 #include <algorithm>
-#include <vector>
 #include <tuple>
+#include <vector>
 
 namespace circuit {
 
@@ -35,13 +35,16 @@ namespace circuit {
         return number == 0 ? title : title + " #" + std::to_string(number);
     }
 
+    std::string Get_instance_title(const dCircuit::Project& project, const dCircuit::Module& module, dCircuit::ComponentId id) {
+        const std::unordered_map<dCircuit::ComponentId, int> numbers = Get_instance_numbers(module);
+        const auto number = numbers.find(id);
+        return Get_instance_title(project, module.components.at(id), number == numbers.end() ? 0 : number->second);
+    }
+
     std::vector<ModuleUser> Find_users(const dCircuit::Project& project, dCircuit::ModuleId module_id) {
         std::vector<ModuleUser> users;
         for (const auto& [id, module] : project.modules) {
-            const auto count = std::count_if(module.components.begin(), module.components.end(), [module_id](const auto& entry) {
-                const auto* settings = std::get_if<dCircuit::ModuleSettings>(&entry.second.settings);
-                return settings != nullptr && settings->module_id == module_id;
-            });
+            const auto count = std::count_if(module.components.begin(), module.components.end(), [module_id](const auto& entry) { return dCircuit::Is_instance_of(entry.second, module_id); });
             if (count > 0) {
                 users.push_back(ModuleUser{id, static_cast<int>(count)});
             }

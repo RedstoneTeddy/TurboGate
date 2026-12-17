@@ -13,6 +13,7 @@ namespace circuit {
 
     // How the user sees an instance: "Adder", "Adder #2" or "Low bits (Adder) #2". Number 0 = no number
     std::string Get_instance_title(const dCircuit::Project& project, const dCircuit::Component& component, int number);
+    std::string Get_instance_title(const dCircuit::Project& project, const dCircuit::Module& module, dCircuit::ComponentId id); // Slower, because it has to find the number first
 
     struct ModuleUser {
         dCircuit::ModuleId module_id = 0;

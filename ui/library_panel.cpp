@@ -3,13 +3,12 @@
 #include <algorithm>
 #include <format>
 #include <string>
-#include <tuple>
 #include <vector>
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h" // For ClearActiveID
 
-#include "../circuit/validation.hpp"
+#include "../circuit/sorting.hpp"
 #include "../editor/actions.hpp"
 #include "widgets.hpp"
 
@@ -35,19 +34,10 @@ namespace {
         {"Organization", {ComponentType::GROUP, ComponentType::COMMENT}}
     };
 
+    // By name, but the main module is always the first one
     std::vector<const dCircuit::Module*> Get_sorted_modules(const dCircuit::Project& project) {
-        std::vector<const dCircuit::Module*> modules;
-        for (const auto& [id, module] : project.modules) {
-            modules.push_back(&module);
-        }
-        std::sort(modules.begin(), modules.end(), [&project](const auto* left, const auto* right) {
-            const bool left_is_main = left->id == project.main_module;
-            const bool right_is_main = right->id == project.main_module;
-            if (left_is_main != right_is_main) {
-                return left_is_main; // The main module is always the first one
-            }
-            return std::tie(left->name, left->id) < std::tie(right->name, right->id);
-        });
+        std::vector<const dCircuit::Module*> modules = circuit::Sort_by_name(project.modules);
+        std::stable_partition(modules.begin(), modules.end(), [&project](const dCircuit::Module* module) { return module->id == project.main_module; });
         return modules;
     }
 }
@@ -68,7 +58,7 @@ namespace ui {
             if (!ImGui::CollapsingHeader(group.name, ImGuiTreeNodeFlags_DefaultOpen)) {
                 continue;
             }
-            const bool is_allowed = current_module != project.main_module || !circuit::Is_module_pin(group.types.front());
+            const bool is_allowed = current_module != project.main_module || !dCircuit::Is_module_pin(group.types.front());
             if (!is_allowed) {
                 ImGui::TextDisabled("  Not in the main module");
                 continue;

@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "../data_classes/data_simulation.hpp"
-#include "../renderer/cable_colors.hpp"
+#include "../renderer/colors.hpp"
 
 // "Library-private" functions
 namespace {
@@ -53,6 +53,35 @@ namespace ui {
             ImGui::TextWrapped("%s", text.c_str());
             ImGui::PopStyleColor();
         }
+    }
+
+    bool Begin_popup(const char* title, bool& should_open) {
+        if (std::exchange(should_open, false)) {
+            ImGui::OpenPopup(title);
+        }
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        return ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    }
+
+    bool Cancel_button() {
+        return ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    }
+
+    bool Path_field(std::string& path_text, const std::string& error) {
+        const float width = ImGui::GetFontSize() * 40.0f;
+        ImGui::SetNextItemWidth(width);
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        const bool pressed_enter = Input_text("##path", path_text, ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::PushTextWrapPos(width);
+        Error_text(error);
+        ImGui::PopTextWrapPos();
+        return pressed_enter;
+    }
+
+    bool Is_any_popup_open() {
+        return ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     }
 
     std::optional<dCircuit::CableColor> Color_palette(std::optional<dCircuit::CableColor> current_color) {
@@ -106,12 +135,19 @@ namespace ui {
         return text;
     }
 
+    std::string Format_count(std::size_t count, const std::string& name) {
+        return std::format("{} {}{}", count, name, count == 1 ? "" : "s");
+    }
+
     std::string Format_word(std::uint64_t word, int bit_width, NumberFormat format) {
         switch (format) {
             case NumberFormat::HEXADECIMAL: return std::format("{:0{}X}", word, (bit_width + 3) / 4);
             case NumberFormat::BINARY: return std::format("{:0{}b}", word, bit_width);
-            default: return std::format("{:>{}}", word, std::to_string(dSim::Get_bit_mask(bit_width)).size());
+            case NumberFormat::DECIMAL:
+            case NumberFormat::COUNT:
+                break;
         }
+        return std::format("{:>{}}", word, std::to_string(dSim::Get_bit_mask(bit_width)).size());
     }
 
     std::string Format_value(std::uint64_t value, int bit_width) {

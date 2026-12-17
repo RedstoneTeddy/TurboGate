@@ -10,11 +10,13 @@
 #include "imgui/imgui_internal.h" // For BringWindowToDisplayFront
 
 #include "../editor/geometry.hpp"
+#include "../renderer/colors.hpp"
 #include "../renderer/scene_builder.hpp"
 #include "widgets.hpp"
 
 using dCircuit::GridPos;
 using dEditor::Mode;
+using render::To_vec2;
 
 // "Library-private" functions
 namespace {
@@ -22,14 +24,8 @@ namespace {
     const render::Color SELECTION_FILL = {45, 125, 245, 45};
     const render::Color SELECTED_WIRE_COLOR = {45, 125, 245, 120};
     const render::Color BOX_FILL = {45, 125, 245, 25};
-    const render::Color ERROR_COLOR = {215, 40, 40};
-    const render::Color NO_COLOR = {255, 255, 255, 0};
 
     const char* const CONTEXT_MENU = "context_menu";
-
-    glm::vec2 To_vec2(const GridPos& pos) {
-        return glm::vec2(pos.x, pos.y);
-    }
 
     void Add_path(render::CanvasScene& scene, const std::vector<GridPos>& path, float thickness, const render::Color& color) {
         for (std::size_t i = 0; i + 1 < path.size(); i++) {
@@ -42,7 +38,7 @@ namespace {
         const float space = 0.35f;
         for (const dEditor::ComponentShape& shape : geometry.groups) { // Not filled, so you still see its color
             if (selection.components.contains(shape.id)) {
-                scene.shapes.push_back(render::ShapeInstance{To_vec2(shape.min), To_vec2(shape.max) - To_vec2(shape.min), 0.5f, 0.3f, NO_COLOR, SELECTION_COLOR});
+                scene.shapes.push_back(render::ShapeInstance{To_vec2(shape.min), To_vec2(shape.max) - To_vec2(shape.min), 0.5f, 0.3f, render::NO_COLOR, SELECTION_COLOR});
             }
         }
         for (const dEditor::ComponentShape& shape : geometry.components) {
@@ -63,13 +59,12 @@ namespace {
     render::CanvasScene Build_mouse_scene(const editor::ModuleEditor& module_editor, double zoom) {
         render::CanvasScene scene;
         const bool is_drawing_wire = module_editor.Get_mode() == Mode::WIRE;
-        const render::Color color = is_drawing_wire && !module_editor.Get_wire_draft().error.empty() ? ERROR_COLOR : SELECTION_COLOR;
+        const render::Color color = is_drawing_wire && !module_editor.Get_wire_draft().error.empty() ? render::ERROR_COLOR : SELECTION_COLOR;
         if (is_drawing_wire) {
             Add_path(scene, module_editor.Get_wire_draft_path(), 0.25f, color);
         }
         if (const auto& pin = module_editor.Get_hovered_pin()) { // A ring around the pin
-            const float size = 1.0f;
-            scene.shapes.push_back(render::ShapeInstance{To_vec2(pin->pos) - size * 0.5f, glm::vec2(size), size * 0.5f, 0.15f, NO_COLOR, color});
+            scene.shapes.push_back(render::Make_circle(To_vec2(pin->pos), 1.0f, 0.15f, render::NO_COLOR, color));
         }
         if (module_editor.Get_mode() == Mode::SELECTION_BOX) {
             const glm::vec2 corner(module_editor.Get_press_pos().x, module_editor.Get_press_pos().y);
@@ -78,6 +73,19 @@ namespace {
             scene.shapes.push_back(render::ShapeInstance{glm::min(corner, other_corner), glm::abs(corner - other_corner), 0.0f, border, BOX_FILL, SELECTION_COLOR});
         }
         return scene;
+    }
+
+    ImGuiMouseCursor Get_group_cursor(const dEditor::GroupHit& hit) { // Shows in which direction this edge can be dragged
+        if (!hit.Is_edge()) {
+            return ImGuiMouseCursor_ResizeAll; // The title moves the whole group
+        }
+        if ((hit.left && hit.top) || (hit.right && hit.bottom)) {
+            return ImGuiMouseCursor_ResizeNWSE;
+        }
+        if ((hit.right && hit.top) || (hit.left && hit.bottom)) {
+            return ImGuiMouseCursor_ResizeNESW;
+        }
+        return hit.left || hit.right ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS;
     }
 
     // A fragment is not part of a module yet. To draw it, we just put it into a new one.
@@ -194,13 +202,25 @@ namespace ui {
         }
         this->live_view.Draw_popup(simulation);
 
-        // Draw
         document.Update(); // So the changes of this frame are already visible
         this->Update_meshes(document, module_editor, renderer.Get_font());
         this->Update_camera(module_editor);
         if (is_live) {
             this->live_view.Update_colors(simulation, module_editor.Get_geometry(), this->scene_signals);
         }
+        this->Draw_meshes(module_editor, simulation, renderer, show_grid, is_live);
+
+        ImGui::GetWindowDrawList()->AddImage(
+            static_cast<ImTextureID>(this->framebuffer.Get_texture()), pos, ImVec2(pos.x + size.x, pos.y + size.y),
+            ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f) // In OpenGL the first row of a texture is at the bottom
+        );
+        if (this->is_hovered && module_editor.Get_mode() == Mode::WIRE && !module_editor.Get_wire_draft().error.empty()) {
+            ImGui::SetTooltip("%s", module_editor.Get_wire_draft().error.c_str());
+        }
+    }
+
+    // Into the framebuffer. What comes later is in front of everything before it
+    void CanvasTab::Draw_meshes(const editor::ModuleEditor& module_editor, const sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, bool is_live) {
         renderer.Begin(this->camera, this->framebuffer, show_grid);
         renderer.Draw_groups(this->circuit_mesh, this->camera, this->framebuffer);
         if (module_editor.Is_dragging()) {
@@ -222,19 +242,11 @@ namespace ui {
             renderer.Draw_groups(this->floating_mesh, floating_camera, this->framebuffer);
             renderer.Draw_mesh(this->floating_mesh, floating_camera, this->framebuffer);
         }
-        if (can_edit) {
+        if (simulation.Can_edit()) {
             this->mouse_mesh.Upload(Build_mouse_scene(module_editor, this->camera.zoom));
             renderer.Draw_mesh(this->mouse_mesh, this->camera, this->framebuffer);
         }
         renderer.End();
-
-        ImGui::GetWindowDrawList()->AddImage(
-            static_cast<ImTextureID>(this->framebuffer.Get_texture()), pos, ImVec2(pos.x + size.x, pos.y + size.y),
-            ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f) // In OpenGL the first row of a texture is at the bottom
-        );
-        if (this->is_hovered && module_editor.Get_mode() == Mode::WIRE && !module_editor.Get_wire_draft().error.empty()) {
-            ImGui::SetTooltip("%s", module_editor.Get_wire_draft().error.c_str());
-        }
     }
 
 
@@ -263,29 +275,20 @@ namespace ui {
         return {grid_pos.x, grid_pos.y};
     }
 
-    // Everything with the left button is done by the editor
     void CanvasTab::Handle_editing(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach) {
-        const ImGuiIO& io = ImGui::GetIO();
         if (this->has_new_label && !ImGui::IsPopupOpen(CONTEXT_MENU)) { // Before the mouse selects something else
             this->has_new_label = false;
             if (!ImGui::IsKeyPressed(ImGuiKey_Escape) && !module_editor.Get_selection().wires.empty()) {
                 module_editor.Set_cable_label(this->cable_label);
             }
         }
+        if (this->Handle_double_click(module_editor, mouse)) {
+            return;
+        }
+
+        // Everything else with the left button is done by the editor
+        const ImGuiIO& io = ImGui::GetIO();
         if (this->is_hovered && ImGui::IsItemActive() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && module_editor.Get_mode() == Mode::IDLE) {
-                const auto component = editor::Find_component_at(module_editor.Get_geometry(), mouse);
-                const auto* settings = component ? std::get_if<dCircuit::ModuleSettings>(&module_editor.Get_module().components.at(*component).settings) : nullptr;
-                if (settings != nullptr) {
-                    this->double_clicked_module = settings->module_id;
-                    return;
-                }
-                if (component && module_editor.Get_module().components.at(*component).type == dCircuit::ComponentType::COMMENT) {
-                    module_editor.Select(dEditor::Selection{{*component}, {}});
-                    this->wants_to_edit_comment = true;
-                    return;
-                }
-            }
             this->is_mouse_down = true;
             module_editor.Mouse_down(mouse, wire_reach, io.KeyShift);
         } else if (this->is_mouse_down && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -295,15 +298,37 @@ namespace ui {
             module_editor.Mouse_move(mouse);
         }
 
-        const auto& group = module_editor.Get_hovered_group();
-        if (this->is_hovered && group) {
-            const bool is_falling = (group->left && group->top) || (group->right && group->bottom); // From the top left to the bottom right
-            const bool is_corner = (group->left || group->right) && (group->top || group->bottom);
-            ImGui::SetMouseCursor(!group->Is_edge() ? ImGuiMouseCursor_ResizeAll : is_corner ? (is_falling ? ImGuiMouseCursor_ResizeNWSE : ImGuiMouseCursor_ResizeNESW)
-                                  : (group->left || group->right) ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+        if (const auto& group = module_editor.Get_hovered_group(); this->is_hovered && group) {
+            ImGui::SetMouseCursor(Get_group_cursor(*group));
         }
+        this->Handle_right_click(module_editor, mouse, wire_reach);
+    }
 
-        // A short click with the right button stops what the mouse is doing, or opens the context menu
+    // Opens a module or the text of a comment. Returns true if there was one
+    bool CanvasTab::Handle_double_click(editor::ModuleEditor& module_editor, const dEditor::Point& mouse) {
+        if (!this->is_hovered || !ImGui::IsItemActive() || !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || module_editor.Get_mode() != Mode::IDLE) {
+            return false;
+        }
+        const auto id = editor::Find_component_at(module_editor.Get_geometry(), mouse);
+        if (!id) {
+            return false;
+        }
+        const dCircuit::Component& component = module_editor.Get_module().components.at(*id);
+        if (const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings)) {
+            this->double_clicked_module = settings->module_id;
+            return true;
+        }
+        if (component.type == dCircuit::ComponentType::COMMENT) {
+            module_editor.Select(dEditor::Selection{{*id}, {}});
+            this->wants_to_edit_comment = true;
+            return true;
+        }
+        return false;
+    }
+
+    // A short click with the right button stops what the mouse is doing, or opens the context menu
+    void CanvasTab::Handle_right_click(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach) {
+        const ImGuiIO& io = ImGui::GetIO();
         const bool was_dragged = io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] > io.MouseDragThreshold * io.MouseDragThreshold;
         if (!this->is_hovered || !ImGui::IsMouseReleased(ImGuiMouseButton_Right) || was_dragged) {
             return;
@@ -312,25 +337,18 @@ namespace ui {
             module_editor.Cancel();
             return;
         }
-        const dEditor::Selection& selection = module_editor.Get_selection();
         dEditor::Selection clicked;
         if (const auto component = editor::Find_component_at(module_editor.Get_geometry(), mouse)) {
             clicked.components.insert(*component);
-            if (selection.components.contains(*component)) {
-                clicked = selection; // The menu is for everything that is selected
-            }
         } else if (const auto wire = editor::Find_wire_at(module_editor.Get_geometry(), mouse, wire_reach)) {
             clicked.wires.insert(wire->id);
-            if (selection.wires.contains(wire->id)) {
-                clicked = selection;
-            }
         } else if (const auto group = editor::Find_group_at(module_editor.Get_geometry(), mouse, wire_reach)) {
             clicked.components.insert(group->id);
-            if (selection.components.contains(group->id)) {
-                clicked = selection;
-            }
         }
-        module_editor.Select(clicked);
+        const dEditor::Selection& selection = module_editor.Get_selection();
+        const bool was_selected = (!clicked.components.empty() && selection.components.contains(*clicked.components.begin()))
+            || (!clicked.wires.empty() && selection.wires.contains(*clicked.wires.begin()));
+        module_editor.Select(was_selected ? dEditor::Selection(selection) : clicked); // If it was selected, the menu is for the whole selection
         ImGui::OpenPopup(CONTEXT_MENU);
     }
 
@@ -464,29 +482,25 @@ namespace ui {
     void CanvasTab::Update_camera(editor::ModuleEditor& module_editor) {
         if (this->show_selection_next_frame) {
             this->show_selection_next_frame = false;
-            glm::dvec2 min(std::numeric_limits<double>::max());
-            glm::dvec2 max(std::numeric_limits<double>::lowest());
-            const auto add_point = [&min, &max](const GridPos& pos) {
-                min = glm::min(min, glm::dvec2(pos.x, pos.y));
-                max = glm::max(max, glm::dvec2(pos.x, pos.y));
-            };
+            dEditor::Rectangle area;
             const dEditor::Selection& selection = module_editor.Get_selection();
             for (const auto* shapes : {&module_editor.Get_geometry().components, &module_editor.Get_geometry().groups}) {
                 for (const dEditor::ComponentShape& shape : *shapes) {
                     if (selection.components.contains(shape.id)) {
-                        add_point(shape.min);
-                        add_point(shape.max);
+                        area.Add(shape.min, shape.max);
                     }
                 }
             }
             for (const dEditor::WireShape& wire : module_editor.Get_geometry().wires) {
                 if (selection.wires.contains(wire.id)) {
-                    std::for_each(wire.path.begin(), wire.path.end(), add_point);
+                    for (const GridPos& point : wire.path) {
+                        area.Add(point);
+                    }
                 }
             }
-            if (min.x <= max.x) {
+            if (!area.Is_empty()) {
                 this->keep_fitted = false;
-                this->camera.center = (min + max) * 0.5;
+                this->camera.center = glm::dvec2(To_vec2(area.min) + To_vec2(area.max)) * 0.5;
                 this->camera.zoom = std::max(this->camera.zoom, render::Camera{}.zoom);
             }
         }

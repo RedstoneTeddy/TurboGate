@@ -246,3 +246,13 @@ namespace engine {
 }
 
 #endif
+
+
+// On every system
+namespace engine {
+
+    std::filesystem::path Get_start_folder(const std::filesystem::path& wanted_folder) {
+        std::error_code ignored;
+        return !wanted_folder.empty() && std::filesystem::is_directory(wanted_folder, ignored) ? wanted_folder : util::Get_home_folder();
+    }
+}

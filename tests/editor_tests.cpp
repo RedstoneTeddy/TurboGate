@@ -439,7 +439,7 @@ namespace {
 
     ComponentId Find_port(const Module& module, const std::string& name) {
         for (const auto& [id, component] : module.components) {
-            if (component.label == name && circuit::Is_module_pin(component.type)) {
+            if (component.label == name && dCircuit::Is_module_pin(component.type)) {
                 return id;
             }
         }

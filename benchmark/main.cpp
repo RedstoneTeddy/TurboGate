@@ -19,7 +19,7 @@ namespace {
     const double SECONDS_PER_RUN = 0.5;
     const int RUN_COUNT = 3; // The best run counts, because other programs can only make it slower
 
-    void Measure(const std::string& name, sim::EventSimulator& simulator, int gate_count, std::uint64_t half_period) {
+    void Measure(const std::string& name, sim::EventSimulator& simulator, std::size_t gate_count, std::uint64_t half_period) {
         double best_ticks_per_second = 0.0;
         double evaluations_per_tick = 0.0;
         for (int run = 0; run < RUN_COUNT; run++) {
@@ -39,7 +39,7 @@ namespace {
         std::cout << std::format("{:<34}{:>9}{:>9.2f}%{:>13.0f}{:>15.0f}{:>14.1f}",
             name,
             gate_count,
-            100.0 * evaluations_per_tick / gate_count,
+            100.0 * evaluations_per_tick / static_cast<double>(gate_count),
             best_ticks_per_second,
             best_ticks_per_second / static_cast<double>(2 * half_period),
             best_ticks_per_second * evaluations_per_tick / 1e6
@@ -85,12 +85,10 @@ namespace {
 
         sim::Compiler compiler;
         compiler.Compile(counter.project, "");
-        const std::vector<dSim::Node>& nodes = compiler.Get_circuit().nodes;
-        const auto gate_count = std::count_if(nodes.begin(), nodes.end(), [](const dSim::Node& node) { return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::METER; });
         sim::EventSimulator simulator;
         simulator.Load(compiler.Get_circuit());
         simulator.Run_ticks(40 * circuits::COUNTER_HALF_PERIOD); // Warm up
-        Measure(name, simulator, static_cast<int>(gate_count), circuits::COUNTER_HALF_PERIOD);
+        Measure(name, simulator, sim::Count_gates(compiler.Get_circuit()), circuits::COUNTER_HALF_PERIOD);
     }
 }
 

@@ -2,16 +2,17 @@
 
 #include <algorithm>
 #include <stdexcept>
-#include <tuple>
 #include <utility>
 
 #include "../circuit/editing.hpp"
 #include "../circuit/hints.hpp"
 #include "../circuit/instances.hpp"
 #include "../circuit/project_file.hpp"
+#include "../circuit/sorting.hpp"
 #include "../circuit/validation.hpp"
 #include "../simulation/memory_file.hpp"
 #include "../utilities/file_handler.hpp"
+#include "actions.hpp"
 
 // "Library-private" functions
 namespace {
@@ -228,18 +229,10 @@ namespace editor {
     }
 
     void Document::Collect_problems() {
-        std::vector<const dCircuit::Module*> sorted_modules;
-        for (const auto& [id, module] : this->project.modules) {
-            sorted_modules.push_back(&module);
-        }
-        std::sort(sorted_modules.begin(), sorted_modules.end(), [](const auto* left, const auto* right) {
-            return std::tie(left->name, left->id) < std::tie(right->name, right->id);
-        });
-
         this->unused_modules = circuit::Find_unused_modules(this->project);
         this->file_problems = this->Find_file_problems();
         std::vector<dCircuit::Problem> all = this->file_problems;
-        for (const dCircuit::Module* module : sorted_modules) {
+        for (const dCircuit::Module* module : circuit::Sort_by_name(this->project.modules)) {
             const std::vector<dCircuit::Problem> hints = circuit::Find_usage_hints(this->project, *module, this->unused_modules);
             all.insert(all.end(), hints.begin(), hints.end());
             const bool is_unused = this->unused_modules.contains(module->id);
@@ -249,7 +242,8 @@ namespace editor {
                 }
             }
         }
-        this->problems = circuit::Merge_problems(all, {});
+        circuit::Sort_by_level(all);
+        this->problems = std::move(all);
     }
 
     ModuleEditor& Document::Get_editor(dCircuit::ModuleId module_id) {
@@ -262,16 +256,9 @@ namespace editor {
     }
 
     std::string Document::Get_unique_name(const std::string& name) const {
-        const auto is_used = [this](const std::string& other_name) {
-            return std::any_of(this->project.modules.begin(), this->project.modules.end(), [&other_name](const auto& entry) {
-                return entry.second.name == other_name;
-            });
-        };
-        std::string unique_name = name;
-        for (int number = 2; is_used(unique_name); number++) {
-            unique_name = name + " " + std::to_string(number);
-        }
-        return unique_name;
+        return Find_unique_name(name, [this](const std::string& other_name) {
+            return std::any_of(this->project.modules.begin(), this->project.modules.end(), [&other_name](const auto& entry) { return entry.second.name == other_name; });
+        });
     }
 
     dCircuit::ModuleId Document::Add_module(const std::string& name) {

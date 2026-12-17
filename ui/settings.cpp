@@ -1,7 +1,7 @@
 #include "settings.hpp"
 
 #include <algorithm>
-#include <fstream>
+#include <string>
 
 #include "imgui/imgui.h"
 #include "json.hpp"
@@ -48,10 +48,10 @@ namespace ui {
         json["show_errors"] = settings.show_errors;
         json["show_warnings"] = settings.show_warnings;
         json["show_infos"] = settings.show_infos;
-        std::ofstream file(path, std::ios::binary);
-        file << json.dump(4) << "\n";
-        if (!file) {
-            util::Log_warning("ui/settings.cpp", "Failed to save the settings");
+        try {
+            util::Write_file(path, json.dump(4) + "\n");
+        } catch (const std::exception& e) {
+            util::Log_warning("ui/settings.cpp", std::string("Failed to save the settings: ") + e.what());
         }
     }
 

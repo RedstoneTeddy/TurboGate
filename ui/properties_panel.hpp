@@ -24,16 +24,20 @@ namespace ui {
         void Edit_comment() { this->focus_comment = true; }
 
     private:
+        void Update_copies(const editor::Document& document, const editor::ModuleEditor& module_editor, dCircuit::ComponentId selected_component);
         void Draw_module(const dCircuit::Project& project, editor::ModuleEditor& module_editor);
         void Draw_ports(editor::ModuleEditor& module_editor, dCircuit::PinDirection direction); // A list to change their order
         void Draw_component(const editor::Document& document, editor::ModuleEditor& module_editor);
+        bool Draw_port_position(editor::ModuleEditor& module_editor);
         void Draw_comment(editor::ModuleEditor& module_editor);
         void Draw_cables(const dCircuit::Project& project, editor::ModuleEditor& module_editor);
 
         // These return true if the user has finished changing something
         bool Draw_settings(const editor::Document& document);
         bool Draw_parts(std::vector<int>& part_widths);
+        bool Draw_equal_parts_popup(std::vector<int>& part_widths);
         bool Draw_memory(dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder);
+        static void Draw_file_info(const dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder, bool is_valid);
 
         // The user edits these copies. They are put into the module when the user is done, so undo does not go letter by letter.
         dCircuit::Component component;

@@ -31,11 +31,13 @@ namespace {
 namespace util {
 
     void Open_log(const std::filesystem::path& file_path) {
+        bool is_open = false;
         {
-            const std::lock_guard lock(log_mutex);
+            const std::lock_guard lock(log_mutex); // Log_warning needs it too, so it has to be free again before that
             log_file.open(file_path, std::ios::trunc);
+            is_open = log_file.is_open();
         }
-        if (!log_file.is_open()) { // Not a reason to stop the whole program
+        if (!is_open) { // Not a reason to stop the whole program
             Log_warning("utilities/log_handler.cpp", "Failed to open the log file: " + Path_to_text(file_path));
         }
     }

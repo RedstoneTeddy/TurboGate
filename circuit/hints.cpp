@@ -1,14 +1,15 @@
 #include "hints.hpp"
 
 #include <algorithm>
-#include <cstdint>
+#include <compare>
 #include <map>
+#include <numeric>
 #include <string>
-#include <tuple>
 #include <utility>
 
 #include "instances.hpp"
 #include "pins.hpp"
+#include "sorting.hpp"
 #include "validation.hpp"
 
 using dCircuit::Component;
@@ -32,23 +33,31 @@ namespace {
         return text.find_first_not_of(" \t") == std::string::npos;
     }
 
+    bool Is_overlapping(const Box& left, const Box& right) { // Touching each other is okay
+        return left.min.x < right.max.x && right.min.x < left.max.x && left.min.y < right.max.y && right.min.y < left.max.y;
+    }
+
     // All components that lie on top of each other, directly or with others in between, are one pile
     std::vector<std::vector<ComponentId>> Find_piles(const std::vector<Box>& boxes) {
-        std::vector<std::tuple<int, int, std::size_t>> cells; // x, y, box
+        struct Cell { // One of the cells that a box touches
+            int x = 0;
+            int y = 0;
+            std::size_t box = 0;
+            auto operator<=>(const Cell& other) const = default;
+        };
+        std::vector<Cell> cells;
         for (std::size_t i = 0; i < boxes.size(); i++) {
             for (int x = boxes[i].min.x / CELL_SIZE - 1; x <= boxes[i].max.x / CELL_SIZE; x++) { // -1, because dividing rounds negative numbers up
                 for (int y = boxes[i].min.y / CELL_SIZE - 1; y <= boxes[i].max.y / CELL_SIZE; y++) {
-                    cells.emplace_back(x, y, i);
+                    cells.push_back(Cell{x, y, i});
                 }
             }
         }
-        std::sort(cells.begin(), cells.end());
+        std::sort(cells.begin(), cells.end()); // Now all boxes in the same cell are next to each other
 
         // Every box knows another one of its pile, and the last one knows itself
         std::vector<std::size_t> next(boxes.size());
-        for (std::size_t i = 0; i < next.size(); i++) {
-            next[i] = i;
-        }
+        std::iota(next.begin(), next.end(), std::size_t{0});
         const auto find_last = [&next](std::size_t i) {
             while (next[i] != i) {
                 next[i] = next[next[i]]; // Makes the way shorter for the next time
@@ -57,13 +66,9 @@ namespace {
             return i;
         };
         for (std::size_t i = 0; i < cells.size(); i++) {
-            const auto& [x, y, index] = cells[i];
-            const Box& box = boxes[index];
-            for (std::size_t k = i + 1; k < cells.size() && std::get<0>(cells[k]) == x && std::get<1>(cells[k]) == y; k++) {
-                const Box& other = boxes[std::get<2>(cells[k])];
-                // Touching each other is okay
-                if (box.min.x < other.max.x && other.min.x < box.max.x && box.min.y < other.max.y && other.min.y < box.max.y) {
-                    next[find_last(index)] = find_last(std::get<2>(cells[k]));
+            for (std::size_t k = i + 1; k < cells.size() && cells[k].x == cells[i].x && cells[k].y == cells[i].y; k++) {
+                if (Is_overlapping(boxes[cells[i].box], boxes[cells[k].box])) {
+                    next[find_last(cells[i].box)] = find_last(cells[k].box);
                 }
             }
         }
@@ -96,28 +101,19 @@ namespace circuit {
         for (const auto& [id, wire] : module.wires) {
             used_components.insert(wire.from.component);
         }
-        std::vector<const Component*> components; // Sorted, so the list does not jump around in the Problems panel
-        for (const auto& [id, component] : module.components) {
-            if (!dCircuit::Is_decoration(component.type) && Check_settings(component).empty()) { // Everything else is already an error
-                components.push_back(&component);
-            }
-        }
-        std::sort(components.begin(), components.end(), [](const Component* left, const Component* right) { return left->id < right->id; });
-
         std::vector<Box> boxes;
         std::vector<ComponentId> ports_without_name;
         std::map<std::pair<PinDirection, std::string>, std::vector<ComponentId>> port_names;
-        for (const Component* component : components) {
-            GridPos size = Get_size(project, *component);
-            if (component->rotation == dCircuit::Rotation::down || component->rotation == dCircuit::Rotation::up) {
-                std::swap(size.x, size.y);
+        for (const Component* component : Sort_by_id(module.components)) {
+            if (dCircuit::Is_decoration(component->type) || !Check_settings(*component).empty()) { // Wrong settings are already an error
+                continue;
             }
-            boxes.push_back(Box{component->id, component->pos, {component->pos.x + size.x, component->pos.y + size.y}});
+            boxes.push_back(Box{component->id, component->pos, component->pos + Get_rotated_size(project, *component)});
 
             if (component->type == ComponentType::ROM && std::get<dCircuit::MemorySettings>(component->settings).file_path.empty()) {
                 add_hint(ProblemLevel::WARNING, "This ROM has no file, so it is always 0", {component->id});
             }
-            if (Is_module_pin(component->type)) {
+            if (dCircuit::Is_module_pin(component->type)) {
                 if (module.id == project.main_module) {
                     continue; // Not allowed there at all
                 }

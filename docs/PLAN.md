@@ -42,13 +42,17 @@ simulation/         Compiler, simulator, simulation thread
 engine/             Window (GLFW and OpenGL)
 renderer/           Shader, sprites, text, canvas, and the code that turns a module into shapes
 editor/             Mouse logic, selection, undo, clipboard, free ways for wires, the open project
-ui/                 ImGui panels and the canvas tabs
+ui/                 ImGui panels, the canvas tabs, the toolbar of the simulation, open and save
 utilities/          Log, files
 benchmark/          Own program: measures simulation speed (make benchmark)
 tests/              Own program: checks that circuits behave correctly (make tests)
 test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
 assets/             Sprites, shaders, fonts, example project
 ```
+
+In `ui/`, `user_interface` only puts everything together. The work is done by parts with one job each: `simulation_controls` (toolbar, shortcuts, full window), `project_files` (open, save, recent projects, saving automatically), `memory_files` (files of RAMs and ROMs), one file per panel, and `canvas_tab`. Small widgets that more than one panel needs are in `widgets`.
+
+Lists that the user can see, and files, must not depend on the order in an `unordered_map`. `circuit/sorting.hpp` sorts them by id or by name.
 
 **The most important rule:** `circuit/`, `simulation/` and `editor/` never include OpenGL, GLFW or ImGui. Only then can the benchmark and the tests run without a window.
 

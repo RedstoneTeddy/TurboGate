@@ -161,7 +161,7 @@ namespace render {
                 const glm::vec2 corner = cursor + glyph.offset * text_size;
                 const glm::vec2 size = glyph.size * text_size;
                 GlyphInstance instance{pos + corner, size, glyph.uv_min, glyph.uv_max, color};
-                if (rotation == dCircuit::Rotation::down || rotation == dCircuit::Rotation::up) {
+                if (dCircuit::Is_turned(rotation)) { // Upside down would be hard to read, so "left" looks like "right"
                     instance.pos = pos + (rotation == dCircuit::Rotation::down ? glm::vec2(-corner.y - size.y, corner.x) : glm::vec2(corner.y, -corner.x - size.x));
                     instance.size = glm::vec2(size.y, size.x);
                     instance.rotation = static_cast<std::uint32_t>(rotation);

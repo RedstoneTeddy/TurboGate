@@ -6,7 +6,9 @@
 #include <sstream>
 #include <thread>
 
+#include "../circuit/sorting.hpp"
 #include "../data_classes/data_circuit.hpp"
+#include "../data_classes/data_editor.hpp"
 #include "../simulation/circuit_builder.hpp"
 #include "../simulation/memory_file.hpp"
 #include "../simulation/meter_recording.hpp"
@@ -42,6 +44,53 @@ namespace {
             Check("The program itself is not an argument", util::Get_arguments(3, arguments) == std::vector<std::string>{"first", "with space"});
             Check("No arguments", util::Get_arguments(1, arguments).empty());
         #endif
+    }
+
+    void Test_writing_files() {
+        const TemporaryFolder folder;
+        const std::filesystem::path path = folder.path / "file.txt";
+        Check("A missing file is nothing", !util::Try_read_file(path));
+        util::Write_file(path, "a long first text");
+        util::Write_file(path, "second");
+        Check("The old content is replaced", util::Try_read_file(path) == "second");
+        const auto files = std::filesystem::directory_iterator(folder.path);
+        Check_equal("Files in the folder, without a temporary one", static_cast<std::uint64_t>(std::distance(begin(files), end(files))), 1);
+
+        const std::filesystem::path impossible = folder.path / "missing" / "file.txt";
+        Check("Writing into a missing folder is an error", !Get_error([&] { util::Write_file(impossible, "text"); }).empty());
+        Check("It does not create the folder", !std::filesystem::exists(impossible.parent_path()));
+    }
+
+    void Test_sorting() {
+        std::unordered_map<dCircuit::ModuleId, dCircuit::Module> modules;
+        const std::vector<std::string> names = {"B", "A", "C", "A"};
+        for (std::size_t i = 0; i < names.size(); i++) {
+            const dCircuit::ModuleId id = static_cast<dCircuit::ModuleId>(i + 1);
+            modules[id].id = id;
+            modules[id].name = names[i];
+        }
+        const auto get_ids = [](const std::vector<const dCircuit::Module*>& sorted) {
+            std::vector<dCircuit::ModuleId> ids;
+            for (const dCircuit::Module* module : sorted) {
+                ids.push_back(module->id);
+            }
+            return ids;
+        };
+        Check("Sorted by id", get_ids(circuit::Sort_by_id(modules)) == std::vector<dCircuit::ModuleId>{1, 2, 3, 4});
+        Check("Sorted by name, and the same names by id", get_ids(circuit::Sort_by_name(modules)) == std::vector<dCircuit::ModuleId>{2, 4, 1, 3});
+        modules.clear();
+        Check("Nothing to sort", circuit::Sort_by_id(modules).empty());
+    }
+
+    void Test_rectangle() {
+        dEditor::Rectangle area;
+        Check("It is empty at the start", area.Is_empty());
+        area.Add({3, -2});
+        Check("One point is not empty", !area.Is_empty());
+        Check("One point has no size", area.Get_size() == dCircuit::GridPos{0, 0});
+        area.Add({-1, 0}, {2, 5});
+        Check("It grows in all directions", area.min == dCircuit::GridPos{-1, -2} && area.max == dCircuit::GridPos{3, 5});
+        Check("Its size", area.Get_size() == dCircuit::GridPos{4, 7});
     }
 
     // Several threads write at the same time, and no line gets mixed up
@@ -221,6 +270,9 @@ namespace {
 std::vector<Test> Get_utility_tests() {
     return {
         {"Files and paths", Test_files_and_paths},
+        {"Writing files", Test_writing_files},
+        {"Sorting by id and name", Test_sorting},
+        {"Rectangle around points", Test_rectangle},
         {"Log", Test_log},
         {"Names of types and colors", Test_names},
         {"Bit masks and limits", Test_bit_masks},

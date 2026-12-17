@@ -33,13 +33,19 @@ namespace {
         std::uint64_t result = Read_pin(part, values);
         switch (node.kind) {
             case dSim::NodeKind::AND:
-                while (part != end) result &= Read_pin(part, values);
+                while (part != end) {
+                    result &= Read_pin(part, values);
+                }
                 break;
             case dSim::NodeKind::OR:
-                while (part != end) result |= Read_pin(part, values);
+                while (part != end) {
+                    result |= Read_pin(part, values);
+                }
                 break;
             default: // XOR
-                while (part != end) result ^= Read_pin(part, values);
+                while (part != end) {
+                    result ^= Read_pin(part, values);
+                }
                 break;
         }
         return result ^ node.invert_mask;

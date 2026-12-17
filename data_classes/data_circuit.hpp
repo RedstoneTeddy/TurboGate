@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <compare>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -72,7 +73,7 @@ namespace dCircuit {
         "GROUP", "COMMENT"
     };
 
-    // The user can give a cable or a group one of these colors. How they look is in renderer/cable_colors.cpp.
+    // The user can give a cable or a group one of these colors. How they look is in renderer/colors.cpp.
     enum class CableColor : std::uint8_t {
         NONE,
         RED, DARK_RED, ORANGE, PEACH, YELLOW, BROWN, OLIVE, LIME,
@@ -109,6 +110,8 @@ namespace dCircuit {
         int x = 0;
         int y = 0;
         bool operator==(const GridPos& other) const = default;
+        GridPos operator+(const GridPos& other) const { return {this->x + other.x, this->y + other.y}; }
+        GridPos operator-(const GridPos& other) const { return {this->x - other.x, this->y - other.y}; }
     };
 
 
@@ -188,9 +191,26 @@ namespace dCircuit {
 
 
 
-    // Groups and comments change nothing in the simulation, they are only there for the user
-    inline bool Is_decoration(ComponentType type) {
+    // Questions that many files ask
+    inline bool Is_decoration(ComponentType type) { // These change nothing in the simulation, they are only there for the user
         return type == ComponentType::GROUP || type == ComponentType::COMMENT;
+    }
+
+    inline bool Is_module_pin(ComponentType type) { // Not allowed in the main module, because nothing is outside of it
+        return type == ComponentType::MODULE_INPUT || type == ComponentType::MODULE_OUTPUT;
+    }
+
+    inline bool Is_memory(ComponentType type) {
+        return type == ComponentType::RAM || type == ComponentType::ROM;
+    }
+
+    inline bool Is_turned(Rotation rotation) { // Then width and height are swapped
+        return rotation == Rotation::down || rotation == Rotation::up;
+    }
+
+    inline bool Is_instance_of(const Component& component, ModuleId module_id) {
+        const auto* settings = std::get_if<ModuleSettings>(&component.settings);
+        return settings != nullptr && settings->module_id == module_id;
     }
 
 
@@ -200,8 +220,14 @@ namespace dCircuit {
         ComponentId component = 0;
         PinDirection direction = PinDirection::INPUT;
         std::uint32_t pin = 0; // Built-in components: 0, 1, 2... Instance of a module: id of the MODULE_INPUT or MODULE_OUTPUT inside
-        bool operator==(const PinRef& other) const = default;
+        auto operator<=>(const PinRef& other) const = default; // So it can be the key of a std::map
     };
+
+    // The same pin as one number, for big lists where a std::unordered_map is faster.
+    // It does not contain the direction, so never mix inputs and outputs in the same list.
+    inline std::uint64_t Get_pin_key(const PinRef& ref) {
+        return (static_cast<std::uint64_t>(ref.component) << 32) | ref.pin;
+    }
 
     struct PinInfo { // Calculated by circuit/pins.hpp, never saved
         PinRef ref;

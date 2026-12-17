@@ -15,16 +15,10 @@
 #include "../data_classes/data_sim_control.hpp"
 #include "compiler.hpp"
 #include "event_simulator.hpp"
+#include "meter_list.hpp"
 #include "simulation_thread.hpp"
 
 namespace sim {
-
-    struct MeterInfo { // One signal meter in one instance of its module
-        dSim::NodeIndex node = dSim::ZERO_NODE;
-        int bit_width = 1;
-        std::string name;
-        std::string place; // Empty in the main module, "Adder #2 > " in the second adder
-    };
 
     /**
      * @brief The simulation of the open project, how the window uses it: start, stop, flip switches, read values.
@@ -59,7 +53,7 @@ namespace sim {
         Signal Get_signal(InstanceIndex instance, const dCircuit::PinInfo& pin) { return this->compiler.Get_signal(instance, pin); }
         std::uint64_t Read(const Signal& signal) const { return signal.Read(this->snapshot.values.data()); }
 
-        // Switches, buttons and the inputs of the main module. Returns nothing for everything else.
+        // What the user can click on: switches and buttons. Returns nothing for everything else.
         std::optional<dSim::NodeIndex> Get_source(InstanceIndex instance, const dCircuit::Component& component) const;
         std::uint64_t Get_source_value(dSim::NodeIndex node) const; // What the user wants. The simulation may need a moment to see it.
         void Set_source(dSim::NodeIndex node, std::uint64_t value, bool wait_for_tick = false);
@@ -71,7 +65,7 @@ namespace sim {
         dSim::MemoryBlock Copy_memory(dSim::NodeIndex node) const;           // Everything. Waits for the simulation, usually a few ms
 
         // Signal meters. The recordings are still there after the simulation was stopped, until the next start.
-        const std::vector<MeterInfo>& Get_meters() const { return this->meters; } // In every module from top to bottom
+        const std::vector<MeterInfo>& Get_meters() const { return this->meters; }
         std::uint64_t Get_recorded_ticks() const { return this->Is_active() ? this->snapshot.tick : this->recorded_ticks; } // Everything before this tick is known
         void Watch_meters(const dSim::MeterRequest& request); // Like Watch_memories
         const dSim::MeterView* Get_meter_view(dSim::NodeIndex node) const; // nullptr = not watched, or not there yet
@@ -86,7 +80,7 @@ namespace sim {
         using SteadyClock = std::chrono::steady_clock;
 
         struct Startup { // Everything the background thread needs. The destructor stops it.
-            dCircuit::Project project; // A copy
+            dCircuit::Project project; // A copy, because the user can already edit the original again after Stop()
             std::filesystem::path folder;
             Compiler compiler;
             std::unique_ptr<EventSimulator> simulator; // nullptr = the circuit can not run
@@ -103,7 +97,6 @@ namespace sim {
 
         void Finish_start();
         void Report_unsettled(const std::vector<dSim::NodeIndex>& nodes); // One problem for each module
-        void Find_meters(const dCircuit::Project& project);
         void Send(const dSim::Command& command) const;
 
         std::unique_ptr<Startup> startup; // Only while it is starting

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <utility>
 
 #include "imgui/imgui.h"
 
@@ -134,9 +135,7 @@ namespace ui {
         while (index != sim::MAIN_INSTANCE) {
             const sim::ModuleInstance& current = simulation.Get_instance(index);
             const dCircuit::Module& parent = project.modules.at(simulation.Get_instance(current.parent).module_id);
-            const auto numbers = circuit::Get_instance_numbers(parent);
-            const auto number = numbers.find(current.component);
-            path.push_back({index, circuit::Get_instance_title(project, parent.components.at(current.component), number == numbers.end() ? 0 : number->second)});
+            path.push_back({index, circuit::Get_instance_title(project, parent, current.component)});
             index = current.parent;
         }
         path.push_back({sim::MAIN_INSTANCE, project.modules.at(project.main_module).name});
@@ -216,8 +215,7 @@ namespace ui {
     }
 
     void LiveView::Draw_popup(sim::Simulation& simulation) {
-        if (this->open_popup) {
-            this->open_popup = false;
+        if (std::exchange(this->open_popup, false)) {
             ImGui::OpenPopup(VALUE_POPUP);
         }
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f)); // The window of the canvas has none
@@ -264,9 +262,8 @@ namespace ui {
             for (const dEditor::ComponentShape& shape : geometry.components) {
                 const dCircuit::Component& component = this->module->components.at(shape.id);
                 if (const auto pin = Get_value_pin(component)) {
-                    const glm::vec2 pos(shape.min.x, shape.min.y);
-                    const glm::vec2 size = glm::vec2(shape.max.x, shape.max.y) - pos;
-                    this->items.push_back(LiveItem{{&component, pos, size, 0, pin->bit_width}, simulation.Get_signal(*this->instance, *pin)});
+                    const render::LiveComponent live = {&component, render::To_vec2(shape.min), render::To_vec2(shape.max - shape.min), 0, pin->bit_width};
+                    this->items.push_back(LiveItem{live, simulation.Get_signal(*this->instance, *pin)});
                 }
             }
         }

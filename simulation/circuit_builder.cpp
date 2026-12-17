@@ -112,6 +112,12 @@ namespace sim {
         return Merge(std::vector<Signal>(static_cast<std::size_t>(count), signal));
     }
 
+    std::size_t Count_gates(const dSim::CompiledCircuit& circuit) {
+        return static_cast<std::size_t>(std::count_if(circuit.nodes.begin(), circuit.nodes.end(), [](const dSim::Node& node) {
+            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY && node.kind != dSim::NodeKind::METER;
+        }));
+    }
+
 
 
     CircuitBuilder::CircuitBuilder() {
@@ -132,6 +138,14 @@ namespace sim {
         return static_cast<dSim::NodeIndex>(this->circuit.nodes.size() - 1);
     }
 
+    Signal CircuitBuilder::Finish_node(dSim::NodeIndex node, int bit_width, const std::vector<Signal>& inputs) {
+        const Signal output{{SignalPart{node, 0, bit_width}}};
+        if (!inputs.empty()) {
+            this->Connect(output, inputs);
+        }
+        return output;
+    }
+
     Signal CircuitBuilder::Add_source(int bit_width, std::uint64_t start_value) {
         const dSim::NodeIndex node = this->Add_node(dSim::NodeKind::SOURCE, false, bit_width, start_value);
         return Signal{{SignalPart{node, 0, bit_width}}};
@@ -150,12 +164,7 @@ namespace sim {
         if (kind != dSim::NodeKind::AND && kind != dSim::NodeKind::OR && kind != dSim::NodeKind::XOR) {
             throw std::invalid_argument("Add_gate only works for AND, OR and XOR");
         }
-        const dSim::NodeIndex node = this->Add_node(kind, inverted, bit_width, 0);
-        const Signal output{{SignalPart{node, 0, bit_width}}};
-        if (!inputs.empty()) {
-            this->Connect(output, inputs);
-        }
-        return output;
+        return this->Finish_node(this->Add_node(kind, inverted, bit_width, 0), bit_width, inputs);
     }
 
     Signal CircuitBuilder::Add_delay(int bit_width, int ticks, const std::vector<Signal>& inputs) {
@@ -167,21 +176,13 @@ namespace sim {
         }
         const dSim::NodeIndex node = this->Add_node(dSim::NodeKind::DELAY, false, bit_width, 0);
         this->circuit.delays.push_back(dSim::Delay{node, static_cast<std::uint64_t>(ticks)});
-        const Signal output{{SignalPart{node, 0, bit_width}}};
-        if (!inputs.empty()) {
-            this->Connect(output, inputs);
-        }
-        return output;
+        return this->Finish_node(node, bit_width, inputs);
     }
 
     Signal CircuitBuilder::Add_meter(int bit_width, const std::vector<Signal>& inputs) {
         const dSim::NodeIndex node = this->Add_node(dSim::NodeKind::METER, false, bit_width, 0);
         this->circuit.meters.push_back(node);
-        const Signal output{{SignalPart{node, 0, bit_width}}};
-        if (!inputs.empty()) {
-            this->Connect(output, inputs);
-        }
-        return output;
+        return this->Finish_node(node, bit_width, inputs);
     }
 
     Signal CircuitBuilder::Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words) {
@@ -247,12 +248,6 @@ namespace sim {
             Check_input_width(inputs[i], widths[i]);
         }
         this->node_inputs[node] = inputs;
-    }
-
-    int CircuitBuilder::Get_gate_count() const {
-        return static_cast<int>(std::count_if(this->circuit.nodes.begin(), this->circuit.nodes.end(), [](const dSim::Node& node) {
-            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY && node.kind != dSim::NodeKind::METER;
-        }));
     }
 
     dSim::CompiledCircuit CircuitBuilder::Build() const {

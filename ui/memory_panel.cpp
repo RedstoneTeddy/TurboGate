@@ -6,11 +6,10 @@
 
 #include "imgui/imgui.h"
 
+#include "../circuit/editing.hpp"
 #include "../circuit/instances.hpp"
 #include "../simulation/memory_file.hpp"
 #include "widgets.hpp"
-
-using dCircuit::ComponentType;
 
 // "Library-private" functions
 namespace {
@@ -50,42 +49,35 @@ namespace ui {
     }
 
     std::optional<MemoryPanel::FoundMemory> MemoryPanel::Find_memory(sim::Simulation& simulation, const dCircuit::Project& project, const MemoryWindow& window) {
+        // Go into the modules, until we are in the one with the memory
         sim::InstanceIndex instance = sim::MAIN_INSTANCE;
         std::string place = project.modules.at(project.main_module).name;
-        for (std::size_t i = 0; i < window.path.size(); i++) {
-            const dCircuit::Module& module = project.modules.at(simulation.Get_instance(instance).module_id);
-            const auto component = module.components.find(window.path[i]);
-            if (component == module.components.end()) {
+        for (std::size_t i = 0; i + 1 < window.path.size(); i++) {
+            const auto child = simulation.Get_child(instance, window.path[i]);
+            if (!child) {
                 return std::nullopt; // It was deleted before the simulation was started again
             }
-            if (i + 1 < window.path.size()) {
-                const auto child = simulation.Get_child(instance, window.path[i]);
-                if (!child) {
-                    return std::nullopt;
-                }
-                const auto numbers = circuit::Get_instance_numbers(module);
-                const auto number = numbers.find(window.path[i]);
-                place += " > " + circuit::Get_instance_title(project, component->second, number == numbers.end() ? 0 : number->second);
-                instance = *child;
-                continue;
-            }
-
-            const auto node = simulation.Get_memory_node(instance, component->second);
-            if (!node) {
-                return std::nullopt;
-            }
-            FoundMemory memory;
-            memory.node = *node;
-            memory.component = &component->second;
-            const std::string type = Get_type_name(component->second.type);
-            memory.title = (component->second.label.empty() ? type : component->second.label + " (" + type + ")") + " in " + place;
-            dCircuit::PinInfo address_pin;
-            address_pin.ref = dCircuit::PinRef{window.path[i], dCircuit::PinDirection::INPUT, 0};
-            address_pin.bit_width = std::get<dCircuit::MemorySettings>(component->second.settings).address_bits;
-            memory.current_address = simulation.Read(simulation.Get_signal(instance, address_pin));
-            return memory;
+            place += " > " + circuit::Get_instance_title(project, project.modules.at(simulation.Get_instance(instance).module_id), window.path[i]);
+            instance = *child;
         }
-        return std::nullopt;
+
+        const dCircuit::Module& module = project.modules.at(simulation.Get_instance(instance).module_id);
+        const auto found = module.components.find(window.path.back());
+        const auto node = found == module.components.end() ? std::nullopt : simulation.Get_memory_node(instance, found->second);
+        if (!node) {
+            return std::nullopt;
+        }
+        const dCircuit::Component& component = found->second;
+        FoundMemory memory;
+        memory.node = *node;
+        memory.component = &component;
+        const std::string type = Get_type_name(component.type);
+        memory.title = (component.label.empty() ? type : component.label + " (" + type + ")") + " in " + place;
+        dCircuit::PinInfo address_pin;
+        address_pin.ref = circuit::Input_pin(component.id, 0);
+        address_pin.bit_width = std::get<dCircuit::MemorySettings>(component.settings).address_bits;
+        memory.current_address = simulation.Read(simulation.Get_signal(instance, address_pin));
+        return memory;
     }
 
     void MemoryPanel::Draw(sim::Simulation& simulation, const dCircuit::Project& project) {
@@ -162,6 +154,31 @@ namespace ui {
         ImGui::TextDisabled("%s", sim::Get_memory_size_text(settings.address_bits, settings.data_bits).c_str());
     }
 
+    // One cell of the table
+    void MemoryPanel::Draw_word(const MemoryWindow& window, const FoundMemory& memory, const dSim::MemoryView* view, std::uint64_t address) {
+        const auto& settings = std::get<dCircuit::MemorySettings>(memory.component->settings);
+        if (address == memory.current_address) {
+            ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, CURRENT_WORD_COLOR);
+        } else if (window.is_marked && address == window.marked_address) {
+            ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, MARKED_WORD_COLOR);
+        }
+        if (view == nullptr || address < view->first_address || address >= view->first_address + view->words.size()) {
+            ImGui::TextDisabled(".."); // The simulation sends it in a moment
+            return;
+        }
+        const std::uint64_t word = view->words[address - view->first_address];
+        const std::string text = Format_word(word, settings.data_bits, window.format);
+        if (word == 0) {
+            ImGui::TextDisabled("%s", text.c_str()); // So everything else is easier to see
+        } else {
+            ImGui::TextUnformatted(text.c_str());
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Address %llu (0x%s):\n%s", static_cast<unsigned long long>(address), Format_address(address, settings.address_bits).c_str(),
+                              Format_value(word, settings.data_bits).c_str());
+        }
+    }
+
     void MemoryPanel::Draw_words(const sim::Simulation& simulation, MemoryWindow& window, const FoundMemory& memory) {
         const auto& settings = std::get<dCircuit::MemorySettings>(memory.component->settings);
         const std::uint64_t word_count = std::uint64_t{1} << settings.address_bits;
@@ -217,26 +234,7 @@ namespace ui {
                 ImGui::TextDisabled("%s", Format_address(row_address, settings.address_bits).c_str());
                 for (std::uint64_t address = row_address; address < row_address + row_words; address++) {
                     ImGui::TableNextColumn();
-                    if (address == memory.current_address) {
-                        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, CURRENT_WORD_COLOR);
-                    } else if (window.is_marked && address == window.marked_address) {
-                        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, MARKED_WORD_COLOR);
-                    }
-                    if (view == nullptr || address < view->first_address || address >= view->first_address + view->words.size()) {
-                        ImGui::TextDisabled(".."); // The simulation sends it in a moment
-                        continue;
-                    }
-                    const std::uint64_t word = view->words[address - view->first_address];
-                    const std::string text = Format_word(word, settings.data_bits, window.format);
-                    if (word == 0) {
-                        ImGui::TextDisabled("%s", text.c_str()); // So everything else is easier to see
-                    } else {
-                        ImGui::TextUnformatted(text.c_str());
-                    }
-                    if (ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("Address %llu (0x%s):\n%s", static_cast<unsigned long long>(address), Format_address(address, settings.address_bits).c_str(),
-                                          Format_value(word, settings.data_bits).c_str());
-                    }
+                    Draw_word(window, memory, view, address);
                 }
             }
         }
