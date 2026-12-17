@@ -75,6 +75,15 @@ namespace ui {
                     ImGui::ClearActiveID();
                 }
                 ImGui::SetItemTooltip(can_edit ? "Click to open, drag it to the canvas to place it" : "Click to open");
+                if (ImGui::BeginPopupContextItem()) {
+                    if (ImGui::MenuItem("Open")) {
+                        action.open_module = other_module->id;
+                    }
+                    if (ImGui::MenuItem("Delete...", nullptr, false, can_edit && other_module->id != project.main_module)) {
+                        action.delete_module = other_module->id;
+                    }
+                    ImGui::EndPopup();
+                }
             }
             ImGui::BeginDisabled(!can_edit);
             if (ImGui::Button("New Module")) {

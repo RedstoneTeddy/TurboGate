@@ -38,6 +38,12 @@ namespace editor {
         ModuleEditor& Get_editor(dCircuit::ModuleId module_id);
         dCircuit::ModuleId Add_module(const std::string& name); // Adds a number if the name is already used
 
+        // Moves the selected gates of this module into a new one. Returns why it is not possible, or an empty string.
+        std::string Make_module(dCircuit::ModuleId module_id, const std::string& name);
+
+        // Deletes the module, and all instances of it in other modules. If the user undoes that in one of them, the module comes back.
+        void Delete_module(dCircuit::ModuleId module_id); // Not possible for the main module
+
         const dCircuit::Project& Get_project() const { return this->project; }
         const std::filesystem::path& Get_folder() const { return this->folder; } // Empty = was never saved
         const std::vector<dCircuit::Problem>& Get_problems() const { return this->problems; }
@@ -48,6 +54,8 @@ namespace editor {
 
     private:
         void Replace_project(dCircuit::Project new_project, const std::filesystem::path& new_folder);
+        std::string Get_unique_name(const std::string& name) const;
+        void Restore_deleted_modules(dCircuit::ModuleId module_id); // The ones this module needs
         void Find_problems(dCircuit::ModuleId module_id); // Also in all modules with an instance of it
         void Collect_problems();
         std::uint64_t Count_edits() const;
@@ -60,6 +68,7 @@ namespace editor {
         dCircuit::Project project;
         std::filesystem::path folder;
         std::unordered_map<dCircuit::ModuleId, OpenEditor> editors;
+        std::unordered_map<dCircuit::ModuleId, dCircuit::Module> deleted_modules; // Since the project was opened
         std::map<dCircuit::ModuleId, std::vector<dCircuit::Problem>> module_problems;
         std::vector<dCircuit::Problem> problems;
 

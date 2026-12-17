@@ -29,6 +29,9 @@ namespace editor {
     // Changes these wires, and all others from the same outputs, because together they are one cable
     void Change_cables(dCircuit::Module& module, const std::unordered_set<dCircuit::WireId>& ids, const std::function<void(dCircuit::Wire&)>& change);
 
+    // Sorts the MODULE_INPUTs or MODULE_OUTPUTs of the module. "ports" has to contain all of one kind.
+    void Set_port_order(dCircuit::Module& module, const std::vector<dCircuit::ComponentId>& ports);
+
     // One new component, to place it. Without settings, it gets the default ones of its type.
     dEditor::Fragment Create_fragment(const dCircuit::Module& module, dCircuit::ComponentType type);
     dEditor::Fragment Create_fragment(const dCircuit::Module& module, dCircuit::ComponentType type, const dCircuit::ComponentSettings& settings);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <vector>
+#include <tuple>
 
 namespace circuit {
 
@@ -32,5 +33,22 @@ namespace circuit {
             title = component.label + " (" + title + ")";
         }
         return number == 0 ? title : title + " #" + std::to_string(number);
+    }
+
+    std::vector<ModuleUser> Find_users(const dCircuit::Project& project, dCircuit::ModuleId module_id) {
+        std::vector<ModuleUser> users;
+        for (const auto& [id, module] : project.modules) {
+            const auto count = std::count_if(module.components.begin(), module.components.end(), [module_id](const auto& entry) {
+                const auto* settings = std::get_if<dCircuit::ModuleSettings>(&entry.second.settings);
+                return settings != nullptr && settings->module_id == module_id;
+            });
+            if (count > 0) {
+                users.push_back(ModuleUser{id, static_cast<int>(count)});
+            }
+        }
+        std::sort(users.begin(), users.end(), [&project](const ModuleUser& left, const ModuleUser& right) {
+            return std::tie(project.modules.at(left.module_id).name, left.module_id) < std::tie(project.modules.at(right.module_id).name, right.module_id);
+        });
+        return users;
     }
 }

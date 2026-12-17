@@ -22,6 +22,7 @@ namespace ui {
 
     private:
         void Draw_module(const dCircuit::Project& project, editor::ModuleEditor& module_editor);
+        void Draw_ports(editor::ModuleEditor& module_editor, dCircuit::PinDirection direction); // A list to change their order
         void Draw_component(const editor::Document& document, editor::ModuleEditor& module_editor);
         void Draw_cables(const dCircuit::Project& project, editor::ModuleEditor& module_editor);
 
@@ -34,6 +35,8 @@ namespace ui {
         dCircuit::Component component;
         std::string module_name;
         std::string cable_label;
+        std::vector<dCircuit::ComponentId> input_order;
+        std::vector<dCircuit::ComponentId> output_order;
 
         std::optional<std::size_t> removed_part; // Of a Splitter or Merger
         int new_part_count = 8;                  // In the popup to create many parts at once

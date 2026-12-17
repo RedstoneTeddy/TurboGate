@@ -2,6 +2,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "../data_classes/data_circuit.hpp"
 
@@ -12,4 +13,12 @@ namespace circuit {
 
     // How the user sees an instance: "Adder", "Adder #2" or "Low bits (Adder) #2". Number 0 = no number
     std::string Get_instance_title(const dCircuit::Project& project, const dCircuit::Component& component, int number);
+
+    struct ModuleUser {
+        dCircuit::ModuleId module_id = 0;
+        int instance_count = 0;
+    };
+
+    // Which modules directly contain instances of this one? Sorted by name
+    std::vector<ModuleUser> Find_users(const dCircuit::Project& project, dCircuit::ModuleId module_id);
 }

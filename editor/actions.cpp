@@ -243,6 +243,12 @@ namespace editor {
         }
     }
 
+    void Set_port_order(Module& module, const std::vector<ComponentId>& ports) {
+        for (std::size_t i = 0; i < ports.size(); i++) {
+            std::get<dCircuit::PortSettings>(module.components.at(ports[i]).settings).order = static_cast<int>(i);
+        }
+    }
+
     void Change_cables(Module& module, const std::unordered_set<dCircuit::WireId>& ids, const std::function<void(Wire&)>& change) {
         std::set<std::pair<ComponentId, std::uint32_t>> outputs;
         for (const dCircuit::WireId id : ids) {

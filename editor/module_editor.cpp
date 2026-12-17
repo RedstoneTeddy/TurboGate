@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 #include "../circuit/editing.hpp"
+#include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
 #include "../circuit/wire_path.hpp"
 #include "actions.hpp"
@@ -534,5 +536,43 @@ namespace editor {
     void ModuleEditor::Rename_module(const std::string& name) {
         this->Cancel();
         this->Edit([&name](Module& module) { module.name = name; });
+    }
+
+    void ModuleEditor::Set_port_order(const std::vector<dCircuit::ComponentId>& ports) {
+        this->Cancel();
+        this->Edit([&ports](Module& module) { editor::Set_port_order(module, ports); });
+    }
+
+    void ModuleEditor::Sort_ports_by_position(PinDirection direction) {
+        std::vector<const dCircuit::Component*> ports = circuit::Get_ports(this->Get_module(), direction);
+        std::stable_sort(ports.begin(), ports.end(), [](const dCircuit::Component* left, const dCircuit::Component* right) {
+            return std::tie(left->pos.y, left->pos.x) < std::tie(right->pos.y, right->pos.x);
+        });
+        std::vector<dCircuit::ComponentId> ids;
+        for (const dCircuit::Component* port : ports) {
+            ids.push_back(port->id);
+        }
+        this->Set_port_order(ids);
+    }
+
+    void ModuleEditor::Insert_extracted_module(const ExtractedModule& extracted, dCircuit::ModuleId new_module) {
+        this->Cancel();
+        dCircuit::ComponentId instance = 0;
+        this->Edit([&](Module& module) { instance = editor::Insert_extracted_module(this->project, module, extracted, new_module); });
+        this->Select(dEditor::Selection{{instance}, {}});
+    }
+
+    void ModuleEditor::Delete_instances(dCircuit::ModuleId other_module) {
+        dEditor::Selection instances;
+        for (const auto& [id, component] : this->Get_module().components) {
+            const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings);
+            if (settings != nullptr && settings->module_id == other_module) {
+                instances.components.insert(id);
+            }
+        }
+        this->Cancel();
+        if (!instances.Is_empty()) {
+            this->Edit([&instances](Module& module) { Delete_selection(module, instances); });
+        }
     }
 }

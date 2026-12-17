@@ -10,6 +10,8 @@
 #include "imgui/imgui_impl_opengl3.h"
 #include "imgui/imgui_internal.h" // For the default layout and the status bar
 
+#include "../circuit/instances.hpp"
+#include "../editor/module_extraction.hpp"
 #include "../engine/file_dialog.hpp"
 #include "../utilities/file_handler.hpp"
 #include "../utilities/log_handler.hpp"
@@ -27,6 +29,8 @@ namespace {
     const char* const SAVE_TITLE = "Save Project As";
     const char* const UNSAVED_TITLE = "Unsaved Changes";
     const char* const SETTINGS_TITLE = "Settings";
+    const char* const MAKE_MODULE_TITLE = "Make Module";
+    const char* const DELETE_MODULE_TITLE = "Delete Module";
     const char* const STEP_POPUP = "step_size";
     const std::size_t MAX_RECENT_PROJECTS = 8;
     const std::uint64_t MAX_STEP_SIZE = 1'000'000;
@@ -100,6 +104,11 @@ namespace {
         return pressed_enter;
     }
 
+    // "1 input" or "3 inputs"
+    std::string Count_text(std::size_t count, const std::string& name) {
+        return std::format("{} {}{}", count, name, count == 1 ? "" : "s");
+    }
+
     // What the user can do right now, for the status bar
     const char* Get_hint(const editor::ModuleEditor* module_editor) {
         if (module_editor == nullptr) {
@@ -113,6 +122,9 @@ namespace {
         const dEditor::Selection& selection = module_editor->Get_selection();
         if (selection.components.empty() && selection.wires.size() == 1) {
             return "Drag the wire: move it    Right-click: label and color    Del: delete";
+        }
+        if (selection.components.size() > 1) {
+            return "Drag: move    R: rotate    Del: delete    Ctrl+C, Ctrl+V: copy    Ctrl+G: make a module";
         }
         if (!selection.Is_empty()) {
             return "Drag: move    R: rotate    Del: delete    Ctrl+C, Ctrl+V: copy";
@@ -199,6 +211,12 @@ namespace ui {
             this->Handle_library();
             this->Draw_problems();
         }
+        // These can close tabs, so they come before the tabs are drawn
+        this->Draw_open_popup();
+        this->Draw_save_popup();
+        this->Draw_unsaved_popup();
+        this->Draw_make_module_popup();
+        this->Draw_delete_module_popup();
         this->Draw_tabs();
 
         if (this->is_dragging_from_library && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -215,9 +233,6 @@ namespace ui {
             action();
         }
         this->Draw_start_progress();
-        this->Draw_open_popup();
-        this->Draw_save_popup();
-        this->Draw_unsaved_popup();
         this->Draw_settings_window();
 
         const std::string marker = this->document.Is_modified() ? "* " : "";
@@ -259,6 +274,7 @@ namespace ui {
         dCircuit::ModuleId double_clicked_module = 0;
         std::optional<sim::InstanceIndex> requested_instance;
         std::optional<sim::InstanceIndex> last_instance; // Where the user comes from
+        bool wants_to_make_module = false;
         for (const auto& tab : this->tabs) {
             if (!this->is_full_window) {
                 tab->Draw(this->document, this->simulation, this->renderer, this->settings.show_grid, this->canvas_dock_id);
@@ -273,12 +289,16 @@ namespace ui {
             if (tab->Get_double_clicked_module() != 0) {
                 double_clicked_module = tab->Get_double_clicked_module();
             }
+            wants_to_make_module = wants_to_make_module || tab->Wants_to_make_module();
             if (tab->Get_requested_instance()) {
                 requested_instance = tab->Get_requested_instance();
                 last_instance = tab->Get_instance();
             }
         }
         std::erase_if(this->tabs, [](const auto& tab) { return !tab->Is_open(); });
+        if (wants_to_make_module) {
+            this->Ask_to_make_module();
+        }
         if (double_clicked_module != 0) {
             this->Open_module(double_clicked_module);
         }
@@ -341,6 +361,36 @@ namespace ui {
         this->document.clipboard = module_editor->Copy_selected();
         if (delete_original) {
             module_editor->Delete_selected();
+        }
+    }
+
+    void UserInterface::Ask_to_make_module() {
+        const editor::ModuleEditor* module_editor = this->Get_current_editor();
+        if (module_editor == nullptr) {
+            return;
+        }
+        const dCircuit::Module& module = module_editor->Get_module();
+        const std::unordered_set<dCircuit::ComponentId>& selected = module_editor->Get_selection().components;
+        const editor::ExtractedModule preview = editor::Extract_module(this->document.Get_project(), module, selected); // Changes nothing
+        if (!preview.error.empty()) {
+            this->Show_message(preview.error, true);
+            return;
+        }
+        this->new_module_name = "New Module";
+        this->new_module_info = std::format("{} will be replaced by one module with {} and {}.", Count_text(preview.components.size(), "component"),
+                                            Count_text(preview.inputs.size(), "input"), Count_text(preview.outputs.size(), "output"));
+        if (preview.components.size() < selected.size()) {
+            this->new_module_info += "\nSwitches, buttons, lamps, displays and module pins stay outside.";
+        }
+        this->show_make_module_popup = true;
+    }
+
+    void UserInterface::Delete_module(dCircuit::ModuleId module_id) {
+        const std::vector<circuit::ModuleUser> users = circuit::Find_users(this->document.Get_project(), module_id);
+        this->document.Delete_module(module_id);
+        std::erase_if(this->tabs, [module_id](const auto& tab) { return tab->Get_module_id() == module_id; });
+        if (this->current_module == module_id) { // Continue where it was used, because only there the user can undo it
+            this->Open_module(users.empty() ? this->document.Get_project().main_module : users.front().module_id);
         }
     }
 
@@ -513,6 +563,8 @@ namespace ui {
             this->Start_floating(this->document.clipboard);
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
             this->Start_floating(module_editor->Copy_selected());
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_G)) {
+            this->Ask_to_make_module();
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_A)) {
             module_editor->Select_all();
         } else if (is_pressed(ImGuiKey_Delete) || is_pressed(ImGuiKey_Backspace)) {
@@ -699,6 +751,10 @@ namespace ui {
             this->Start_floating(module_editor->Copy_selected());
         }
         ImGui::Separator();
+        if (ImGui::MenuItem("Make Module...", "Ctrl+G", false, has_components)) {
+            this->Ask_to_make_module();
+        }
+        ImGui::Separator();
         if (ImGui::MenuItem("Rotate", "R", false, has_components)) {
             module_editor->Rotate();
         }
@@ -721,6 +777,10 @@ namespace ui {
         }
         if (action.open_module != 0) {
             this->Open_module(action.open_module);
+        }
+        if (action.delete_module != 0) {
+            this->module_to_delete = action.delete_module;
+            this->show_delete_module_popup = true;
         }
         if (action.create_module) {
             this->Open_module(this->document.Add_module("New Module"));
@@ -1035,6 +1095,76 @@ namespace ui {
             this->saved_settings = this->settings;
             Save_settings(this->settings, Get_settings_path());
         }
+    }
+
+    void UserInterface::Draw_make_module_popup() {
+        if (std::exchange(this->show_make_module_popup, false)) {
+            ImGui::OpenPopup(MAKE_MODULE_TITLE);
+        }
+        if (!Begin_popup(MAKE_MODULE_TITLE)) {
+            return;
+        }
+        ImGui::TextUnformatted(this->new_module_info.c_str());
+        ImGui::Spacing();
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 20.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f); // Otherwise it is white on white
+        const bool pressed_enter = Input_text("Name", this->new_module_name, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        ImGui::PopStyleVar();
+        ImGui::BeginDisabled(this->new_module_name.empty());
+        const bool is_clicked = ImGui::Button("Make Module");
+        ImGui::EndDisabled();
+        if (is_clicked || (pressed_enter && !this->new_module_name.empty())) {
+            const std::string error = this->document.Make_module(this->current_module, this->new_module_name);
+            if (error.empty()) {
+                this->Show_message("Done. Double-click on the module to look inside", false);
+            } else {
+                this->Show_message(error, true);
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    void UserInterface::Draw_delete_module_popup() {
+        if (std::exchange(this->show_delete_module_popup, false)) {
+            ImGui::OpenPopup(DELETE_MODULE_TITLE);
+        }
+        if (!Begin_popup(DELETE_MODULE_TITLE)) {
+            return;
+        }
+        const dCircuit::Project& project = this->document.Get_project();
+        const std::vector<circuit::ModuleUser> users = circuit::Find_users(project, this->module_to_delete);
+        ImGui::Text("Do you want to delete the module \"%s\"?", project.modules.at(this->module_to_delete).name.c_str());
+        if (users.empty()) {
+            ImGui::TextUnformatted("It is not used anywhere. This can not be undone.");
+        } else {
+            ImGui::TextUnformatted("It will also disappear from the modules that use it:");
+            const std::size_t max_lines = 10;
+            for (std::size_t i = 0; i < std::min(users.size(), max_lines); i++) {
+                ImGui::BulletText("%s (%s)", project.modules.at(users[i].module_id).name.c_str(), Count_text(static_cast<std::size_t>(users[i].instance_count), "time").c_str());
+            }
+            if (users.size() > max_lines) {
+                ImGui::BulletText("and %zu more", users.size() - max_lines);
+            }
+            ImGui::TextUnformatted(users.size() == 1 ? "To get it back, use Undo in that module." : "To get it back, use Undo in one of them.");
+        }
+        ImGui::Spacing();
+        if (ImGui::Button("Delete")) {
+            this->Delete_module(this->module_to_delete);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 
     void UserInterface::Draw_open_popup() {

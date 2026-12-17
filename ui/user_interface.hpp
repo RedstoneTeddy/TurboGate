@@ -58,11 +58,15 @@ namespace ui {
         void Draw_save_popup();
         void Draw_unsaved_popup();
         void Draw_settings_window();
+        void Draw_make_module_popup();
+        void Draw_delete_module_popup();
 
         CanvasTab* Get_current_tab();                // The last one that was used, or nullptr
         editor::ModuleEditor* Get_current_editor();
         void Start_floating(const dEditor::Fragment& fragment);
         void Copy(bool delete_original);
+        void Ask_to_make_module(); // Out of the selected components
+        void Delete_module(dCircuit::ModuleId module_id);
 
         // Simulation. Starting waits until the panels were drawn, so text that the user is typing is used first.
         void Start_simulation(); // In the background, Update_simulation notices when it is ready
@@ -125,6 +129,11 @@ namespace ui {
         bool show_open_popup = false;
         bool show_save_popup = false;
         bool show_unsaved_popup = false;
+        bool show_make_module_popup = false;
+        std::string new_module_name;
+        std::string new_module_info;                        // What the new module will look like
+        bool show_delete_module_popup = false;
+        dCircuit::ModuleId module_to_delete = 0;
         std::string path_text; // What the user typed in a popup
         std::string file_error;
     };

@@ -11,6 +11,7 @@ namespace ui {
     struct LibraryAction {
         std::optional<dEditor::Fragment> new_component; // Should hang on the mouse now
         dCircuit::ModuleId open_module = 0;             // 0 = nothing
+        dCircuit::ModuleId delete_module = 0;
         bool create_module = false;
     };
 

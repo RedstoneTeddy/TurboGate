@@ -35,6 +35,7 @@ namespace ui {
         dCircuit::ModuleId Get_double_clicked_module() const { return this->double_clicked_module; } // 0 = nothing
         std::optional<sim::InstanceIndex> Get_instance() const { return this->live_view.Get_instance(); } // Which one is visible. Only valid while the simulation is active
         std::optional<sim::InstanceIndex> Get_requested_instance() const { return this->requested_instance; } // The user wants to look into this one
+        bool Wants_to_make_module() const { return this->wants_to_make_module; } // Out of the selection
         bool Is_open() const { return this->is_open; }
         bool Is_focused() const { return this->is_focused; }
         bool Is_hovered() const { return this->is_hovered; } // The mouse is on the canvas
@@ -74,6 +75,7 @@ namespace ui {
         bool has_new_label = false;
 
         dCircuit::ModuleId double_clicked_module = 0;
+        bool wants_to_make_module = false;
         bool is_open = true;
         bool is_focused = false;
         bool is_hovered = false;

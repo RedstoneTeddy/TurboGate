@@ -6,11 +6,13 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <set>
 
 #include "../circuit/editing.hpp"
 #include "../circuit/pins.hpp"
 #include "../circuit/project_file.hpp"
 #include "../circuit/validation.hpp"
+#include "../editor/module_extraction.hpp"
 #include "../circuit/wire_path.hpp"
 #include "../simulation/compiler.hpp"
 #include "../simulation/event_simulator.hpp"
@@ -515,8 +517,8 @@ namespace {
         std::map<ComponentId, std::uint64_t> next_values;
     };
 
-    void Test_random_project(unsigned int seed) {
-        std::mt19937 random(seed);
+    // The main module only has switches and lamps as its inputs and outputs
+    Project Create_random_project(std::mt19937& random) {
         const auto random_int = [&](int min, int max) { // Both included
             return min + static_cast<int>(random() % static_cast<unsigned int>(max - min + 1));
         };
@@ -592,6 +594,12 @@ namespace {
             }
             module_ids.push_back(module.id);
         }
+        return project;
+    }
+
+    void Test_random_project(unsigned int seed) {
+        std::mt19937 random(seed);
+        const Project project = Create_random_project(random);
 
         sim::Compiler compiler;
         Compile_or_throw(compiler, project);
@@ -625,6 +633,96 @@ namespace {
         for (unsigned int seed = 0; seed < 500; seed++) {
             Test_random_project(seed);
         }
+    }
+
+    using SourceBit = std::pair<std::string, int>; // Which component gives the signal, and which bit of it
+
+    // Where does every single bit of every input in the circuit come from? Instances of "skipped_module" do not count as a level.
+    std::map<std::string, std::vector<SourceBit>> Get_connections(const Project& project, dCircuit::ModuleId skipped_module) {
+        sim::Compiler compiler;
+        Compile_or_throw(compiler, project);
+        const std::vector<sim::ModuleInstance>& instances = compiler.Get_instances();
+        std::vector<std::string> paths(instances.size()); // Parents always come before their children
+        std::map<dSim::NodeIndex, std::string> node_names = {{dSim::ZERO_NODE, "nothing"}};
+        for (std::size_t i = 0; i < instances.size(); i++) {
+            if (i != sim::MAIN_INSTANCE) {
+                paths[i] = paths[instances[i].parent];
+                if (instances[i].module_id != skipped_module) {
+                    paths[i] += std::to_string(instances[i].component) + "/";
+                }
+            }
+            for (const auto& [id, node] : instances[i].nodes) {
+                node_names[node] = paths[i] + std::to_string(id);
+            }
+        }
+
+        std::map<std::string, std::vector<SourceBit>> connections;
+        for (std::size_t i = 0; i < instances.size(); i++) {
+            for (const auto& [id, component] : project.modules.at(instances[i].module_id).components) {
+                if (component.type != ComponentType::LAMP && !std::holds_alternative<GateSettings>(component.settings)) {
+                    continue;
+                }
+                for (const PinInfo& pin : circuit::Get_pins(project, component)) {
+                    if (pin.ref.direction == dCircuit::PinDirection::OUTPUT) {
+                        continue;
+                    }
+                    std::vector<SourceBit>& bits = connections[paths[i] + std::to_string(id) + ":" + std::to_string(pin.ref.pin)];
+                    for (const sim::SignalPart& part : compiler.Get_signal(static_cast<sim::InstanceIndex>(i), pin).parts) {
+                        for (int bit = 0; bit < part.bit_width; bit++) {
+                            bits.push_back({node_names.at(part.node), part.node == dSim::ZERO_NODE ? 0 : part.first_bit + bit});
+                        }
+                    }
+                }
+            }
+        }
+        return connections;
+    }
+
+    // Moving any part of any module into a new module must not change the circuit at all
+    void Test_random_extractions() {
+        int count = 0;
+        for (unsigned int seed = 0; seed < 500; seed++) {
+            std::mt19937 random(seed);
+            Project project = Create_random_project(random);
+            const auto before = Get_connections(project, 0);
+
+            std::vector<dCircuit::ModuleId> used_modules = circuit::Get_used_modules(project, project.main_module);
+            Module& module = project.modules.at(used_modules[random() % used_modules.size()]);
+            std::vector<ComponentId> sorted_ids;
+            for (const auto& [id, component] : module.components) {
+                sorted_ids.push_back(id);
+            }
+            std::sort(sorted_ids.begin(), sorted_ids.end());
+            std::unordered_set<ComponentId> selected;
+            const unsigned int chance = random() % 4 + 1;
+            for (const ComponentId id : sorted_ids) {
+                if (random() % 4 < chance) {
+                    selected.insert(id);
+                }
+            }
+            const editor::ExtractedModule extracted = editor::Extract_module(project, module, selected);
+            if (extracted.components.empty()) {
+                Check("There is a reason", !extracted.error.empty());
+                continue;
+            }
+            Check("It is possible: " + extracted.error, extracted.error.empty());
+            count++;
+            Module& new_module = Add_module(project, "Extracted");
+            new_module.components = extracted.content.components;
+            new_module.wires = extracted.content.wires;
+            new_module.next_id = extracted.content.next_id;
+            const ComponentId instance = editor::Insert_extracted_module(project, module, extracted, new_module.id);
+            Check("The instance exists", module.components.at(instance).type == ComponentType::MODULE);
+            for (const ComponentId id : extracted.components) {
+                Check("The component has moved", !module.components.contains(id) && new_module.components.contains(id));
+            }
+            std::set<std::string> names;
+            for (const auto& [id, component] : new_module.components) {
+                Check("Every pin has its own name", !circuit::Is_module_pin(component.type) || (!component.label.empty() && names.insert(component.label).second));
+            }
+            Check("Project " + std::to_string(seed) + " has the same connections", Get_connections(project, new_module.id) == before);
+        }
+        Check("Most of them were possible", count > 400);
     }
 
     // Every wire has to start and end at its pins, and must never go diagonally
@@ -671,6 +769,7 @@ std::vector<Test> Get_circuit_tests() {
         {"Cable loops", Test_cable_loops},
         {"RAM and ROM components", Test_memory_components},
         {"Random projects", Test_random_projects},
+        {"Random parts as a new module", Test_random_extractions},
         {"Wire paths", Test_wire_paths}
     };
 }

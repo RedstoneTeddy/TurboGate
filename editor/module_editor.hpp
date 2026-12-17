@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../data_classes/data_editor.hpp"
+#include "module_extraction.hpp"
 
 namespace editor {
 
@@ -43,6 +44,10 @@ namespace editor {
         void Set_cable_label(const std::string& label);       // Of all selected cables
         void Set_cable_color(dCircuit::CableColor color);
         void Rename_module(const std::string& name);
+        void Set_port_order(const std::vector<dCircuit::ComponentId>& ports); // All inputs or all outputs of this module, from top to bottom
+        void Sort_ports_by_position(dCircuit::PinDirection direction);        // Like they are on the canvas
+        void Insert_extracted_module(const ExtractedModule& extracted, dCircuit::ModuleId new_module);
+        void Delete_instances(dCircuit::ModuleId other_module); // Does nothing if there are none
 
         // What the canvas has to show
         const dCircuit::Module& Get_module() const { return this->project.modules.at(this->module_id); }

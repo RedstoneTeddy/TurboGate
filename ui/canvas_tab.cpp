@@ -129,6 +129,7 @@ namespace ui {
 
     void CanvasTab::Start_frame() {
         this->double_clicked_module = 0;
+        this->wants_to_make_module = false;
         this->requested_instance.reset();
         this->is_hovered = false;
     }
@@ -322,6 +323,10 @@ namespace ui {
                 if (ImGui::MenuItem("Cut", "Ctrl+X")) {
                     document.clipboard = module_editor.Copy_selected();
                     module_editor.Delete_selected();
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Make Module...", "Ctrl+G")) {
+                    this->wants_to_make_module = true;
                 }
                 ImGui::Separator();
             }

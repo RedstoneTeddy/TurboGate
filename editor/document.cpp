@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "../circuit/editing.hpp"
+#include "../circuit/instances.hpp"
 #include "../circuit/project_file.hpp"
 #include "../circuit/validation.hpp"
 #include "../utilities/file_handler.hpp"
@@ -59,6 +60,7 @@ namespace editor {
         this->own_edits = 0;
         this->saved_edits = 0;
         this->module_problems.clear();
+        this->deleted_modules.clear();
         for (const auto& [id, module] : this->project.modules) {
             this->module_problems[id] = circuit::Find_problems(this->project, module);
         }
@@ -131,6 +133,26 @@ namespace editor {
         return count;
     }
 
+    void Document::Restore_deleted_modules(dCircuit::ModuleId module_id) {
+        std::vector<dCircuit::ModuleId> waiting = {module_id}; // A module that comes back can need more of them
+        while (!waiting.empty() && !this->deleted_modules.empty()) {
+            const dCircuit::Module& module = this->project.modules.at(waiting.back());
+            waiting.pop_back();
+            for (const auto& [id, component] : module.components) {
+                const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings);
+                const auto deleted = settings == nullptr ? this->deleted_modules.end() : this->deleted_modules.find(settings->module_id);
+                if (deleted == this->deleted_modules.end()) {
+                    continue;
+                }
+                deleted->second.name = this->Get_unique_name(deleted->second.name);
+                waiting.push_back(deleted->first);
+                this->project.modules.insert(this->deleted_modules.extract(deleted));
+                this->own_edits++;
+                this->Find_problems(waiting.back());
+            }
+        }
+    }
+
     void Document::Update() {
         bool has_changed = false;
         for (auto& [id, open_editor] : this->editors) {
@@ -140,6 +162,7 @@ namespace editor {
             }
             open_editor.seen_revision = new_revision;
             has_changed = true;
+            this->Restore_deleted_modules(id);
             if (!open_editor.editor->Is_dragging()) { // Moving things around never creates a problem
                 this->Find_problems(id);
             }
@@ -193,7 +216,7 @@ namespace editor {
         return *open_editor.editor;
     }
 
-    dCircuit::ModuleId Document::Add_module(const std::string& name) {
+    std::string Document::Get_unique_name(const std::string& name) const {
         const auto is_used = [this](const std::string& other_name) {
             return std::any_of(this->project.modules.begin(), this->project.modules.end(), [&other_name](const auto& entry) {
                 return entry.second.name == other_name;
@@ -203,9 +226,50 @@ namespace editor {
         for (int number = 2; is_used(unique_name); number++) {
             unique_name = name + " " + std::to_string(number);
         }
-        const dCircuit::ModuleId id = circuit::Add_module(this->project, unique_name).id;
+        return unique_name;
+    }
+
+    dCircuit::ModuleId Document::Add_module(const std::string& name) {
+        const dCircuit::ModuleId id = circuit::Add_module(this->project, this->Get_unique_name(name)).id;
         this->own_edits++;
         this->revision++;
         return id;
+    }
+
+    std::string Document::Make_module(dCircuit::ModuleId module_id, const std::string& name) {
+        ModuleEditor& module_editor = this->Get_editor(module_id);
+        module_editor.Cancel();
+        ExtractedModule extracted = Extract_module(this->project, module_editor.Get_module(), module_editor.Get_selection().components);
+        if (!extracted.error.empty()) {
+            return extracted.error;
+        }
+        const dCircuit::ModuleId new_id = this->Add_module(name);
+        dCircuit::Module& new_module = this->project.modules.at(new_id);
+        new_module.components = std::move(extracted.content.components);
+        new_module.wires = std::move(extracted.content.wires);
+        new_module.next_id = extracted.content.next_id;
+        module_editor.Insert_extracted_module(extracted, new_id);
+        this->Find_problems(new_id);
+        return "";
+    }
+
+    void Document::Delete_module(dCircuit::ModuleId module_id) {
+        if (module_id == this->project.main_module || !this->project.modules.contains(module_id)) {
+            throw std::invalid_argument("This module can not be deleted");
+        }
+        for (const circuit::ModuleUser& user : circuit::Find_users(this->project, module_id)) {
+            this->Get_editor(user.module_id).Delete_instances(module_id);
+        }
+        if (const auto open_editor = this->editors.find(module_id); open_editor != this->editors.end()) {
+            open_editor->second.editor->Cancel();
+            this->own_edits += open_editor->second.editor->Get_edit_count(); // So the sum of all edits never gets smaller
+            this->editors.erase(open_editor);
+        }
+        this->deleted_modules.insert_or_assign(module_id, std::move(this->project.modules.at(module_id)));
+        this->project.modules.erase(module_id);
+        this->module_problems.erase(module_id);
+        this->Collect_problems();
+        this->own_edits++;
+        this->revision++;
     }
 }

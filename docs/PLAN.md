@@ -581,6 +581,7 @@ The editor is split in two. `editor/` does the work and knows nothing about the 
 | `editor/document` | The open project: open, save, was it changed, list of problems |
 | `editor/module_editor` | One per module: what the mouse does, selection, undo |
 | `editor/actions` | Bigger changes: move, rotate, delete, copy, insert |
+| `editor/module_extraction` | Turns the selected parts into a new module |
 | `editor/geometry` | Where is everything? Finds what is below the mouse |
 | `editor/routing` | Finds a free way for new wires |
 | `data_classes/data_editor.hpp` | Selection, clipboard, the wire that is being drawn... |
@@ -599,6 +600,7 @@ How it works:
 | Click with the right mouse button | Menu: open, rotate, duplicate, copy, cut, delete, paste |
 | `R`, `Del`, `Esc`, `F` | Rotate, delete, cancel, show everything |
 | `Ctrl` + `Z` `Y` `C` `X` `V` `D` `A` | Undo, redo, copy, cut, paste, duplicate, select all |
+| `Ctrl` + `G` | Make a module from the selection |
 | `Ctrl` + `N` `O` `S` | New, open, save |
 
 - **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps, and to fewer for huge modules.
@@ -607,7 +609,9 @@ How it works:
 - **Cables** can have a label and one of 16 colors. All wires from the same output are one cable and look the same. The stripes are your color and the state: gray = off, green = on.
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
-- **Make a module from a selection** (milestone 6): the selected parts move into a new module. Every wire that crosses the border of the selection becomes a pin, and an instance of the module takes the old place.
+- **Make a module from a selection:** the selected parts move into a new module, and an instance of it takes their place. Every signal that crosses the border of the selection becomes one pin, named after the cable label or what it was connected to. Switches, buttons, lamps, displays and module pins stay outside. Undo brings the old parts back, but the new module stays in the library.
+- **Delete a module:** right-click on it in the library. Its instances disappear from all other modules. If you undo that in one of them, the module comes back, but the other ones need their own undo. A module that is not used anywhere can not be brought back. The main module can not be deleted.
+- **Sort the pins of a module:** drag them in the properties while nothing is selected, or use the arrows or "Sort by Position". The wires on all instances stay connected.
 
 
 ## 9. Files
@@ -642,7 +646,7 @@ Every milestone ends with something you can try out.
 | **3** (done) | **Window and canvas.** Window, ImGui layout, camera, shapes, lines, text. | A loaded circuit is visible, and 100k gates can be moved and zoomed at 60 fps. |
 | **4** (done) | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** (done) | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
-| **6** | **Modules in the editor.** Module from selection, deleting modules, sorting pins. (New modules, tabs and the Problems panel already work.) | You can build a 16-bit ALU from your own modules. |
+| **6** (done) | **Modules in the editor.** Module from selection, deleting modules, sorting pins. | You can build a 16-bit ALU from your own modules. |
 | **7** | **Comfort and speed.** Tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules (chapter 8), optimizations from 5.6. | You build your computer, and we improve what is actually slow. |
 
 
