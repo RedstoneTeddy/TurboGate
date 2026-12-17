@@ -149,6 +149,7 @@ namespace ui {
         style.FrameRounding = 4.0f;
         style.TabRounding = 4.0f;
         style.Colors[ImGuiCol_WindowBg] = ImVec4(0.97f, 0.97f, 0.98f, 1.0f);
+        ImGui_ImplGlfw_InitForOpenGL(window.Get_window(), true); // Has to be before the scale is read, or it crashes on Linux
         const float scale = ImGui_ImplGlfw_GetContentScaleForWindow(window.Get_window()); // 1.5 if Windows is set to 150 %
         style.ScaleAllSizes(scale);
         style.FontScaleDpi = scale;
@@ -158,7 +159,6 @@ namespace ui {
         std::copy(font_file.begin(), font_file.end(), static_cast<char*>(font_data));
         io.Fonts->AddFontFromMemoryTTF(font_data, static_cast<int>(font_file.size()), 16.0f);
 
-        ImGui_ImplGlfw_InitForOpenGL(window.Get_window(), true);
         ImGui_ImplOpenGL3_Init("#version 430 core");
 
         this->settings = Load_settings(Get_settings_path());
