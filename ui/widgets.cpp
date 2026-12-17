@@ -16,7 +16,7 @@ namespace {
         "Splitter", "Merger",
         "Constant", "Clock",
         "RAM", "ROM",
-        "Switch", "Button", "Lamp", "Number Display", "Meter",
+        "Switch", "Button", "Lamp", "Number Display", "Meter", "Screen",
         "Module Input", "Module Output", "Module",
         "Group", "Comment"
     };
@@ -44,6 +44,11 @@ namespace ui {
 
     bool Input_text_lines(const char* label, std::string& text, const ImVec2& size, ImGuiInputTextFlags flags) {
         return ImGui::InputTextMultiline(label, text.data(), text.capacity() + 1, size, flags | ImGuiInputTextFlags_CallbackResize, Resize_text, &text);
+    }
+
+    bool Search_field(const char* hint, std::string& text) {
+        const ImGuiInputTextFlags flags = ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CallbackResize;
+        return ImGui::InputTextWithHint("##search", hint, text.data(), text.capacity() + 1, flags, Resize_text, &text);
     }
 
     void Error_text(const std::string& text) {

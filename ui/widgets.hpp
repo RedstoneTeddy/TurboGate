@@ -29,6 +29,8 @@ namespace ui {
     bool Input_text(const char* label, std::string& text, ImGuiInputTextFlags flags = 0);
     bool Input_text_lines(const char* label, std::string& text, const ImVec2& size, ImGuiInputTextFlags flags = 0); // With more than one line
 
+    bool Search_field(const char* hint, std::string& text); // "hint" is visible while it is empty. Returns true if the user pressed enter.
+
     void Error_text(const std::string& text); // Draws nothing if it is empty
 
     // Popups in the middle of the window, which have to be answered before anything else works

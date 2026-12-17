@@ -165,6 +165,7 @@ namespace {
         Check_text("ROM", get_name(ROM), "ROM");
         Check_text("SWITCH", get_name(SWITCH), "SWITCH");
         Check_text("METER", get_name(METER), "METER");
+        Check_text("SCREEN", get_name(SCREEN), "SCREEN");
         Check_text("MODULE", get_name(MODULE), "MODULE");
         Check_text("GROUP", get_name(GROUP), "GROUP");
         Check_text("COMMENT", get_name(COMMENT), "COMMENT");

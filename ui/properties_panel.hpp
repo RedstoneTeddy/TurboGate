@@ -37,6 +37,7 @@ namespace ui {
         bool Draw_settings(const editor::Document& document);
         bool Draw_parts(std::vector<int>& part_widths);
         bool Draw_equal_parts_popup(std::vector<int>& part_widths);
+        bool Draw_screen(dCircuit::ScreenSettings& screen) const;
         bool Draw_memory(dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder);
         static void Draw_file_info(const dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder, bool is_valid);
 

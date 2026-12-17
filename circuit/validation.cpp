@@ -90,6 +90,16 @@ namespace {
         return Check_bit_width(interaction.bit_width);
     }
 
+    std::string Check(ComponentType, const dCircuit::ScreenSettings& screen) {
+        if (const std::string error = Check_range("The number of x bits", screen.x_bits, 1, dCircuit::MAX_SCREEN_BITS); !error.empty()) {
+            return error;
+        }
+        if (const std::string error = Check_range("The number of y bits", screen.y_bits, 1, dCircuit::MAX_SCREEN_BITS); !error.empty()) {
+            return error;
+        }
+        return Check_range("The size", screen.size, dCircuit::MIN_SCREEN_SIZE, dCircuit::MAX_SCREEN_SIZE);
+    }
+
     std::string Check(ComponentType, const dCircuit::PortSettings& port) {
         return Check_bit_width(port.bit_width);
     }

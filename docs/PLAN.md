@@ -50,7 +50,7 @@ test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
 assets/             Sprites, shaders, fonts, example project
 ```
 
-In `ui/`, `user_interface` only puts everything together. The work is done by parts with one job each: `simulation_controls` (toolbar, shortcuts, full window), `project_files` (open, save, recent projects, saving automatically), `memory_files` (files of RAMs and ROMs), `module_popups` (making and deleting modules), one file per panel, `canvas_tab` with its `context_menu`, and `status_bar`. The properties also use `port_list` (the order of the pins) and `property_rows`. Small widgets that more than one panel needs are in `widgets`.
+In `ui/`, `user_interface` only puts everything together. The work is done by parts with one job each: `simulation_controls` (toolbar, shortcuts, full window), `project_files` (open, save, recent projects, saving automatically), `memory_files` (files of RAMs and ROMs), `module_popups` (making and deleting modules), `search_popup` (`Ctrl` + `F`), one file per panel, `canvas_tab` with its `context_menu`, and `status_bar`. The properties also use `port_list` (the order of the pins) and `property_rows`. Small widgets that more than one panel needs are in `widgets`.
 
 Some big parts are split into two files: `circuit/project_file` handles the files of a project, and `circuit/module_json` what is inside of one. `editor/module_editor_mouse.cpp` is the part of `module_editor` that reacts to the mouse.
 
@@ -125,6 +125,7 @@ namespace dCircuit {
         LAMP,
         NUMBER_DISPLAY,
         METER, // Records when its input changes, to look at it later
+        SCREEN, // Many pixels, which keep their color until they get a new one
         // Modules
         MODULE_INPUT,  // A pin on the left border of this module
         MODULE_OUTPUT, // A pin on the right border of this module
@@ -186,6 +187,13 @@ A component has common fields plus settings that depend on its type. The setting
 
     struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY
         int bit_width = 1;
+    };
+
+    struct ScreenSettings {
+        int x_bits = 6; // 6 = 64 pixels, maximum 10
+        int y_bits = 6;
+        ScreenColor color = ScreenColor::BLACK_WHITE;
+        int size = 16;  // Length of the longer side on the canvas, in grid units
     };
 
     struct PortSettings { // MODULE_INPUT and MODULE_OUTPUT
@@ -369,6 +377,7 @@ Example: an input connected through a Splitter to bit 5 of an 8-bit register is 
         std::vector<Clock> clocks;
         std::vector<Delay> delays;
         std::vector<NodeIndex> meters;
+        std::vector<Screen> screens; // Node and number of bits
         std::vector<NodeIndex> settle_order; // See 5.5
     };
 }
@@ -408,6 +417,19 @@ addr[address_bits]  data_in[data_bits]  write_enable   ->   data_out[data_bits]
 - **ROM:** has only `addr` and `data_out`.
 - **Load and save:** both can be filled from a file, and the current content can be saved to a file at any time, also while the simulation is paused.
 - **Look inside:** double-click on a RAM or ROM while the simulation is active (`ui/memory_panel`). The yellow word is the one at the address input. The simulation only sends the visible words, so this is fast for big memories too.
+
+**Screens** work like a RAM that you can see:
+
+```
+x[x_bits]  y[y_bits]  color[color_bits]  set  fill
+```
+
+- `set` gives the pixel at `x`, `y` the color, and `fill` gives it to all pixels. Both do it in every tick in which they are 1, so the same rule as for `write_enable` applies. x = 0, y = 0 is at the top left.
+- **Colors:** black and white (1 bit), grayscale (8 bits), simple color (12 bits, `0xRGB`) and true color (24 bits, `0xRRGGBB`).
+- The size is up to 1024 x 1024 pixels. The pixels are always squares, and the user chooses how big the picture is on the canvas.
+- A screen has no output. To read pixels back, use a RAM next to it.
+- At the start of the simulation all pixels are 0 (black).
+- The window gets a copy of the picture, but only if it is different from the last one. `renderer/screen_texture` puts it into a texture, and it is drawn like a sprite.
 
 ### 5.5 Start state
 
@@ -459,6 +481,7 @@ namespace sim {
         virtual const dSim::MemoryBlock& Get_memory(dSim::NodeIndex node) const = 0;
         virtual const MeterRecording& Get_meter(dSim::NodeIndex node) const = 0;
         virtual std::vector<MeterRecording> Take_meters() = 0; // Do not use the simulator anymore after this
+        virtual const std::vector<dSim::ScreenImage>& Get_screens() const = 0;
         virtual std::uint64_t Get_tick() const = 0;
         virtual std::uint64_t Get_evaluation_count() const = 0; // For the benchmark
     };
@@ -532,7 +555,7 @@ Details:
 | `F11` | Full-window mode: only the circuit, without the panels. `Esc` goes back |
 | Click on a switch or an input of the main module | Flips it. With more than 1 bit, you type the value (`12`, `0xC` or `0b1100`) |
 | Hold a button | Pressed until you release it |
-| Mouse on a wire or pin | Shows the value |
+| Mouse on a wire or pin | Shows the value and the number of bits |
 | Double-click on a RAM or ROM | Shows its content, and can save it to a file |
 | Double-click on a module | Looks inside this instance. The path above the canvas leads back |
 
@@ -595,7 +618,7 @@ The structs are in `renderer/canvas_types.hpp`. Every list is one draw call, and
 | `ShapeInstance` (pins) | Pins and the dots where a wire splits up |
 | `GlyphInstance` | One letter, with its rotation |
 
-`renderer/scene_builder` turns a module into these lists: it does the signals and the wires, and `component_painter` knows how every component looks like. All vertex shaders start with the same code, so it is only once in `common_vertex.glsl`. There is no MSAA: the shaders calculate smooth edges themselves.
+`renderer/scene_builder` turns a module into these lists: it does the signals and the wires, `component_painter` knows how every component looks like, and `cable_labels` finds the places for the labels. All vertex shaders start with the same code, so it is only once in `common_vertex.glsl`. There is no MSAA: the shaders calculate smooth edges themselves.
 
 This is what makes it fast:
 
@@ -644,6 +667,7 @@ The editor is split in two. `editor/` does the work and knows nothing about the 
 | `editor/module_extraction` | Turns the selected parts into a new module |
 | `editor/geometry` | Where is everything? Finds what is below the mouse |
 | `editor/routing` | Finds a free way for new wires |
+| `editor/search` | Finds components, cables and modules by their name |
 | `data_classes/data_editor.hpp` | Selection, clipboard, the wire that is being drawn... |
 
 How it works:
@@ -660,17 +684,21 @@ How it works:
 | Drag the edge or corner of a group | Changes its size |
 | Double-click on a module | Opens it |
 | Double-click on a comment | Changes its text |
+| Keep the mouse on a pin | Shows its name and how many bits it has |
 | Click with the right mouse button | Menu: open, rotate, duplicate, copy, cut, delete, paste |
 | `R`, `Del`, `Esc`, `F` | Rotate, delete, cancel, show everything |
 | `Ctrl` + `Z` `Y` `C` `X` `V` `D` `A` | Undo, redo, copy, cut, paste, duplicate, select all |
 | `Ctrl` + `G` | Make a module from the selection |
 | `Ctrl` + `Shift` + `G` | Make a group around the selection |
 | `Ctrl` + `N` `O` `S` | New, open, save |
+| `Ctrl` + `F` | Find something in the whole project |
 
 - **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps, and to fewer for huge modules.
 - **Wires do not lie on top of each other:** when you connect or move something, the editor looks for a free way (`editor/routing`). If you add corners yourself, it does not change them. It does not know rotated components yet, so add corners there.
 - **Dragging in huge modules** only calculates the parts that move, and their cables. With 100 000 gates in one module, a step takes as long as a normal frame (30 ms on the laptop, before it was 440 ms). Only the start and the end of a drag are slow (0.4 and 0.8 seconds), because everything is built again there.
 - **Cables** can have a label and one of 16 colors. All wires from the same output are one cable and look the same. The stripes are your color and the state: gray = off, green = on.
+- **Labels of cables** look for a free place (`renderer/cable_labels`): next to the 8 longest straight pieces of the cable, on both sides, starting in the middle. If nothing is free, the label goes where it covers the least. While you drag something, the moving part does not know the rest, so labels can cover something until you let go.
+- **Search:** `Ctrl` + `F` finds components (by name or type), labels of cables and modules, and `Enter` goes there. It also works while the simulation runs. Results in the open module come first, and there are at most 500. The search field in the library filters the library, and `Enter` takes the first result.
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
 - **Make a module from a selection:** the selected parts move into a new module, and an instance of it takes their place. Every signal that crosses the border of the selection becomes one pin, named after the cable label or what it was connected to. Switches, buttons, lamps, displays and module pins stay outside. Undo brings the old parts back, but the new module stays in the library.
@@ -699,7 +727,7 @@ MyComputer/
         program.bin       content of ROM and RAM
 ```
 
-- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 5 added comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
+- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 6 added screens, version 5 comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
 - **Settings** of the program (V-Sync, frame limit, grid, saving automatically) are in `settings.json` next to the program, because they do not belong to a project.
 - **File dialogs** (`engine/file_dialog`): the normal one of Windows, and `zenity` or `kdialog` on Linux. If none of them is installed, you type the path.
 - **Saving is safe:** a new file is written first and then replaces the old one, so a crash never destroys your project.
@@ -718,7 +746,7 @@ Every milestone ends with something you can try out.
 | **4** (done) | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** (done) | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
 | **6** (done) | **Modules in the editor.** Module from selection, deleting modules, sorting pins. | You can build a 16-bit ALU from your own modules. |
-| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups, comments. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
+| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups, comments, search, screens. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
 
 
 ## 11. Tests
@@ -733,7 +761,7 @@ Every milestone ends with something you can try out.
 | `file_tests` | Random projects survive saving and loading, broken files give a message and never a crash, file names for Windows, the examples |
 | `geometry_tests` | Finding, moving, rotating and copying without a mouse, free ways for wires |
 | `editor_tests`, `module_editor_tests` | Building circuits with the mouse, undo, cancelling, selection |
-| `own_module_tests` | Making, deleting and changing modules, and a 16-bit ALU out of them |
+| `own_module_tests` | Making, deleting and changing modules, and a 16-bit ALU out of them. Also the search |
 | `document_tests` | Opening and saving, changes in several modules, random actions of a user |
 | `simulation_tests` | The simulation thread: run, pause, steps, speed, signal meters, tests of modules |
 | `scene_tests` | Which lines, boxes and texts are drawn. The font is replaced with one that only writes down the text |

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <unordered_set>
 
 #include "../data_classes/data_circuit.hpp"
@@ -16,6 +17,7 @@ namespace ui {
         bool create_module = false;
     };
 
+    // "search" is the text of the search field. Only what contains it is visible.
     LibraryAction Draw_library(const char* title, const dCircuit::Project& project, const std::unordered_set<dCircuit::ModuleId>& unused_modules,
-                               dCircuit::ModuleId current_module, bool can_edit);
+                               dCircuit::ModuleId current_module, bool can_edit, std::string& search);
 }

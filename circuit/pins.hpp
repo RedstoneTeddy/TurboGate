@@ -15,6 +15,15 @@ namespace circuit {
 
     int Get_group_title_height(const dCircuit::GridPos& size); // "size" is the size of the group
 
+    // Where the picture of a screen is inside of its box, without rotation
+    struct ScreenPicture {
+        float x = 0.0f;
+        float y = 0.0f;
+        float width = 0.0f;
+        float height = 0.0f;
+    };
+    ScreenPicture Get_screen_picture(const dCircuit::ScreenSettings& settings);
+
     // A comment
     const float COMMENT_TEXT_SIZE = 1.1f;
     const float COMMENT_LINE_HEIGHT = 1.5f;

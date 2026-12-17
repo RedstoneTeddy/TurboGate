@@ -18,6 +18,9 @@ namespace {
     const int CABLE_WIDTH = 2;       // SPLITTER and MERGER
     const int SMALL_BLOCK_WIDTH = 4; // Switches, lamps, ports...
     const int BIG_BLOCK_WIDTH = 8;   // RAM, ROM and modules
+    const int SCREEN_PIN_SPACE = 3;  // For the names of the pins, left of the picture
+    const int SCREEN_BORDER = 1;     // On the other sides
+    const int SCREEN_PIN_COUNT = 5;
 
     bool Is_gate(const dCircuit::Component& component) { // Everything with a sprite
         return std::holds_alternative<dCircuit::GateSettings>(component.settings) || component.type == ComponentType::METER;
@@ -106,6 +109,15 @@ namespace {
             case ComponentType::METER:
                 add_input(std::get<dCircuit::InteractionSettings>(component.settings).bit_width, "");
                 break;
+            case ComponentType::SCREEN: {
+                const auto& settings = std::get<dCircuit::ScreenSettings>(component.settings);
+                add_input(settings.x_bits, "x");
+                add_input(settings.y_bits, "y");
+                add_input(settings.Get_color_bits(), "color");
+                add_input(1, "set");
+                add_input(1, "fill");
+                break;
+            }
             case ComponentType::MODULE_INPUT: // Seen from inside the module, an input is a source
                 add_output(std::get<dCircuit::PortSettings>(component.settings).bit_width, "");
                 break;
@@ -171,6 +183,13 @@ namespace {
         };
     }
 
+    GridPos Get_screen_size(const dCircuit::ScreenSettings& settings) {
+        const circuit::ScreenPicture picture = circuit::Get_screen_picture(settings);
+        const int width = static_cast<int>(std::ceil(picture.width));
+        const int height = static_cast<int>(std::ceil(picture.height));
+        return GridPos{SCREEN_PIN_SPACE + width + SCREEN_BORDER, std::max(height + 2 * SCREEN_BORDER, SCREEN_PIN_COUNT + 1)};
+    }
+
     GridPos Calculate_size(const dCircuit::Component& component, const PinList& pins) {
         if (Is_gate(component)) {
             return GridPos{GATE_SIZE, GATE_SIZE};
@@ -180,6 +199,9 @@ namespace {
         }
         if (component.type == ComponentType::COMMENT) {
             return Get_comment_size(component.label);
+        }
+        if (const auto* screen = std::get_if<dCircuit::ScreenSettings>(&component.settings)) {
+            return Get_screen_size(*screen);
         }
         int width = SMALL_BLOCK_WIDTH;
         if (std::holds_alternative<dCircuit::CableSettings>(component.settings)) {
@@ -230,6 +252,17 @@ namespace circuit {
 
     int Get_group_title_height(const GridPos& size) {
         return std::clamp(std::min(size.x, size.y) / 10, 2, 6); // Big groups have a big title, so you can read it from far away
+    }
+
+    ScreenPicture Get_screen_picture(const dCircuit::ScreenSettings& settings) {
+        const float pixel_size = static_cast<float>(settings.size) / static_cast<float>(std::max(settings.Get_width(), settings.Get_height()));
+        ScreenPicture picture;
+        picture.width = static_cast<float>(settings.Get_width()) * pixel_size;
+        picture.height = static_cast<float>(settings.Get_height()) * pixel_size;
+        picture.x = static_cast<float>(SCREEN_PIN_SPACE) + (std::ceil(picture.width) - picture.width) * 0.5f; // In the middle of its space
+        const float box_height = std::max(std::ceil(picture.height) + 2.0f * SCREEN_BORDER, SCREEN_PIN_COUNT + 1.0f);
+        picture.y = (box_height - picture.height) * 0.5f;
+        return picture;
     }
 
     std::vector<std::string> Split_lines(const std::string& text) {

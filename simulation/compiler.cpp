@@ -191,6 +191,11 @@ namespace sim {
             case ComponentType::METER:
                 output = this->builder.Add_meter(std::get<dCircuit::InteractionSettings>(component.settings).bit_width);
                 break;
+            case ComponentType::SCREEN: {
+                const auto& settings = std::get<dCircuit::ScreenSettings>(component.settings);
+                output = this->builder.Add_screen(settings.x_bits, settings.y_bits, settings.Get_color_bits());
+                break;
+            }
             case ComponentType::SPLITTER: // These are no nodes. Follow_output goes through them, or nobody reads them
             case ComponentType::MERGER:
             case ComponentType::LAMP:
@@ -227,6 +232,8 @@ namespace sim {
             } else if (component.type == ComponentType::METER) {
                 output_width = std::get<dCircuit::InteractionSettings>(component.settings).bit_width;
                 input_widths = {output_width};
+            } else if (const auto* screen = std::get_if<dCircuit::ScreenSettings>(&component.settings)) {
+                input_widths = {screen->x_bits, screen->y_bits, screen->Get_color_bits(), 1, 1};
             } else {
                 continue;
             }

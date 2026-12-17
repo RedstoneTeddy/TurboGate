@@ -308,6 +308,97 @@ namespace {
     }
 
     // Tests that the user writes for a module: a latch, so the steps depend on each other
+    // The same screen in the editor and in the simulation, with switches at all inputs
+    void Test_screen() {
+        dCircuit::Project project;
+        dCircuit::Module& main = circuit::Add_module(project, "Main");
+        project.main_module = main.id;
+        const ComponentId screen = circuit::Add_component(main, ComponentType::SCREEN, {20, 0}, dCircuit::ScreenSettings{3, 2, dCircuit::ScreenColor::SIMPLE_COLOR, 16});
+        std::vector<ComponentId> switches;
+        for (const int bit_width : {3, 2, 12, 1, 1}) {
+            const std::uint32_t pin = static_cast<std::uint32_t>(switches.size());
+            switches.push_back(circuit::Add_component(main, ComponentType::SWITCH, {0, static_cast<int>(pin) * 4}, dCircuit::InteractionSettings{bit_width}));
+            circuit::Add_wire(project, main, circuit::Output_pin(switches.back()), circuit::Input_pin(screen, pin));
+        }
+
+        sim::Simulation simulation;
+        simulation.Start(project, "");
+        Wait_until("the start", simulation, [&] { return simulation.Is_active(); });
+        const auto find_screen = [&] { return simulation.Get_screen(sim::MAIN_INSTANCE, main.components.at(screen)); };
+        const auto set = [&](std::size_t pin, std::uint64_t value) { simulation.Set_source(*simulation.Get_source(sim::MAIN_INSTANCE, main.components.at(switches[pin])), value); };
+        const auto step = [&] { // Two ticks for the switches and the screen
+            const std::uint64_t tick = simulation.Get_tick();
+            simulation.Step(2);
+            Wait_until("the step", simulation, [&] { return simulation.Get_tick() == tick + 2; });
+        };
+        step();
+        Check("It starts black", find_screen() != nullptr && find_screen()->width == 8 && find_screen()->height == 4 && find_screen()->pixels == std::vector<std::uint32_t>(32, 0));
+        Check("A switch is not a screen", simulation.Get_screen(sim::MAIN_INSTANCE, main.components.at(switches[0])) == nullptr);
+
+        set(0, 5);
+        set(1, 2);
+        set(2, 0xF80);
+        step();
+        Check("Nothing happens without \"set\"", find_screen()->pixels == std::vector<std::uint32_t>(32, 0));
+        set(3, 1);
+        step();
+        std::vector<std::uint32_t> expected(32, 0);
+        expected[2 * 8 + 5] = 0xF80;
+        Check("One pixel", find_screen()->pixels == expected);
+        const std::uint64_t revision = find_screen()->revision;
+        step();
+        Check("The same picture keeps its revision", find_screen()->revision == revision);
+        set(0, 7); // "set" is still on
+        step();
+        expected[2 * 8 + 7] = 0xF80;
+        Check("It draws as long as \"set\" is on", find_screen()->pixels == expected);
+
+        set(3, 0);
+        set(2, 0x00F);
+        set(4, 1);
+        step();
+        Check("Fill", find_screen()->pixels == std::vector<std::uint32_t>(32, 0x00F));
+        set(2, 0x0F0);
+        set(3, 1);
+        step();
+        Check("Fill with another color, and with both", find_screen()->pixels == std::vector<std::uint32_t>(32, 0x0F0));
+        Check_equal("A screen is not a gate", simulation.Get_gate_count(), 0);
+        simulation.Stop();
+
+        simulation.Start(project, "");
+        Wait_until("the second start", simulation, [&] { return simulation.Is_active(); });
+        step();
+        Check("A new start is black again", find_screen()->pixels == std::vector<std::uint32_t>(32, 0));
+    }
+
+    // "Fill" is on from the beginning, and the screen is inside of a module that is used twice
+    void Test_screen_in_module() {
+        dCircuit::Project project;
+        const dCircuit::ModuleId main_id = circuit::Add_module(project, "Main").id;
+        const dCircuit::ModuleId inner_id = circuit::Add_module(project, "Inner").id;
+        project.main_module = main_id;
+        dCircuit::Module& inner = project.modules.at(inner_id);
+        const ComponentId screen = circuit::Add_component(inner, ComponentType::SCREEN, {20, 0}, dCircuit::ScreenSettings{1, 1, dCircuit::ScreenColor::BLACK_WHITE, 4});
+        const ComponentId port = circuit::Add_component(inner, ComponentType::MODULE_INPUT, {}, dCircuit::PortSettings{1, 0}, "White");
+        const ComponentId one = circuit::Add_component(inner, ComponentType::CONSTANT, {0, 8}, dCircuit::ConstantSettings{1, 1});
+        circuit::Add_wire(project, inner, circuit::Output_pin(port), circuit::Input_pin(screen, 2));
+        circuit::Add_wire(project, inner, circuit::Output_pin(one), circuit::Input_pin(screen, 4));
+        dCircuit::Module& main = project.modules.at(main_id);
+        const ComponentId white = circuit::Add_component(main, ComponentType::CONSTANT, {}, dCircuit::ConstantSettings{1, 1});
+        const ComponentId first = circuit::Add_component(main, ComponentType::MODULE, {10, 0}, dCircuit::ModuleSettings{inner_id});
+        const ComponentId second = circuit::Add_component(main, ComponentType::MODULE, {10, 10}, dCircuit::ModuleSettings{inner_id});
+        circuit::Add_wire(project, main, circuit::Output_pin(white), circuit::Input_pin(first, port));
+
+        sim::Simulation simulation;
+        simulation.Start(project, "");
+        Wait_until("the start", simulation, [&] { return simulation.Is_active(); });
+        simulation.Step(1);
+        Wait_until("the step", simulation, [&] { return simulation.Get_tick() == 1; });
+        const auto get_pixels = [&](ComponentId instance) { return simulation.Get_screen(*simulation.Get_child(sim::MAIN_INSTANCE, instance), inner.components.at(screen))->pixels; };
+        Check("The first one is white", get_pixels(first) == std::vector<std::uint32_t>(4, 1));
+        Check("The second one is black", get_pixels(second) == std::vector<std::uint32_t>(4, 0));
+    }
+
     void Test_meters() {
         // Two instances of a module with a meter inside, and one meter in the main module
         dCircuit::Project project;
@@ -610,6 +701,8 @@ std::vector<Test> Get_simulation_tests() {
         {"Simulation: start and stop", Test_start},
         {"Simulation: memory", Test_memory},
         {"Simulation: signal meters", Test_meters},
+        {"Simulation: screen", Test_screen},
+        {"Simulation: screens in modules", Test_screen_in_module},
         {"Tests of a module", Test_module_tests},
         {"Changing the tests of a module", Test_edit_tests},
         {"Instance numbers", Test_instance_numbers},

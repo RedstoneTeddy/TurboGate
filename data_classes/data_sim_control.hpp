@@ -88,6 +88,7 @@ namespace dSim {
         std::vector<std::uint64_t> values; // One per node
         std::vector<MemoryView> memories;  // See CommandWatchMemories
         std::vector<MeterView> meters;     // See CommandWatchMeters
+        std::vector<ScreenImage> screens;  // All of them
         std::uint64_t tick = 0;
         double ticks_per_second = 0.0; // Measured, not the setting
     };

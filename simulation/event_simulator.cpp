@@ -73,6 +73,13 @@ namespace sim {
             this->special_index[this->circuit.delays[i].node] = static_cast<std::uint32_t>(i);
         }
 
+        this->screens.clear();
+        for (const dSim::Screen& screen : this->circuit.screens) {
+            this->special_index[screen.node] = static_cast<std::uint32_t>(this->screens.size());
+            const std::size_t pixel_count = std::size_t{1} << (screen.x_bits + screen.y_bits);
+            this->screens.push_back(dSim::ScreenImage{screen.node, 1 << screen.x_bits, 1 << screen.y_bits, 1, std::vector<std::uint32_t>(pixel_count, 0)});
+        }
+
         this->tick = 0;
         this->evaluation_count = 0;
         this->next_clock_flip = NEVER;
@@ -106,7 +113,8 @@ namespace sim {
         std::size_t queue_size = 0;
         for (std::size_t i = 0; i < node_count; i++) {
             const dSim::NodeIndex index = this->circuit.settle_order.empty() ? static_cast<dSim::NodeIndex>(i) : this->circuit.settle_order[i];
-            if (this->circuit.nodes[index].kind != dSim::NodeKind::SOURCE) {
+            const dSim::NodeKind kind = this->circuit.nodes[index].kind;
+            if (kind != dSim::NodeKind::SOURCE && kind != dSim::NodeKind::SCREEN) { // Screens only draw in real ticks, see below
                 queue[queue_size++] = index;
                 this->is_dirty[index] = 1;
             }
@@ -133,7 +141,8 @@ namespace sim {
             }
             for (std::uint32_t i = 0; i < node.reader_count; i++) {
                 const dSim::Reader& reader = this->circuit.readers[node.first_reader + i];
-                if ((changed_bits & reader.mask) != 0 && !this->is_dirty[reader.node]) {
+                const bool is_screen = this->circuit.nodes[reader.node].kind == dSim::NodeKind::SCREEN;
+                if ((changed_bits & reader.mask) != 0 && !this->is_dirty[reader.node] && !is_screen) {
                     this->is_dirty[reader.node] = 1;
                     queue[(queue_start + queue_size) % node_count] = reader.node;
                     queue_size++;
@@ -153,12 +162,16 @@ namespace sim {
             queue_start = (queue_start + 1) % node_count;
         }
 
-        // Nothing was written until now. If "write" is already on, the RAM has to do it in the first tick.
+        // Nothing was written until now. If "write" is already on, the RAM has to do it in the first tick. The same for screens.
         for (const dSim::MemoryBlock& memory : this->circuit.memories) {
             if (memory.writable && !this->is_dirty[memory.node]) {
                 this->is_dirty[memory.node] = 1;
                 this->dirty_nodes[this->dirty_count++] = memory.node;
             }
+        }
+        for (const dSim::Screen& screen : this->circuit.screens) {
+            this->is_dirty[screen.node] = 1;
+            this->dirty_nodes[this->dirty_count++] = screen.node;
         }
     }
 
@@ -262,6 +275,10 @@ namespace sim {
             }
             return value;
         }
+        if (this->circuit.nodes[node].kind == dSim::NodeKind::SCREEN) {
+            this->Draw_on_screen(node);
+            return 0;
+        }
         // DELAY: remember the new input for later. The output stays the same for now.
         const std::uint64_t change_tick = this->tick + this->circuit.delays[this->special_index[node]].ticks;
         this->delayed_changes.push(DelayedChange{change_tick, Read_pin(part, this->values.data()), node});
@@ -282,6 +299,32 @@ namespace sim {
             }
         }
         return memory.words[address];
+    }
+
+    void EventSimulator::Draw_on_screen(dSim::NodeIndex node) {
+        const std::uint64_t* node_values = this->values.data();
+        const dSim::InputPart* part = this->circuit.inputs.data() + this->circuit.nodes[node].first_input;
+        const std::uint64_t x = Read_pin(part, node_values);
+        const std::uint64_t y = Read_pin(part, node_values);
+        const std::uint32_t color = static_cast<std::uint32_t>(Read_pin(part, node_values));
+        const bool should_set = Read_pin(part, node_values) != 0;
+        const bool should_fill = Read_pin(part, node_values) != 0;
+
+        // If both are on, it is the same as only "fill", because there is only one color
+        dSim::ScreenImage& screen = this->screens[this->special_index[node]];
+        if (should_fill) {
+            const auto first_other = std::find_if(screen.pixels.begin(), screen.pixels.end(), [color](std::uint32_t pixel) { return pixel != color; });
+            if (first_other != screen.pixels.end()) { // Otherwise the whole screen already has this color
+                std::fill(first_other, screen.pixels.end(), color);
+                screen.revision++;
+            }
+        } else if (should_set) {
+            std::uint32_t& pixel = screen.pixels[y * static_cast<std::uint64_t>(screen.width) + x];
+            if (pixel != color) {
+                pixel = color;
+                screen.revision++;
+            }
+        }
     }
 
     void EventSimulator::Set_value(dSim::NodeIndex node, std::uint64_t value) {

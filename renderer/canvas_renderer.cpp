@@ -120,6 +120,12 @@ namespace render {
         }
     }
 
+    void CanvasRenderer::Draw_screen(const ScreenTexture& screen, const Camera& camera, const Framebuffer& target) {
+        this->Use_shader(this->sprite_shader, camera, target);
+        this->sprite_shader.Set_int("uSprites", 0);
+        screen.Draw();
+    }
+
     void CanvasRenderer::Draw_text(const InstanceBuffer& glyphs, const Camera& camera, const Framebuffer& target) {
         this->Use_shader(this->text_shader, camera, target);
         this->text_shader.Set_int("uFont", 0);

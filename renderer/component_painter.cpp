@@ -34,6 +34,9 @@ namespace {
     const render::Color COMMENT_COLOR = {255, 247, 196};
     const render::Color COMMENT_BORDER_COLOR = {205, 186, 110};
 
+    const render::Color DARK_SCREEN_COLOR = {24, 25, 30};
+    const render::Color SCREEN_TEXT_COLOR = {125, 128, 140};
+
     const float PIN_SIZE = 0.5f;
     const float TEXT_SIZE = 1.1f;
     const float PIN_TEXT_SIZE = 0.75f;
@@ -63,6 +66,14 @@ namespace {
 
 
 namespace render {
+
+    ScreenArea Get_screen_area(const dCircuit::Project& project, const Component& screen) {
+        const circuit::ScreenPicture picture = circuit::Get_screen_picture(std::get<dCircuit::ScreenSettings>(screen.settings));
+        const glm::vec2 size = To_vec2(circuit::Get_size(project, screen));
+        const glm::vec2 corner = To_canvas(screen, size, {picture.x, picture.y});
+        const glm::vec2 other_corner = To_canvas(screen, size, {picture.x + picture.width, picture.y + picture.height});
+        return ScreenArea{glm::min(corner, other_corner), glm::abs(corner - other_corner)};
+    }
 
     void ComponentPainter::Add_component(const Component& component, const std::vector<PinInfo>& pins, int instance_number) {
         if (component.type == ComponentType::COMMENT) {
@@ -245,8 +256,22 @@ namespace render {
             this->Add_text(text, corner + size * 0.5f, TEXT_SIZE * 0.9f, TextAlignment::CENTER, TEXT_COLOR, width - 1.0f, component.rotation);
         }
 
+        if (component.type == ComponentType::SCREEN) {
+            this->Add_screen_picture(component);
+        }
         this->Add_pin_names(component, corner, width * 0.5f - 0.8f, pins);
         return title;
+    }
+
+    void ComponentPainter::Add_screen_picture(const Component& screen) {
+        const auto& settings = std::get<dCircuit::ScreenSettings>(screen.settings);
+        const ScreenArea area = Get_screen_area(this->project, screen);
+        this->scene.shapes.push_back(ShapeInstance{area.pos, area.size, 0.0f, 0.0f, DARK_SCREEN_COLOR, DARK_SCREEN_COLOR});
+        const bool is_turned = dCircuit::Is_turned(screen.rotation); // The text too
+        const float width = is_turned ? area.size.y : area.size.x;
+        const float height = is_turned ? area.size.x : area.size.y;
+        const std::string text = std::to_string(settings.Get_width()) + " x " + std::to_string(settings.Get_height());
+        this->Add_text(text, area.pos + area.size * 0.5f, std::min(TEXT_SIZE, height * 0.8f), TextAlignment::CENTER, SCREEN_TEXT_COLOR, width * 0.8f, screen.rotation);
     }
 
     // Inside of the box, next to the pin

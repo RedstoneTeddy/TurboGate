@@ -25,6 +25,7 @@ namespace sim {
         const dSim::MemoryBlock& Get_memory(dSim::NodeIndex node) const override;
         const MeterRecording& Get_meter(dSim::NodeIndex node) const override;
         std::vector<MeterRecording> Take_meters() override { return std::move(this->meters); }
+        const std::vector<dSim::ScreenImage>& Get_screens() const override { return this->screens; }
         std::uint64_t Get_tick() const override { return this->tick; }
         bool Is_settled() const { return this->dirty_count == 0 && this->circuit.clocks.empty() && this->delayed_changes.empty(); } // Nothing can change anymore without Set_source
         const std::vector<dSim::NodeIndex>& Get_unsettled_nodes() const { return this->unsettled_nodes; } // They never stopped changing in the settle phase
@@ -47,14 +48,16 @@ namespace sim {
         void Run_one_tick();
         void Handle_events(); // Clocks and delays whose time has come
         void Flip_clocks();
-        std::uint64_t Evaluate_special(dSim::NodeIndex node); // MEMORY, DELAY and METER
+        std::uint64_t Evaluate_special(dSim::NodeIndex node); // MEMORY, DELAY, METER and SCREEN
         std::uint64_t Evaluate_memory(dSim::NodeIndex node, bool allow_write);
+        void Draw_on_screen(dSim::NodeIndex node);
         void Set_value(dSim::NodeIndex node, std::uint64_t value); // Also puts the readers in the dirty list
 
         dSim::CompiledCircuit circuit;
         std::vector<std::uint64_t> values;       // One per node
-        std::vector<std::uint32_t> special_index; // One per node. MEMORY: index in circuit.memories, DELAY: index in circuit.delays, METER: index in meters
+        std::vector<std::uint32_t> special_index; // One per node. MEMORY: index in circuit.memories, DELAY: index in circuit.delays, METER: index in meters, SCREEN: index in screens
         std::vector<MeterRecording> meters;
+        std::vector<dSim::ScreenImage> screens;
 
         // The dirty list: nodes which have to be evaluated in the next tick
         std::vector<dSim::NodeIndex> dirty_nodes; // Always has space for all nodes

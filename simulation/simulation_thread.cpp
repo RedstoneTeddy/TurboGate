@@ -135,6 +135,7 @@ namespace sim {
         const auto values = this->simulator->Get_values();
         this->shared_snapshot.values.assign(values.begin(), values.end());
         this->Copy_watched_memories(this->shared_snapshot.memories);
+        this->Copy_screens(this->shared_snapshot.screens);
         this->shared_snapshot.meters = Get_meter_views(this->watched_meters, this->simulator->Get_tick(),
             [this](dSim::NodeIndex node) -> const MeterRecording& { return this->simulator->Get_meter(node); });
         this->shared_snapshot.tick = this->simulator->Get_tick();
@@ -198,6 +199,17 @@ namespace sim {
             views[i].node = range.node;
             views[i].first_address = start;
             views[i].words.assign(words.begin() + static_cast<std::ptrdiff_t>(start), words.begin() + static_cast<std::ptrdiff_t>(end));
+        }
+    }
+
+    // "images" still contains the pictures of an older snapshot, so only the ones that are different now have to be copied
+    void SimulationThread::Copy_screens(std::vector<dSim::ScreenImage>& images) const {
+        const std::vector<dSim::ScreenImage>& screens = this->simulator->Get_screens();
+        images.resize(screens.size());
+        for (std::size_t i = 0; i < screens.size(); i++) {
+            if (images[i].revision != screens[i].revision) {
+                images[i] = screens[i];
+            }
         }
     }
 

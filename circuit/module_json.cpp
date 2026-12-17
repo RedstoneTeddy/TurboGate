@@ -94,6 +94,19 @@ namespace {
         json.at("bit_width").get_to(settings.bit_width);
     }
 
+    void Save_settings(Json& json, const dCircuit::ScreenSettings& settings) {
+        json["x_bits"] = settings.x_bits;
+        json["y_bits"] = settings.y_bits;
+        json["color"] = dCircuit::screen_color_names[std::to_underlying(settings.color)];
+        json["size"] = settings.size;
+    }
+    void Load_settings(const Json& json, dCircuit::ScreenSettings& settings) {
+        json.at("x_bits").get_to(settings.x_bits);
+        json.at("y_bits").get_to(settings.y_bits);
+        settings.color = Text_to_enum<dCircuit::ScreenColor>(json.at("color").get<std::string>(), dCircuit::screen_color_names);
+        json.at("size").get_to(settings.size);
+    }
+
     void Save_settings(Json& json, const dCircuit::PortSettings& settings) {
         json["bit_width"] = settings.bit_width;
         json["order"] = settings.order;

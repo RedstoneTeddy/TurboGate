@@ -10,6 +10,7 @@
 #include "../circuit/instances.hpp"
 #include "../editor/actions.hpp"
 #include "../editor/document.hpp"
+#include "../editor/search.hpp"
 #include "../simulation/compiler.hpp"
 #include "../simulation/event_simulator.hpp"
 
@@ -266,11 +267,56 @@ namespace {
         editor.Undo();
         Check("Undo", get_order() == std::vector<ComponentId>{second, third, first});
     }
+
+    void Test_search() {
+        dCircuit::Project project;
+        const dCircuit::ModuleId main = circuit::Add_module(project, "Main").id;
+        const dCircuit::ModuleId alu = circuit::Add_module(project, "ALU").id;
+        project.main_module = main;
+        Module& module = project.modules.at(main);
+        const ComponentId ram = circuit::Add_component(module, ComponentType::RAM, {0, 0}, circuit::Get_default_settings(ComponentType::RAM), "Stack");
+        const ComponentId named = circuit::Add_component(module, ComponentType::SWITCH, {0, 20}, dCircuit::InteractionSettings{1}, "Write to ram");
+        const ComponentId first = circuit::Add_component(module, ComponentType::MODULE, {20, 0}, dCircuit::ModuleSettings{alu});
+        circuit::Add_component(module, ComponentType::MODULE, {40, 0}, dCircuit::ModuleSettings{alu});
+        const ComponentId comment = circuit::Add_component(module, ComponentType::COMMENT, {0, 40}, dCircuit::CommentSettings{}, "Two\nlines \xC3\x84");
+        const ComponentId left = circuit::Add_component(module, ComponentType::NUMBER_DISPLAY, {10, 20}, dCircuit::InteractionSettings{1});
+        const ComponentId right = circuit::Add_component(module, ComponentType::LAMP, {10, 30}, dCircuit::InteractionSettings{1});
+        const dCircuit::WireId wire = circuit::Add_wire(project, module, Output_pin(named), Input_pin(left));
+        const dCircuit::WireId other_wire = circuit::Add_wire(project, module, Output_pin(named), Input_pin(right));
+        module.wires.at(wire).label = "Enable";
+        module.wires.at(other_wire).label = "Enable";
+
+        const auto find = [&](const std::string& text, dCircuit::ModuleId first_module = 0) { return editor::Find_in_project(project, text, first_module); };
+        const auto rams = find("RAM");
+        Check_equal("Results for RAM", rams.size(), 2);
+        Check("Names come before types", rams[0].items.components.contains(named) && rams[1].items.components.contains(ram) && rams[1].name == "Stack");
+        const auto displays = find("number disp");
+        Check("Types are found without the name", displays.size() == 1 && displays[0].items.components.contains(left) && displays[0].name.empty());
+
+        const auto cables = find("enable");
+        Check("All wires of a cable are one result", cables.size() == 1 && cables[0].items.wires == std::unordered_set<dCircuit::WireId>{wire, other_wire} && !cables[0].type);
+
+        const auto modules = find("alu", main);
+        Check_equal("Results for alu", modules.size(), 3);
+        Check("The instances in the current module come first", modules[0].name == "ALU #1" && modules[0].items.components.contains(first) && modules[1].name == "ALU #2");
+        Check("Then the module itself", modules[2].items.Is_empty() && modules[2].module_id == alu);
+        Check("If the module is open, it comes first", find("alu", alu)[0].module_id == alu);
+
+        const auto umlauts = find("lines \xC3\xA4");
+        Check("Comments and umlauts", umlauts.size() == 1 && umlauts[0].items.components.contains(comment) && umlauts[0].name == "Two lines \xC3\x84");
+        Check("Nothing", find("").empty() && find("  ").empty() && find("banana").empty());
+
+        for (int i = 0; i < 600; i++) {
+            circuit::Add_component(module, ComponentType::XOR, {i * 10, 100}, circuit::Get_default_settings(ComponentType::XOR));
+        }
+        Check_equal("Not more than the limit", find("xor").size(), editor::MAX_SEARCH_RESULTS);
+    }
 }
 
 
 std::vector<Test> Get_own_module_tests() {
     return {
+        {"Searching in the project", Test_search},
         {"16-bit ALU out of own modules", Test_alu},
         {"Deleting modules", Test_delete_module},
         {"Sorting the pins of a module", Test_sort_pins}

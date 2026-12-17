@@ -5,6 +5,7 @@
 #include "canvas_mesh.hpp"
 #include "canvas_types.hpp"
 #include "font.hpp"
+#include "screen_texture.hpp"
 #include "shader.hpp"
 #include "sprites.hpp"
 
@@ -45,6 +46,7 @@ namespace render {
         void Draw_groups(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target); // Before all other things, because they are behind them
         // With "signals", wires and pins have the color of their value
         void Draw_mesh(const CanvasMesh& mesh, const Camera& camera, const Framebuffer& target, const SignalColors* signals = nullptr);
+        void Draw_screen(const ScreenTexture& screen, const Camera& camera, const Framebuffer& target); // After the mesh with its component
         void End();
         const Font& Get_font() const { return this->font; }
 

@@ -1,5 +1,7 @@
 #include "property_rows.hpp"
 
+#include <limits>
+
 #include "imgui/imgui.h"
 
 #include "widgets.hpp"
@@ -37,9 +39,31 @@ namespace ui {
 
     bool Number_row(const char* name, std::uint64_t& value) {
         Begin_row(name);
-        const std::uint64_t step = 1;
-        ImGui::InputScalar((std::string("##") + name).c_str(), ImGuiDataType_U64, &value, &step);
-        return ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::PushID(name);
+        ImGui::BeginGroup(); // So the caller can add one tooltip for everything
+        const float button_size = ImGui::GetFrameHeight();
+        const float space = ImGui::GetStyle().ItemInnerSpacing.x;
+        ImGui::SetNextItemWidth(-2.0f * (button_size + space));
+        std::string text = std::to_string(value); // While the user is typing, ImGui remembers the text itself
+        std::string error;
+        if (Input_text("##value", text, ImGuiInputTextFlags_AutoSelectAll)) {
+            value = Text_to_value(text, 64, error).value_or(value);
+        }
+        bool has_changed = ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SameLine(0.0f, space);
+        if (ImGui::Button("-", ImVec2(button_size, 0.0f)) && value > 0) {
+            value--;
+            has_changed = true;
+        }
+        ImGui::SameLine(0.0f, space);
+        if (ImGui::Button("+", ImVec2(button_size, 0.0f)) && value < std::numeric_limits<std::uint64_t>::max()) {
+            value++;
+            has_changed = true;
+        }
+        Error_text(error);
+        ImGui::EndGroup();
+        ImGui::PopID();
+        return has_changed;
     }
 
     bool Input_row(const char* name, std::string& value) {

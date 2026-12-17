@@ -26,6 +26,9 @@ namespace dCircuit {
     const int MAX_DELAY = 1000000; // Ticks
     const int MIN_GROUP_SIZE = 4;  // Grid units
     const int MAX_GROUP_SIZE = 100000;
+    const int MAX_SCREEN_BITS = 10; // For each direction, so up to 1024 x 1024 pixels
+    const int MIN_SCREEN_SIZE = 2;  // Grid units
+    const int MAX_SCREEN_SIZE = 1000;
 
     enum class ComponentType : std::uint8_t {
         // Gates
@@ -52,6 +55,7 @@ namespace dCircuit {
         LAMP,
         NUMBER_DISPLAY,
         METER, // Records when its input changes, to look at it later
+        SCREEN, // Many pixels, which keep their color until they get a new one
         // Modules
         MODULE_INPUT,  // A pin on the left border of this module
         MODULE_OUTPUT, // A pin on the right border of this module
@@ -68,7 +72,7 @@ namespace dCircuit {
         "SPLITTER", "MERGER",
         "CONSTANT", "CLOCK",
         "RAM", "ROM",
-        "SWITCH", "BUTTON", "LAMP", "NUMBER_DISPLAY", "METER",
+        "SWITCH", "BUTTON", "LAMP", "NUMBER_DISPLAY", "METER", "SCREEN",
         "MODULE_INPUT", "MODULE_OUTPUT", "MODULE",
         "GROUP", "COMMENT"
     };
@@ -87,6 +91,20 @@ namespace dCircuit {
         "red", "dark red", "orange", "peach", "yellow", "brown", "olive", "lime",
         "teal", "turquoise", "sky", "blue", "navy", "purple", "pink", "magenta"
     };
+
+    enum class ScreenColor : std::uint8_t {
+        BLACK_WHITE,
+        GRAYSCALE,
+        SIMPLE_COLOR, // RGB with 4 bits each, red is in the highest bits
+        TRUE_COLOR,   // RGB with 8 bits each, red is in the highest bits
+        COUNT
+    };
+
+    // These two need (!) to line up with ScreenColor
+    constexpr std::array<std::string_view, std::to_underlying(ScreenColor::COUNT)> screen_color_names = {
+        "black and white", "grayscale", "simple color", "true color"
+    };
+    constexpr std::array<int, std::to_underlying(ScreenColor::COUNT)> screen_color_bits = {1, 8, 12, 24};
 
     enum class PinDirection : std::uint8_t {
         INPUT,
@@ -152,6 +170,17 @@ namespace dCircuit {
         bool operator==(const InteractionSettings& other) const = default;
     };
 
+    struct ScreenSettings {
+        int x_bits = 6; // 6 = 64 pixels
+        int y_bits = 6;
+        ScreenColor color = ScreenColor::BLACK_WHITE;
+        int size = 16;  // How long the longer side of the picture is on the canvas, in grid units. The pixels are always squares
+        int Get_width() const { return 1 << this->x_bits; } // In pixels
+        int Get_height() const { return 1 << this->y_bits; }
+        int Get_color_bits() const { return screen_color_bits[std::to_underlying(this->color)]; }
+        bool operator==(const ScreenSettings& other) const = default;
+    };
+
     struct PortSettings { // MODULE_INPUT and MODULE_OUTPUT, the name is the label of the component
         int bit_width = 1;
         int order = 0; // Position on the border of the module, from top to bottom
@@ -176,7 +205,7 @@ namespace dCircuit {
 
     using ComponentSettings = std::variant<
         GateSettings, CableSettings, ConstantSettings, ClockSettings,
-        MemorySettings, InteractionSettings, PortSettings, ModuleSettings, GroupSettings, CommentSettings
+        MemorySettings, InteractionSettings, ScreenSettings, PortSettings, ModuleSettings, GroupSettings, CommentSettings
     >;
 
     struct Component {

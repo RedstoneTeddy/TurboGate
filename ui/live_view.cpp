@@ -210,7 +210,8 @@ namespace ui {
         }
         if (pin) {
             const std::string value = Format_value(simulation.Read(simulation.Get_signal(*this->instance, *pin)), pin->bit_width);
-            ImGui::SetTooltip("%s%s%s", pin->name.c_str(), pin->name.empty() ? "" : ":\n", value.c_str());
+            const std::string bits = Format_count(static_cast<std::size_t>(pin->bit_width), "bit");
+            ImGui::SetTooltip("%s%s%s\n%s", pin->name.c_str(), pin->name.empty() ? "" : ": ", bits.c_str(), value.c_str());
         }
     }
 
@@ -245,7 +246,8 @@ namespace ui {
 
 
     // Drawing
-    void LiveView::Update_colors(sim::Simulation& simulation, const dEditor::Geometry& geometry, const std::vector<render::SceneSignal>& scene_signals) {
+    void LiveView::Update_colors(sim::Simulation& simulation, const dCircuit::Project& project, const dEditor::Geometry& geometry,
+                                 const std::vector<render::SceneSignal>& scene_signals) {
         if (!this->is_prepared) { // Following all cables takes a moment, so it is only done once
             this->is_prepared = true;
             this->seen_values_revision = 0;
@@ -254,11 +256,15 @@ namespace ui {
                 this->signals.push_back(LiveSignal{simulation.Get_signal(*this->instance, signal.pin), signal.pin.bit_width > 1 && !signal.has_cable_color});
             }
             this->items.clear();
+            this->screens.clear();
             for (const dEditor::ComponentShape& shape : geometry.components) {
                 const dCircuit::Component& component = this->module->components.at(shape.id);
                 if (const auto pin = Get_value_pin(component)) {
                     const render::LiveComponent live = {&component, render::To_vec2(shape.min), render::To_vec2(shape.max - shape.min), 0, pin->bit_width};
                     this->items.push_back(LiveItem{live, simulation.Get_signal(*this->instance, *pin)});
+                } else if (const auto* screen = std::get_if<dCircuit::ScreenSettings>(&component.settings)) {
+                    const render::ScreenArea area = render::Get_screen_area(project, component);
+                    this->screens.push_back(LiveScreen{&component, area, std::make_unique<render::ScreenTexture>(area, component.rotation, screen->color)});
                 }
             }
         }
@@ -280,16 +286,26 @@ namespace ui {
         const glm::vec2 half_size = glm::vec2(target.Get_width(), target.Get_height()) * static_cast<float>(0.5 / camera.zoom);
         const glm::vec2 min = glm::vec2(camera.center) - half_size;
         const glm::vec2 max = glm::vec2(camera.center) + half_size;
+        const auto is_visible = [&min, &max](const glm::vec2& pos, const glm::vec2& size) {
+            return pos.x + size.x > min.x && pos.y + size.y > min.y && pos.x < max.x && pos.y < max.y;
+        };
         std::vector<render::LiveComponent> visible_components;
         for (const LiveItem& item : this->items) {
             render::LiveComponent component = item.component;
-            const glm::vec2 end = component.pos + component.size;
-            if (end.x > min.x && end.y > min.y && component.pos.x < max.x && component.pos.y < max.y) {
+            if (is_visible(component.pos, component.size)) {
                 component.value = simulation.Read(item.signal);
                 visible_components.push_back(component);
             }
         }
         this->items_mesh.Upload(render::Build_live_scene(visible_components, renderer.Get_font()));
         renderer.Draw_mesh(this->items_mesh, camera, target);
+
+        for (const LiveScreen& screen : this->screens) {
+            const dSim::ScreenImage* image = simulation.Get_screen(*this->instance, *screen.component);
+            if (image != nullptr && is_visible(screen.area.pos, screen.area.size)) {
+                screen.texture->Update(*image);
+                renderer.Draw_screen(*screen.texture, camera, target);
+            }
+        }
     }
 }

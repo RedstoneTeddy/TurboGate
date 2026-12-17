@@ -114,7 +114,7 @@ namespace sim {
 
     std::size_t Count_gates(const dSim::CompiledCircuit& circuit) {
         return static_cast<std::size_t>(std::count_if(circuit.nodes.begin(), circuit.nodes.end(), [](const dSim::Node& node) {
-            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY && node.kind != dSim::NodeKind::METER;
+            return node.kind == dSim::NodeKind::AND || node.kind == dSim::NodeKind::OR || node.kind == dSim::NodeKind::XOR || node.kind == dSim::NodeKind::DELAY;
         }));
     }
 
@@ -185,6 +185,15 @@ namespace sim {
         return this->Finish_node(node, bit_width, inputs);
     }
 
+    Signal CircuitBuilder::Add_screen(int x_bits, int y_bits, int color_bits, const std::vector<Signal>& inputs) {
+        if (std::min(x_bits, y_bits) < 1 || std::max(x_bits, y_bits) > dSim::MAX_SCREEN_BITS || color_bits < 1 || color_bits > 32) {
+            throw std::invalid_argument("Invalid screen: " + std::to_string(x_bits) + ", " + std::to_string(y_bits) + " and " + std::to_string(color_bits) + " bits");
+        }
+        const dSim::NodeIndex node = this->Add_node(dSim::NodeKind::SCREEN, false, 1, 0);
+        this->circuit.screens.push_back(dSim::Screen{node, x_bits, y_bits, color_bits});
+        return this->Finish_node(node, 1, inputs);
+    }
+
     Signal CircuitBuilder::Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words) {
         if (address_bits < 1 || address_bits > dSim::MAX_ADDRESS_BITS) {
             throw std::invalid_argument("Invalid number of address bits: " + std::to_string(address_bits));
@@ -225,7 +234,7 @@ namespace sim {
         const dSim::NodeIndex node = output.parts.at(0).node;
         const dSim::NodeKind kind = this->circuit.nodes[node].kind;
         if (output.parts.size() != 1 || kind == dSim::NodeKind::SOURCE) {
-            throw std::invalid_argument("Connect: this is not the output of a gate, delay, meter or memory");
+            throw std::invalid_argument("Connect: this is not the output of a gate, delay, meter, screen or memory");
         }
 
         // Which width does every input need?
@@ -238,6 +247,9 @@ namespace sim {
             if (memory->writable) {
                 widths.insert(widths.end(), {memory->data_bits, 1});
             }
+        } else if (kind == dSim::NodeKind::SCREEN) {
+            const auto screen = std::find_if(this->circuit.screens.begin(), this->circuit.screens.end(), [node](const dSim::Screen& other) { return other.node == node; });
+            widths = {screen->x_bits, screen->y_bits, screen->color_bits, 1, 1};
         } else if (kind == dSim::NodeKind::DELAY || kind == dSim::NodeKind::METER) {
             widths = {output.Get_width()};
         }

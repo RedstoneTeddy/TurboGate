@@ -93,6 +93,10 @@ namespace sim {
         for (NodeIndex& meter : result.meters) {
             meter = new_numbers[meter];
         }
+        result.screens = std::move(circuit.screens);
+        for (dSim::Screen& screen : result.screens) {
+            screen.node = new_numbers[screen.node];
+        }
         result.settle_order = std::move(circuit.settle_order);
         if (result.settle_order.empty()) { // It was the order of the old numbers
             result.settle_order = new_numbers;

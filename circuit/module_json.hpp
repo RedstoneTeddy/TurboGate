@@ -15,7 +15,8 @@ namespace circuit {
     //   3: modules can have tests
     //   4: groups
     //   5: comments
-    inline constexpr int FORMAT_VERSION = 5;
+    //   6: screens
+    inline constexpr int FORMAT_VERSION = 6;
 
     // Throws std::runtime_error if this program does not know the format of the file. Returns the version
     int Check_version(const nlohmann::ordered_json& json);

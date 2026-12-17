@@ -57,6 +57,13 @@ namespace render {
 
 
 
+    void Describe_sprites(InstanceBuffer& buffer) {
+        buffer.Add_floats(2, offsetof(SpriteInstance, pos));
+        buffer.Add_floats(2, offsetof(SpriteInstance, size));
+        buffer.Add_uint(offsetof(SpriteInstance, sprite));
+        buffer.Add_uint(offsetof(SpriteInstance, rotation));
+    }
+
     CanvasMesh::CanvasMesh()
         : groups(sizeof(ShapeInstance)), group_titles(sizeof(GlyphInstance)), lines(sizeof(LineInstance)), shapes(sizeof(ShapeInstance)), sprites(sizeof(SpriteInstance)),
           pins(sizeof(ShapeInstance)), glyphs(sizeof(GlyphInstance)) {
@@ -77,10 +84,7 @@ namespace render {
             buffer->Add_uint(offsetof(ShapeInstance, signal));
         }
 
-        this->sprites.Add_floats(2, offsetof(SpriteInstance, pos));
-        this->sprites.Add_floats(2, offsetof(SpriteInstance, size));
-        this->sprites.Add_uint(offsetof(SpriteInstance, sprite));
-        this->sprites.Add_uint(offsetof(SpriteInstance, rotation));
+        Describe_sprites(this->sprites);
 
         for (InstanceBuffer* buffer : {&this->group_titles, &this->glyphs}) {
             buffer->Add_floats(2, offsetof(GlyphInstance, pos));

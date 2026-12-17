@@ -13,6 +13,6 @@ namespace ui {
 
     // These return true when the user is done, and not after every letter
     bool Number_row(const char* name, int& value);
-    bool Number_row(const char* name, std::uint64_t& value);
+    bool Number_row(const char* name, std::uint64_t& value); // Also understands 0xFF and 0b101
     bool Input_row(const char* name, std::string& value);
 }

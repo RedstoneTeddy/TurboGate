@@ -18,6 +18,7 @@
 #include "problems_panel.hpp"
 #include "project_files.hpp"
 #include "properties_panel.hpp"
+#include "search_popup.hpp"
 #include "settings.hpp"
 #include "simulation_controls.hpp"
 #include "status_message.hpp"
@@ -65,6 +66,7 @@ namespace ui {
         editor::ModuleEditor* Get_current_editor();
         void Show_project(); // After another project was opened
         void Show_problem(const dCircuit::Problem& problem);
+        void Show_items(dCircuit::ModuleId module_id, const dEditor::Selection& items); // Opens the module, selects them and moves the camera there
         void Open_instance(sim::InstanceIndex instance, std::optional<sim::InstanceIndex> last_instance); // Shows the inside of a module while the simulation is active
         void Start_floating(const dEditor::Fragment& fragment);
         void Copy(bool delete_original);
@@ -89,6 +91,7 @@ namespace ui {
         TestsPanel tests;
         MemoryPanel memories;
         MetersPanel meters;
+        SearchPopup search_popup;
 
         std::vector<std::unique_ptr<CanvasTab>> tabs;
         dCircuit::ModuleId current_module = 0;
@@ -96,6 +99,7 @@ namespace ui {
         bool was_full_window = false;          // In the last frame
         bool is_dragging_from_library = false; // The mouse button is still down
 
+        std::string library_search;
         bool show_settings = false;
     };
 }

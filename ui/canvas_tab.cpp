@@ -23,6 +23,7 @@ namespace {
     const render::Color SELECTION_FILL = {45, 125, 245, 45};
     const render::Color SELECTED_WIRE_COLOR = {45, 125, 245, 120};
     const render::Color BOX_FILL = {45, 125, 245, 25};
+    const float PIN_TOOLTIP_DELAY = 0.5f; // Seconds
 
     void Add_path(render::CanvasScene& scene, const std::vector<GridPos>& path, float thickness, const render::Color& color) {
         for (std::size_t i = 0; i + 1 < path.size(); i++) {
@@ -208,7 +209,7 @@ namespace ui {
         this->Update_meshes(document, module_editor, renderer.Get_font());
         this->Update_camera(module_editor);
         if (is_live) {
-            this->live_view.Update_colors(simulation, module_editor.Get_geometry(), this->scene_signals);
+            this->live_view.Update_colors(simulation, document.Get_project(), module_editor.Get_geometry(), this->scene_signals);
         }
         this->Draw_meshes(module_editor, simulation, renderer, show_grid, is_live);
 
@@ -218,6 +219,24 @@ namespace ui {
         );
         if (this->is_hovered && module_editor.Get_mode() == Mode::WIRE && !module_editor.Get_wire_draft().error.empty()) {
             ImGui::SetTooltip("%s", module_editor.Get_wire_draft().error.c_str());
+        } else if (can_edit) { // While simulating, the live view shows the value of the pin
+            this->Draw_pin_tooltip(module_editor);
+        }
+    }
+
+    // How many bits a pin has, if the mouse stays on it for a moment
+    void CanvasTab::Draw_pin_tooltip(const editor::ModuleEditor& module_editor) {
+        const auto& pin = module_editor.Get_hovered_pin();
+        const bool can_show = this->is_hovered && pin && (module_editor.Get_mode() == Mode::IDLE || module_editor.Get_mode() == Mode::WIRE);
+        if (!can_show || this->tooltip_pin != pin->ref) { // Another pin, so start to wait again
+            this->tooltip_pin = can_show ? std::optional(pin->ref) : std::nullopt;
+            this->tooltip_time = 0.0f;
+            return;
+        }
+        this->tooltip_time += ImGui::GetIO().DeltaTime;
+        if (this->tooltip_time >= PIN_TOOLTIP_DELAY) {
+            const std::string bits = Format_count(static_cast<std::size_t>(pin->bit_width), "bit");
+            ImGui::SetTooltip("%s%s%s", pin->name.c_str(), pin->name.empty() ? "" : ": ", bits.c_str());
         }
     }
 

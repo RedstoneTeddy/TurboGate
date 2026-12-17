@@ -14,6 +14,7 @@ namespace dSim {
     const int MAX_BIT_WIDTH = 64;
     const int MAX_ADDRESS_BITS = 24;
     const int MAX_DELAY = 1000000;
+    const int MAX_SCREEN_BITS = 10; // For each direction
 
     enum class NodeKind : std::uint8_t {
         AND,
@@ -22,6 +23,7 @@ namespace dSim {
         MEMORY,
         DELAY,  // Output = input, but more than 1 tick later
         METER,  // Records every change of its input. Its value is the last one it has recorded
+        SCREEN, // Its value is always 0, the pixels are in a ScreenImage
         SOURCE, // Constant, clock, switch, button: never evaluated, only set from outside
         COUNT
     };
@@ -74,6 +76,21 @@ namespace dSim {
         std::uint64_t ticks = 2;
     };
 
+    struct Screen { // Input pins: x, y, color, set (this pixel), fill (all pixels)
+        NodeIndex node = ZERO_NODE;
+        int x_bits = 6;
+        int y_bits = 6;
+        int color_bits = 1;
+    };
+
+    struct ScreenImage { // What a screen shows right now
+        NodeIndex node = ZERO_NODE;
+        int width = 0;
+        int height = 0;
+        std::uint64_t revision = 0;        // Changes with every new picture. The first one is 1
+        std::vector<std::uint32_t> pixels; // The number from the color input. Row after row, starting at the top left
+    };
+
     struct CompiledCircuit {
         std::vector<Node> nodes;
         std::vector<std::uint64_t> start_values; // One per node
@@ -83,6 +100,7 @@ namespace dSim {
         std::vector<Clock> clocks;
         std::vector<Delay> delays;
         std::vector<NodeIndex> meters;
+        std::vector<Screen> screens;
         std::vector<NodeIndex> settle_order; // Which node is the first one in the settle phase. Empty = like in "nodes"
     };
 

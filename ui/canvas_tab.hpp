@@ -51,6 +51,7 @@ namespace ui {
         void Handle_editing(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach);
         bool Handle_double_click(editor::ModuleEditor& module_editor, const dEditor::Point& mouse);
         void Handle_right_click(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach);
+        void Draw_pin_tooltip(const editor::ModuleEditor& module_editor);
         void Update_meshes(editor::Document& document, editor::ModuleEditor& module_editor, const render::Font& font);
         void Update_camera(editor::ModuleEditor& module_editor);
         void Draw_meshes(const editor::ModuleEditor& module_editor, const sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, bool is_live);
@@ -78,6 +79,9 @@ namespace ui {
         LiveView live_view;
         std::optional<sim::InstanceIndex> requested_instance;
         std::optional<dCircuit::ComponentId> requested_memory;
+
+        std::optional<dCircuit::PinRef> tooltip_pin; // The mouse is on this pin...
+        float tooltip_time = 0.0f;                   // ...for this many seconds
 
         ContextMenu context_menu;
         dCircuit::ModuleId double_clicked_module = 0;

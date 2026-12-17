@@ -127,6 +127,10 @@ namespace {
             {ComponentType::LAMP, InteractionSettings{65}, "bit width is 65"},
             {ComponentType::METER, InteractionSettings{0}, "bit width is 0"},
             {ComponentType::BUTTON, InteractionSettings{2}, "always has 1 bit"},
+            {ComponentType::SCREEN, dCircuit::ScreenSettings{1, dCircuit::MAX_SCREEN_BITS, dCircuit::ScreenColor::TRUE_COLOR, dCircuit::MIN_SCREEN_SIZE}, ""},
+            {ComponentType::SCREEN, dCircuit::ScreenSettings{0, 6, dCircuit::ScreenColor::TRUE_COLOR, 16}, "x bits is 0"},
+            {ComponentType::SCREEN, dCircuit::ScreenSettings{6, dCircuit::MAX_SCREEN_BITS + 1, dCircuit::ScreenColor::TRUE_COLOR, 16}, "y bits"},
+            {ComponentType::SCREEN, dCircuit::ScreenSettings{6, 6, dCircuit::ScreenColor::TRUE_COLOR, dCircuit::MIN_SCREEN_SIZE - 1}, "The size"},
             {ComponentType::MODULE_INPUT, PortSettings{0, 0}, "bit width is 0"},
             {ComponentType::MODULE_OUTPUT, PortSettings{8, -5}, ""},
             {ComponentType::GROUP, GroupSettings{MIN_GROUP_SIZE, MIN_GROUP_SIZE, CableColor::NONE}, ""},
@@ -158,6 +162,8 @@ namespace {
         }
         components.emplace_back(ComponentType::MODULE, dCircuit::ModuleSettings{inner.id});
         components.emplace_back(ComponentType::SPLITTER, dCircuit::CableSettings{{1, 2, 3, 4, 5, 6}});
+        components.emplace_back(ComponentType::SCREEN, dCircuit::ScreenSettings{8, 3, dCircuit::ScreenColor::GRAYSCALE, 2}); // Very small
+        components.emplace_back(ComponentType::SCREEN, dCircuit::ScreenSettings{1, 10, dCircuit::ScreenColor::TRUE_COLOR, 100});
         for (int input_count = 2; input_count <= dCircuit::MAX_INPUT_COUNT; input_count++) {
             components.emplace_back(ComponentType::NOR, dCircuit::GateSettings{8, input_count});
         }

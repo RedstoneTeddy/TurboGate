@@ -1,13 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "../data_classes/data_editor.hpp"
 #include "../renderer/canvas_renderer.hpp"
+#include "../renderer/component_painter.hpp"
 #include "../renderer/live_scene.hpp"
+#include "../renderer/screen_texture.hpp"
 #include "../simulation/simulation.hpp"
 
 namespace ui {
@@ -26,7 +29,8 @@ namespace ui {
         std::optional<sim::InstanceIndex> Draw_path(const sim::Simulation& simulation, const dCircuit::Project& project); // Returns what the user clicked
         void Handle_mouse(sim::Simulation& simulation, const dEditor::Geometry& geometry, const dEditor::Point& mouse, double reach, bool is_hovered);
         void Draw_popup(sim::Simulation& simulation); // To type the value of a switch with more than 1 bit
-        void Update_colors(sim::Simulation& simulation, const dEditor::Geometry& geometry, const std::vector<render::SceneSignal>& scene_signals);
+        void Update_colors(sim::Simulation& simulation, const dCircuit::Project& project, const dEditor::Geometry& geometry,
+                           const std::vector<render::SceneSignal>& scene_signals);
         void Draw(const sim::Simulation& simulation, render::CanvasRenderer& renderer, const render::CanvasMesh& circuit_mesh,
                   const render::Camera& camera, const render::Framebuffer& target);
 
@@ -44,6 +48,12 @@ namespace ui {
         struct LiveItem {
             render::LiveComponent component;
             sim::Signal signal;
+        };
+
+        struct LiveScreen {
+            const dCircuit::Component* component = nullptr;
+            render::ScreenArea area;
+            std::unique_ptr<render::ScreenTexture> texture;
         };
 
         void Draw_tooltip(sim::Simulation& simulation, const dEditor::Geometry& geometry, const dEditor::Point& mouse, double reach);
@@ -68,6 +78,7 @@ namespace ui {
         std::vector<render::Color> colors;
         render::SignalColors signal_colors;
         std::vector<LiveItem> items; // Switches, lamps...
+        std::vector<LiveScreen> screens;
         render::CanvasMesh items_mesh;
 
         std::optional<sim::InstanceIndex> double_clicked_instance;

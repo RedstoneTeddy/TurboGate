@@ -361,6 +361,8 @@ namespace ui {
             this->show_settings = !this->show_settings;
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_N)) {
             this->project_files.Ask_for_new_project();
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_F)) {
+            this->search_popup.Open();
         }
 
         CanvasTab* tab = this->Get_current_tab();
@@ -437,6 +439,9 @@ namespace ui {
             CanvasTab* tab = this->Get_current_tab();
             if (ImGui::MenuItem("Show Whole Circuit", "F", false, tab != nullptr)) {
                 tab->Fit_to_view();
+            }
+            if (ImGui::MenuItem("Find...", "Ctrl+F")) {
+                this->search_popup.Open();
             }
             ImGui::MenuItem("Grid", nullptr, &this->settings.show_grid);
             ImGui::EndMenu();
@@ -521,10 +526,11 @@ namespace ui {
 
     // Panels
     void UserInterface::Handle_library() {
-        const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->document.Get_unused_modules(), this->current_module, this->simulation.Can_edit());
+        const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->document.Get_unused_modules(), this->current_module,
+                                                  this->simulation.Can_edit(), this->library_search);
         if (action.new_component) {
             this->Start_floating(*action.new_component);
-            this->is_dragging_from_library = true;
+            this->is_dragging_from_library = ImGui::IsMouseDown(ImGuiMouseButton_Left); // It can also be taken with the keyboard
         }
         if (action.open_module != 0) {
             this->Open_module(action.open_module);
@@ -546,8 +552,12 @@ namespace ui {
             selection.components.insert(problem.component);
             selection.components.insert(problem.more_components.begin(), problem.more_components.end());
         }
-        this->Open_module(problem.module_id);
-        this->document.Get_editor(problem.module_id).Select(selection);
+        this->Show_items(problem.module_id, selection);
+    }
+
+    void UserInterface::Show_items(dCircuit::ModuleId module_id, const dEditor::Selection& items) {
+        this->Open_module(module_id);
+        this->document.Get_editor(module_id).Select(items);
         this->Get_current_tab()->Show_selection();
     }
 
@@ -575,6 +585,9 @@ namespace ui {
         this->project_files.Draw_popups();
         this->memory_files.Draw_popup();
         this->module_popups.Draw();
+        if (const auto result = this->search_popup.Draw(this->document, this->current_module)) {
+            this->Show_items(result->module_id, result->items);
+        }
     }
 
     void UserInterface::Draw_settings_window() {

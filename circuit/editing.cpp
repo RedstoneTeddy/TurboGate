@@ -38,6 +38,8 @@ namespace circuit {
             case ComponentType::NUMBER_DISPLAY:
             case ComponentType::METER:
                 return dCircuit::InteractionSettings{};
+            case ComponentType::SCREEN:
+                return dCircuit::ScreenSettings{};
             case ComponentType::MODULE_INPUT:
             case ComponentType::MODULE_OUTPUT:
                 return dCircuit::PortSettings{};

@@ -40,6 +40,8 @@ namespace render {
         GLsizei instance_count = 0;
     };
 
+    void Describe_sprites(InstanceBuffer& buffer); // For a buffer of SpriteInstances
+
     /**
      * @brief A CanvasScene on the GPU.
      */

@@ -64,6 +64,9 @@ namespace sim {
         const dSim::MemoryView* Get_memory_view(dSim::NodeIndex node) const; // nullptr = not watched, or not there yet
         dSim::MemoryBlock Copy_memory(dSim::NodeIndex node) const;           // Everything. Waits for the simulation, usually a few ms
 
+        // What a screen shows. nullptr = not a screen, or not there yet
+        const dSim::ScreenImage* Get_screen(InstanceIndex instance, const dCircuit::Component& component) const;
+
         // Signal meters. The recordings are still there after the simulation was stopped, until the next start.
         const std::vector<MeterInfo>& Get_meters() const { return this->meters; }
         std::uint64_t Get_recorded_ticks() const { return this->Is_active() ? this->snapshot.tick : this->recorded_ticks; } // Everything before this tick is known

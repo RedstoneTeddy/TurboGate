@@ -1,8 +1,10 @@
 #include "properties_panel.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <numeric>
+#include <utility>
 #include <vector>
 
 #include "imgui/imgui.h"
@@ -21,6 +23,11 @@ using dCircuit::ComponentType;
 
 // "Library-private" functions
 namespace {
+    // This needs (!) to line up with dCircuit::ScreenColor
+    constexpr std::array<const char*, std::to_underlying(dCircuit::ScreenColor::COUNT)> screen_color_texts = {
+        "Black and white (1 bit)", "Grayscale (8 bits)", "Simple color (12 bits)", "True color (24 bits)"
+    };
+
     const char* const EQUAL_PARTS_POPUP = "equal_parts";
 
     // "Bit 3" or "Bits 4-7"
@@ -181,6 +188,10 @@ namespace ui {
         } else if (auto* constant = std::get_if<dCircuit::ConstantSettings>(&this->component.settings)) {
             has_changed |= Number_row("Bit width", constant->bit_width);
             has_changed |= Number_row("Value", constant->value);
+            if (!ImGui::IsItemActive()) { // While typing it would cover the error message
+                ImGui::SetItemTooltip("You can also type it as 0xABC or 0b101");
+            }
+            Text_row("Hex", std::format("0x{:X}", constant->value));
         } else if (auto* clock = std::get_if<dCircuit::ClockSettings>(&this->component.settings)) {
             has_changed |= Number_row("Half period", clock->half_period);
             ImGui::SetItemTooltip("Ticks between two flips. Every gate needs 1 tick.");
@@ -193,6 +204,8 @@ namespace ui {
                     ImGui::SetItemTooltip("1 = a normal switch, on or off.\nMore = a number for a wide cable. Click on it in the simulation to type the number.");
                 }
             }
+        } else if (auto* screen = std::get_if<dCircuit::ScreenSettings>(&this->component.settings)) {
+            has_changed |= this->Draw_screen(*screen);
         } else if (auto* port = std::get_if<dCircuit::PortSettings>(&this->component.settings)) {
             has_changed |= Number_row("Bit width", port->bit_width);
         } else if (auto* group = std::get_if<dCircuit::GroupSettings>(&this->component.settings)) {
@@ -279,6 +292,30 @@ namespace ui {
         ImGui::SameLine();
         ImGui::TextDisabled("= %s%s", Format_count(static_cast<std::size_t>(new_total), "bit").c_str(), new_total > dCircuit::MAX_BIT_WIDTH ? ", too many" : "");
         ImGui::EndPopup();
+        return has_changed;
+    }
+
+    bool PropertiesPanel::Draw_screen(dCircuit::ScreenSettings& screen) const {
+        bool has_changed = Number_row("x bits", screen.x_bits);
+        ImGui::SetItemTooltip("6 = 64 pixels from left to right, 8 = 256 pixels...");
+        has_changed |= Number_row("y bits", screen.y_bits);
+        ImGui::SetItemTooltip("6 = 64 pixels from top to bottom, 8 = 256 pixels...");
+        const bool is_valid = circuit::Check_settings(this->component).empty(); // Not while the user is typing nonsense
+        Text_row("Pixels", is_valid ? std::format("{} x {}", screen.Get_width(), screen.Get_height()) : "-");
+
+        Begin_row("Colors");
+        if (ImGui::BeginCombo("##colors", screen_color_texts[std::to_underlying(screen.color)])) {
+            for (std::size_t i = 0; i < screen_color_texts.size(); i++) {
+                if (ImGui::Selectable(screen_color_texts[i], i == std::to_underlying(screen.color))) {
+                    screen.color = static_cast<dCircuit::ScreenColor>(i);
+                    has_changed = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Black and white: 0 = black, 1 = white\nGrayscale: 0 = black, 255 = white\nSimple color: 0xRGB\nTrue color: 0xRRGGBB");
+        has_changed |= Number_row("Size", screen.size);
+        ImGui::SetItemTooltip("How big the picture is on the canvas: the length of its longer side, in small squares of the grid");
         return has_changed;
     }
 

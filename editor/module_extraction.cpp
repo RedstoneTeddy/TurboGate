@@ -180,6 +180,7 @@ namespace editor {
             case ComponentType::BUTTON:
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
+            case ComponentType::SCREEN:
             case ComponentType::MODULE_INPUT:
             case ComponentType::MODULE_OUTPUT:
                 return false;

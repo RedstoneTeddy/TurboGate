@@ -45,6 +45,7 @@ namespace sim {
         std::uint64_t Get_due_ticks(Clock::time_point now); // How many ticks have to be done right now
         void Run_ticks(std::uint64_t count);
         void Copy_watched_memories(std::vector<dSim::MemoryView>& views) const;
+        void Copy_screens(std::vector<dSim::ScreenImage>& images) const;
         void Measure_speed(Clock::time_point now);
         void Restart_timing();
 

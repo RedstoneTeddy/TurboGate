@@ -76,7 +76,7 @@ namespace sim {
 
         this->gate_count = Count_gates(this->compiler.Get_circuit());
         const auto values = finished->simulator->Get_values();
-        this->snapshot = dSim::Snapshot{.values = {values.begin(), values.end()}, .memories = {}, .meters = {}};
+        this->snapshot = dSim::Snapshot{.values = {values.begin(), values.end()}, .memories = {}, .meters = {}, .screens = {}};
         this->Forget_meters(); // The ones of the last simulation
         if (!this->compiler.Get_circuit().meters.empty()) { // Otherwise nobody needs all these names
             this->meters = Find_meters(this->compiler.Get_project(), this->compiler.Get_instances());
@@ -227,6 +227,17 @@ namespace sim {
         std::future<dSim::MemoryBlock> memory = result->get_future();
         this->Send(dSim::CommandCopyMemory{node, result});
         return memory.get();
+    }
+
+
+
+    const dSim::ScreenImage* Simulation::Get_screen(InstanceIndex instance, const dCircuit::Component& component) const {
+        if (component.type != ComponentType::SCREEN) {
+            return nullptr;
+        }
+        const dSim::NodeIndex node = this->compiler.Get_node(instance, component.id).value_or(dSim::ZERO_NODE); // ZERO_NODE is never a screen
+        const auto found = std::find_if(this->snapshot.screens.begin(), this->snapshot.screens.end(), [node](const dSim::ScreenImage& screen) { return screen.node == node; });
+        return found == this->snapshot.screens.end() ? nullptr : &*found;
     }
 
 

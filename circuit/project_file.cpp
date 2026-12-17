@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../utilities/file_handler.hpp"
+#include "../utilities/text.hpp"
 #include "editing.hpp"
 #include "module_json.hpp"
 #include "sorting.hpp"
@@ -45,19 +46,15 @@ namespace {
         }
 
         // Windows does not see a difference between "ALU" and "alu", and does not allow a few names
-        const auto to_lower = [](std::string text) {
-            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            return text;
-        };
         static const std::set<std::string> forbidden = {
             "", "con", "prn", "aux", "nul",
             "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
             "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"
         };
-        if (forbidden.contains(to_lower(name)) || used_names.contains(to_lower(name))) {
+        if (forbidden.contains(util::To_lower(name)) || used_names.contains(util::To_lower(name))) {
             name += std::format("_{:016x}", module.id);
         }
-        used_names.insert(to_lower(name));
+        used_names.insert(util::To_lower(name));
         return name + ".json";
     }
 

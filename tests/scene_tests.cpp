@@ -8,6 +8,7 @@
 #include "../circuit/pins.hpp"
 #include "../editor/geometry.hpp"
 #include "../renderer/colors.hpp"
+#include "../renderer/component_painter.hpp"
 #include "../renderer/live_scene.hpp"
 #include "../renderer/scene_builder.hpp"
 #include "../renderer/sprites.hpp"
@@ -44,6 +45,7 @@ namespace {
 namespace render {
     Font::Font(const std::string&) {}
     Font::~Font() = default;
+    float Font::Get_text_width(const std::string& text, float text_size) const { return static_cast<float>(text.size()) * text_size * 0.5f; }
     void Font::Add_text(std::vector<GlyphInstance>& output, const std::string& text, glm::vec2 pos, float text_size, TextAlignment, const Color& color,
         float max_width, Rotation rotation) const {
         if (!text.empty()) {
@@ -471,6 +473,79 @@ namespace {
         }
     }
 
+    // A label never covers something if there is a free place next to its cable
+    void Test_label_places() {
+        Bench bench;
+        const ComponentId source = bench.Add(ComponentType::SWITCH, {0, 0}); // Output at 4, 1
+        const ComponentId lamp = bench.Add(ComponentType::LAMP, {44, 0});
+        const dCircuit::WireId wire = Add_wire(bench.project, bench.main, Output_pin(source), Input_pin(lamp));
+        bench.main.wires.at(wire).label = "Data";
+        const auto get_pos = [&] {
+            bench.Build();
+            return Find_text("Data")->pos;
+        };
+        Check("Above the middle", get_pos() == glm::vec2(24.0f, 0.3f));
+        const ComponentId above = bench.Add(ComponentType::AND, {22, -4});
+        Check("Below, because there is a gate above", get_pos() == glm::vec2(24.0f, 1.7f));
+        bench.Add(ComponentType::AND, {22, 2});
+        Check("Further to the left", get_pos() == glm::vec2(19.0f, 0.3f));
+        bench.main.components.erase(above);
+        Check("Above the middle again", get_pos() == glm::vec2(24.0f, 0.3f));
+
+        const ComponentId group = Add_component(bench.main, ComponentType::GROUP, {-10, -10}, dCircuit::GroupSettings{80, 40, dCircuit::CableColor::RED}, "");
+        Check("A group is not in the way", get_pos() == glm::vec2(24.0f, 0.3f));
+        bench.main.components.erase(group);
+
+        // Another wire goes through the label
+        const ComponentId other_source = bench.Add(ComponentType::SWITCH, {20, -20});
+        const ComponentId other_lamp = bench.Add(ComponentType::LAMP, {30, 20});
+        const dCircuit::WireId other = Add_wire(bench.project, bench.main, Output_pin(other_source), Input_pin(other_lamp), {{24, -19}, {24, 21}});
+        const glm::vec2 pos = get_pos();
+        Check("Not on top of the other wire", std::abs(pos.x - 24.0f) > 1.0f);
+
+        // Two labels next to each other
+        bench.main.wires.at(other).bend_points = {{24, -19}, {24, 0}, {40, 0}, {40, 21}};
+        bench.main.wires.at(other).label = "Other";
+        bench.Build();
+        const glm::vec2 distance = glm::abs(Find_text("Data")->pos - Find_text("Other")->pos);
+        Check("They are not on top of each other", distance.x > 2.0f || distance.y > 0.8f);
+
+        // Everything is full: it is still there
+        for (int x = -10; x < 60; x += 4) {
+            for (int y = -30; y < 40; y += 4) {
+                bench.Add(ComponentType::AND, {x, y});
+            }
+        }
+        bench.Build();
+        Check("The label never disappears", Find_text("Data") != nullptr);
+    }
+
+    void Test_screen_picture() {
+        using dCircuit::ScreenColor;
+        Project project;
+        dCircuit::Component screen;
+        screen.type = ComponentType::SCREEN;
+        screen.settings = dCircuit::ScreenSettings{7, 6, ScreenColor::BLACK_WHITE, 20}; // 128 x 64 pixels
+        Check("The box", circuit::Get_size(project, screen) == dCircuit::GridPos{24, 12});
+        render::ScreenArea area = render::Get_screen_area(project, screen);
+        Check("The picture is right of the pins", area.pos == glm::vec2(3, 1) && area.size == glm::vec2(20, 10));
+        screen.rotation = Rotation::down; // The pins are above it now
+        area = render::Get_screen_area(project, screen);
+        Check("It is turned", area.pos == glm::vec2(1, 3) && area.size == glm::vec2(10, 20));
+        screen.rotation = Rotation::left; // The pins are on the right
+        Check("It is upside down", render::Get_screen_area(project, screen).pos == glm::vec2(1, 1));
+        screen.rotation = Rotation::right;
+        screen.settings = dCircuit::ScreenSettings{8, 2, ScreenColor::BLACK_WHITE, 16}; // Not as high as the pins
+        area = render::Get_screen_area(project, screen);
+        Check("A flat one is in the middle", circuit::Get_size(project, screen) == dCircuit::GridPos{20, 6} && area.pos.y == 2.875f && area.size.y == 0.25f);
+
+        const auto is_color = [](ScreenColor type, std::uint32_t value, const render::Color& color) { return Is_same(render::Get_screen_color(type, value), color); };
+        Check("Black and white", is_color(ScreenColor::BLACK_WHITE, 0, {0, 0, 0}) && is_color(ScreenColor::BLACK_WHITE, 1, {255, 255, 255}));
+        Check("Grayscale", is_color(ScreenColor::GRAYSCALE, 100, {100, 100, 100}));
+        Check("Simple color", is_color(ScreenColor::SIMPLE_COLOR, 0xF80, {255, 136, 0}) && is_color(ScreenColor::SIMPLE_COLOR, 0xFFF, {255, 255, 255}));
+        Check("True color", is_color(ScreenColor::TRUE_COLOR, 0x123456, {0x12, 0x34, 0x56}));
+    }
+
     // Switches, lamps and displays while the simulation runs
     void Test_live() {
         Bench bench;
@@ -534,6 +609,8 @@ std::vector<Test> Get_scene_tests() {
         {"Drawing: rotated components", Test_rotations},
         {"Drawing: inputs of gates", Test_gate_inputs},
         {"Drawing: labels and dots of cables", Test_cable_details},
+        {"Drawing: free places for labels", Test_label_places},
+        {"Drawing: the picture of a screen", Test_screen_picture},
         {"Drawing: comments", Test_comments},
         {"Drawing: groups", Test_groups},
         {"Drawing: while dragging", Test_moving_scene},

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <set>
 #include <string>
 #include <tuple>
@@ -13,6 +14,7 @@
 #include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
 #include "../circuit/wire_path.hpp"
+#include "cable_labels.hpp"
 #include "colors.hpp"
 #include "component_painter.hpp"
 
@@ -23,7 +25,6 @@ using dCircuit::PinDirection;
 using dCircuit::PinInfo;
 using render::BUS_COLOR;
 using render::ERROR_COLOR;
-using render::TEXT_COLOR;
 using render::To_vec2;
 using render::WIRE_COLOR;
 
@@ -31,7 +32,6 @@ using render::WIRE_COLOR;
 namespace {
     const float WIRE_THICKNESS = 0.2f;
     const float BUS_THICKNESS = 0.4f;
-    const float CABLE_LABEL_SIZE = 0.9f;
     const std::size_t MAX_WIRES_FOR_JUNCTIONS = 100; // More wires at one output would take too long
 
     float Get_thickness(int bit_width) {
@@ -230,38 +230,21 @@ namespace {
                 output.paths.push_back(std::move(path));
             }
 
+            std::map<std::uint64_t, render::CableLabel> labels; // Sorted, so they always get the same places
             for (const auto& [pin, output] : outputs) {
                 if (output.paths.size() > 1 && output.paths.size() <= MAX_WIRES_FOR_JUNCTIONS) {
                     this->Add_junctions(output.paths, output.bit_width, output.signal);
                 }
                 if (!output.label.empty()) {
-                    this->Add_cable_label(output.label, output.paths);
+                    labels.emplace(pin, render::CableLabel{output.label, output.paths});
                 }
             }
-        }
-
-        // Writes the label once, next to the longest straight piece of the whole cable
-        void Add_cable_label(const std::string& label, const std::vector<std::vector<GridPos>>& paths) {
-            dEditor::Rectangle best{{0, 0}, {0, 0}};
-            int best_score = 0;
-            for (const std::vector<GridPos>& path : paths) {
-                for (std::size_t i = 0; i + 1 < path.size(); i++) {
-                    dEditor::Rectangle line; // Without any height or without any width
-                    line.Add(path[i], path[i + 1]);
-                    const int score = line.Get_size().x * 2 + line.Get_size().y; // Text fits better to horizontal lines
-                    if (std::tie(score, line.min.y, line.min.x) > std::tie(best_score, best.min.y, best.min.x)) {
-                        best = line;
-                        best_score = score;
-                    }
-                }
+            std::vector<render::CableLabel> sorted_labels;
+            for (const auto& [pin, label] : labels) {
+                sorted_labels.push_back(label);
             }
-            const glm::vec2 middle = (To_vec2(best.min) + To_vec2(best.max)) * 0.5f;
-            if (best.min.y == best.max.y) {
-                const float max_width = std::max(static_cast<float>(best.Get_size().x), 6.0f);
-                this->font.Add_text(this->scene.glyphs, label, middle - glm::vec2(0.0f, 0.7f), CABLE_LABEL_SIZE, render::TextAlignment::CENTER, TEXT_COLOR, max_width);
-            } else {
-                this->font.Add_text(this->scene.glyphs, label, middle + glm::vec2(0.5f, 0.0f), CABLE_LABEL_SIZE, render::TextAlignment::LEFT, TEXT_COLOR, 8.0f);
-            }
+            // While something is dragged, this only knows the moving part. So labels can cover something until the user lets go.
+            render::Add_cable_labels(this->scene, this->font, sorted_labels);
         }
 
         // Draws a dot where wires of the same output split up. Without it, this looks like two wires crossing each other.

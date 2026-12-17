@@ -22,6 +22,12 @@ namespace render {
         }
     };
 
+    struct ScreenArea { // Where the picture of a screen is on the canvas, with rotation
+        glm::vec2 pos;
+        glm::vec2 size;
+    };
+    ScreenArea Get_screen_area(const dCircuit::Project& project, const dCircuit::Component& screen);
+
     /**
      * @brief Knows how every type of component looks like, and adds its shapes to a scene. It knows nothing about wires.
      * "scene" and "bounds" have to exist longer than the painter.
@@ -40,6 +46,7 @@ namespace render {
         void Add_gate_lines(const dCircuit::Component& component, const glm::vec2& size);
         void Add_cable_component(const dCircuit::Component& component, const glm::vec2& size, const std::vector<dCircuit::PinInfo>& pins);
         std::string Add_block(const dCircuit::Component& component, const glm::vec2& corner, const glm::vec2& size, const std::vector<dCircuit::PinInfo>& pins, int instance_number);
+        void Add_screen_picture(const dCircuit::Component& screen); // Without the simulation it is just dark
         void Add_pin_names(const dCircuit::Component& component, const glm::vec2& corner, float max_width, const std::vector<dCircuit::PinInfo>& pins);
         void Add_line(const glm::vec2& start, const glm::vec2& end, float thickness, const Color& color);
         void Add_text(const std::string& text, const glm::vec2& pos, float size, TextAlignment alignment, const Color& color, float max_width,
