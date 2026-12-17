@@ -32,7 +32,7 @@ namespace {
         {"Outputs", {ComponentType::LAMP, ComponentType::NUMBER_DISPLAY, ComponentType::METER}},
         {"Memory", {ComponentType::RAM, ComponentType::ROM}},
         {"Module Pins", {ComponentType::MODULE_INPUT, ComponentType::MODULE_OUTPUT}},
-        {"Organization", {ComponentType::GROUP}}
+        {"Organization", {ComponentType::GROUP, ComponentType::COMMENT}}
     };
 
     std::vector<const dCircuit::Module*> Get_sorted_modules(const dCircuit::Project& project) {
@@ -64,6 +64,25 @@ namespace ui {
         const auto module = project.modules.find(current_module);
         const bool can_place = can_edit && module != project.modules.end();
 
+        for (const LibraryGroup& group : library_groups) {
+            if (!ImGui::CollapsingHeader(group.name, ImGuiTreeNodeFlags_DefaultOpen)) {
+                continue;
+            }
+            const bool is_allowed = current_module != project.main_module || !circuit::Is_module_pin(group.types.front());
+            if (!is_allowed) {
+                ImGui::TextDisabled("  Not in the main module");
+                continue;
+            }
+            ImGui::BeginDisabled(!can_place);
+            for (const ComponentType type : group.types) {
+                ImGui::Selectable(std::format("  {}", Get_type_name(type)).c_str());
+                if (ImGui::IsItemActivated()) { // Already when the button goes down, so it can be dragged to the canvas
+                    action.new_component = editor::Create_fragment(module->second, type);
+                }
+            }
+            ImGui::EndDisabled();
+        }
+
         if (ImGui::CollapsingHeader("Modules", ImGuiTreeNodeFlags_DefaultOpen)) {
             for (const dCircuit::Module* other_module : Get_sorted_modules(project)) {
                 const std::string name = std::format("{}###{}", other_module->name, other_module->id);
@@ -92,25 +111,6 @@ namespace ui {
             ImGui::BeginDisabled(!can_edit);
             if (ImGui::Button("New Module")) {
                 action.create_module = true;
-            }
-            ImGui::EndDisabled();
-        }
-
-        for (const LibraryGroup& group : library_groups) {
-            if (!ImGui::CollapsingHeader(group.name, ImGuiTreeNodeFlags_DefaultOpen)) {
-                continue;
-            }
-            const bool is_allowed = current_module != project.main_module || !circuit::Is_module_pin(group.types.front());
-            if (!is_allowed) {
-                ImGui::TextDisabled("  Not in the main module");
-                continue;
-            }
-            ImGui::BeginDisabled(!can_place);
-            for (const ComponentType type : group.types) {
-                ImGui::Selectable(std::format("  {}", Get_type_name(type)).c_str());
-                if (ImGui::IsItemActivated()) { // Already when the button goes down, so it can be dragged to the canvas
-                    action.new_component = editor::Create_fragment(module->second, type);
-                }
             }
             ImGui::EndDisabled();
         }

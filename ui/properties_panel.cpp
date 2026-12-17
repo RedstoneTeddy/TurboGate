@@ -6,9 +6,11 @@
 #include <vector>
 
 #include "imgui/imgui.h"
+#include "imgui/imgui_internal.h" // To select the text of a new comment
 
 #include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
+#include "../editor/actions.hpp"
 #include "../engine/file_dialog.hpp"
 #include "../simulation/memory_file.hpp"
 #include "../utilities/file_handler.hpp"
@@ -124,6 +126,8 @@ namespace ui {
                     if (!selection.wires.empty()) {
                         this->Draw_cables(document.Get_project(), module_editor);
                     }
+                } else if (selected_component != 0 && this->component.type == ComponentType::COMMENT) {
+                    this->Draw_comment(module_editor);
                 } else if (ImGui::BeginTable("properties", 2, ImGuiTableFlags_SizingStretchProp)) {
                     ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.42f);
                     ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
@@ -220,6 +224,29 @@ namespace ui {
             }
             ImGui::SetItemTooltip("From top to bottom, like they are on the canvas");
         }
+        ImGui::PopID();
+    }
+
+    void PropertiesPanel::Draw_comment(editor::ModuleEditor& module_editor) {
+        ImGui::PushID(static_cast<int>(this->component.id));
+        ImGui::TextDisabled("Comment");
+        if (this->focus_comment && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) { // The canvas needs the mouse until the button is released
+            this->focus_comment = false;
+            ImGui::SetKeyboardFocusHere();
+        }
+        const ImVec2 size(-1.0f, ImGui::GetTextLineHeight() * 10.0f + ImGui::GetStyle().FramePadding.y * 2.0f);
+        Input_text_lines("##text", this->component.label, size);
+        if (ImGui::IsItemActivated() && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) { // Not by a click into the text
+            if (ImGuiInputTextState* state = ImGui::GetInputTextState(ImGui::GetID("##text"))) {
+                const int length = static_cast<int>(this->component.label.size());
+                const bool is_new = this->component.label == editor::NEW_COMMENT_TEXT; // Then the first letter replaces everything
+                state->SetSelection(is_new ? 0 : length, length);
+            }
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            module_editor.Change_component(this->component);
+        }
+        ImGui::TextDisabled("Enter: new line\nCtrl+Enter: done");
         ImGui::PopID();
     }
 

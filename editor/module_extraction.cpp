@@ -158,7 +158,7 @@ namespace editor {
             result.components.insert(id);
             result.content.components.emplace(id, component->second);
         }
-        const bool has_gates = std::any_of(result.content.components.begin(), result.content.components.end(), [](const auto& entry) { return entry.second.type != ComponentType::GROUP; });
+        const bool has_gates = std::any_of(result.content.components.begin(), result.content.components.end(), [](const auto& entry) { return !dCircuit::Is_decoration(entry.second.type); });
         if (!has_gates) {
             result.error = "Select the gates for the new module first. Switches, lamps and module pins always stay outside";
             return result;

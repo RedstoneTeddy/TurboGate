@@ -98,7 +98,7 @@ namespace circuit {
         }
         std::vector<const Component*> components; // Sorted, so the list does not jump around in the Problems panel
         for (const auto& [id, component] : module.components) {
-            if (component.type != ComponentType::GROUP && Check_settings(component).empty()) { // Everything else is already an error
+            if (!dCircuit::Is_decoration(component.type) && Check_settings(component).empty()) { // Everything else is already an error
                 components.push_back(&component);
             }
         }
@@ -176,7 +176,7 @@ namespace circuit {
             const bool is_placed = !Find_users(project, module.id).empty();
             return {dCircuit::Problem{ProblemLevel::INFO, is_placed ? "This module is only used inside of modules that are never used" : "This module is never used", module.id}};
         }
-        const bool is_empty = std::all_of(module.components.begin(), module.components.end(), [](const auto& entry) { return entry.second.type == ComponentType::GROUP; });
+        const bool is_empty = std::all_of(module.components.begin(), module.components.end(), [](const auto& entry) { return dCircuit::Is_decoration(entry.second.type); });
         if (is_empty && module.id != project.main_module) {
             return {dCircuit::Problem{ProblemLevel::WARNING, "This module is used, but it is empty", module.id}};
         }

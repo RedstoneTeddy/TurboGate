@@ -215,6 +215,47 @@ namespace {
         }
     }
 
+    // The text stays readable, so a comment only changes its place
+    void Test_rotated_comments() {
+        Project project;
+        Module& module = Add_module(project, "Main");
+        const ComponentId gate = Add_default(module, ComponentType::AND, {0, 0}); // 4 x 4
+        const ComponentId comment = Add_component(module, ComponentType::COMMENT, {-3, -6}, dCircuit::CommentSettings{}, "Some text\nabove the gate"); // An odd size is the hard part
+        const ComponentId other = Add_component(module, ComponentType::COMMENT, {7, 1}, dCircuit::CommentSettings{}, "Right");
+        const GridPos size = circuit::Get_size(project, module.components.at(comment));
+        Check("It has no pins", circuit::Get_pins(project, module.components.at(comment)).empty());
+        const auto get_middle = [&] { const GridPos pos = module.components.at(comment).pos; return GridPos{pos.x + size.x / 2, pos.y + size.y / 2}; };
+        const Module before = module;
+
+        const std::unordered_set<ComponentId> all = {gate, comment, other};
+        editor::Rotate_components(project, module, all);
+        Check("It is not turned", module.components.at(comment).rotation == dCircuit::Rotation::right && circuit::Get_size(project, module.components.at(comment)) == size);
+        Check("The gate is turned", module.components.at(gate).rotation == dCircuit::Rotation::down);
+        const GridPos gate_pos = module.components.at(gate).pos;
+        Check("Above becomes right", get_middle().x > gate_pos.x + 4 && get_middle().y >= gate_pos.y && get_middle().y <= gate_pos.y + 4);
+        for (int i = 0; i < 3; i++) {
+            editor::Rotate_components(project, module, all);
+        }
+        Check("4 rotations give the same module", module == before);
+
+        editor::Rotate_components(project, module, {comment});
+        Check("Alone, nothing happens", module == before);
+
+        dEditor::Fragment fragment = editor::Copy_selection(module, dEditor::Selection{all, {}});
+        const dEditor::Fragment not_rotated = fragment;
+        editor::Rotate_fragment(project, fragment);
+        Check("It has moved", fragment.components != not_rotated.components);
+        for (int i = 0; i < 3; i++) {
+            editor::Rotate_fragment(project, fragment);
+        }
+        Check("The same for what hangs on the mouse", fragment.components == not_rotated.components);
+
+        Check_text("A new one has a text", editor::Create_fragment(module, ComponentType::COMMENT).components.at(0).label, editor::NEW_COMMENT_TEXT);
+        Check("Comments alone are not enough for a module", !editor::Extract_module(project, module, {comment, other}).error.empty());
+        const editor::ExtractedModule extracted = editor::Extract_module(project, module, all);
+        Check("They move into the new module", extracted.error.empty() && extracted.content.components.contains(comment));
+    }
+
     // Copies, rotates and inserts. The copy has to have the same connections, and the original stays as it is.
     void Test_fragments() {
         for (unsigned int seed = 0; seed < 100; seed++) {
@@ -556,6 +597,7 @@ std::vector<Test> Get_geometry_tests() {
         {"Finding things on the canvas", Test_finding},
         {"Edges and content of groups", Test_group_edges},
         {"Moving and rotating everything", Test_moving_everything},
+        {"Editor: comments are never rotated", Test_rotated_comments},
         {"Copying and inserting", Test_fragments},
         {"What can be placed where", Test_fragment_rules},
         {"Cleaning wires", Test_cleaning_wires},

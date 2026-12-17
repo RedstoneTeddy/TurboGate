@@ -36,6 +36,7 @@ namespace ui {
         std::optional<sim::InstanceIndex> Get_instance() const { return this->live_view.Get_instance(); } // Which one is visible. Only valid while the simulation is active
         std::optional<sim::InstanceIndex> Get_requested_instance() const { return this->requested_instance; } // The user wants to look into this one
         std::optional<dCircuit::ComponentId> Get_requested_memory() const { return this->requested_memory; } // The user wants to see the content of this RAM or ROM
+        bool Wants_to_edit_comment() const { return this->wants_to_edit_comment; } // The selected one
         bool Wants_to_make_module() const { return this->wants_to_make_module; } // Out of the selection
         bool Is_open() const { return this->is_open; }
         bool Is_focused() const { return this->is_focused; }
@@ -81,6 +82,7 @@ namespace ui {
 
         dCircuit::ModuleId double_clicked_module = 0;
         bool wants_to_make_module = false;
+        bool wants_to_edit_comment = false;
         bool is_open = true;
         bool is_focused = false;
         bool is_hovered = false;

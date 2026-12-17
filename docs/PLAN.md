@@ -124,7 +124,8 @@ namespace dCircuit {
         MODULE_OUTPUT, // A pin on the right border of this module
         MODULE,        // An instance of another module
         // Only for the eye
-        GROUP, // A colored rectangle behind the circuit
+        GROUP,   // A colored rectangle behind the circuit
+        COMMENT, // A box with text
         COUNT
     };
 
@@ -196,9 +197,11 @@ A component has common fields plus settings that depend on its type. The setting
         CableColor color = CableColor::ORANGE;
     };
 
+    struct CommentSettings {}; // The text is the label. The size comes from the text
+
     using ComponentSettings = std::variant<
         GateSettings, CableSettings, ConstantSettings, ClockSettings,
-        MemorySettings, InteractionSettings, PortSettings, ModuleSettings, GroupSettings
+        MemorySettings, InteractionSettings, PortSettings, ModuleSettings, GroupSettings, CommentSettings
     >;
 
     struct Component {
@@ -650,6 +653,7 @@ How it works:
 | Drag the title of a group | Moves the group and everything inside of it |
 | Drag the edge or corner of a group | Changes its size |
 | Double-click on a module | Opens it |
+| Double-click on a comment | Changes its text |
 | Click with the right mouse button | Menu: open, rotate, duplicate, copy, cut, delete, paste |
 | `R`, `Del`, `Esc`, `F` | Rotate, delete, cancel, show everything |
 | `Ctrl` + `Z` `Y` `C` `X` `V` `D` `A` | Undo, redo, copy, cut, paste, duplicate, select all |
@@ -665,6 +669,7 @@ How it works:
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
 - **Make a module from a selection:** the selected parts move into a new module, and an instance of it takes their place. Every signal that crosses the border of the selection becomes one pin, named after the cable label or what it was connected to. Switches, buttons, lamps, displays and module pins stay outside. Undo brings the old parts back, but the new module stays in the library.
 - **Groups** are colored rectangles with a name, to keep a big circuit organized. They change nothing in the simulation. A component belongs to a group if it is completely inside, nothing else is saved. Moving, rotating and copying a group takes its content with it, deleting it only removes the rectangle. Only the title and the edges react to the mouse, the inside is like an empty canvas. Groups can be inside of other groups.
+- **Comments** are boxes with text, with as many lines as you want. The box gets as big as its text (the size is estimated in `circuit/pins`, because the font belongs to the renderer). The text is written in the properties. Comments are never turned: if you rotate them together with other parts, only their place changes. Wires go around them.
 - **Delete a module:** right-click on it in the library. Its instances disappear from all other modules. If you undo that in one of them, the module comes back, but the other ones need their own undo. A module that is not used anywhere can not be brought back. The main module can not be deleted.
 - **Problems panel:** every problem has a level, and you can hide each level. A click on a line selects everything it is about.
     - **Error** (red): the circuit can not run. The files of RAMs and ROMs are checked once per second, so a missing one is already visible before the start.
@@ -688,7 +693,7 @@ MyComputer/
         program.bin       content of ROM and RAM
 ```
 
-- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 3 added the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
+- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 5 added comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
 - **Settings** of the program (V-Sync, frame limit, grid, saving automatically) are in `settings.json` next to the program, because they do not belong to a project.
 - **File dialogs** (`engine/file_dialog`): the normal one of Windows, and `zenity` or `kdialog` on Linux. If none of them is installed, you type the path.
 - **Saving is safe:** a new file is written first and then replaces the old one, so a crash never destroys your project.
@@ -707,7 +712,7 @@ Every milestone ends with something you can try out.
 | **4** (done) | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** (done) | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
 | **6** (done) | **Modules in the editor.** Module from selection, deleting modules, sorting pins. | You can build a 16-bit ALU from your own modules. |
-| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
+| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups, comments. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
 
 
 ## 11. Tests

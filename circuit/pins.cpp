@@ -1,7 +1,9 @@
 #include "pins.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
+#include <string_view>
 #include <tuple>
 
 using dCircuit::ComponentType;
@@ -117,10 +119,47 @@ namespace {
                 break;
             }
             case ComponentType::GROUP:
+            case ComponentType::COMMENT:
             case ComponentType::COUNT:
                 break;
         }
         return list;
+    }
+
+    // The font itself belongs to the renderer. These numbers are a bit bigger than the real ones, so the text always fits.
+    float Estimate_text_width(std::string_view text) {
+        float width = 0.0f;
+        for (const char letter : text) {
+            const bool is_ascii = static_cast<unsigned char>(letter) < 0x80;
+            if (!is_ascii) {
+                const bool is_first_byte = (static_cast<unsigned char>(letter) & 0xC0) == 0xC0; // One letter has many bytes in UTF-8
+                width += is_first_byte ? 0.72f : 0.0f;
+            } else if (std::string_view(" ijlI.,:;'|![]").contains(letter)) {
+                width += 0.28f;
+            } else if (std::string_view("frt(){}/\\*\"-`").contains(letter)) {
+                width += 0.42f;
+            } else if (std::string_view("mwMW@%").contains(letter)) {
+                width += 0.9f;
+            } else if (letter >= 'A' && letter <= 'Z') {
+                width += 0.72f;
+            } else {
+                width += 0.61f;
+            }
+        }
+        return width;
+    }
+
+    GridPos Get_comment_size(const std::string& text) {
+        const std::vector<std::string> lines = circuit::Split_lines(text);
+        float width = 0.0f;
+        for (const std::string& line : lines) {
+            width = std::max(width, Estimate_text_width(line) * circuit::COMMENT_TEXT_SIZE);
+        }
+        const float height = static_cast<float>(lines.size()) * circuit::COMMENT_LINE_HEIGHT;
+        return GridPos{
+            std::max(static_cast<int>(std::ceil(width + 2.0f * circuit::COMMENT_MARGIN)), 4),
+            static_cast<int>(std::ceil(height + 0.5f))
+        };
     }
 
     GridPos Calculate_size(const dCircuit::Component& component, const PinList& pins) {
@@ -129,6 +168,9 @@ namespace {
         }
         if (const auto* group = std::get_if<dCircuit::GroupSettings>(&component.settings)) {
             return GridPos{group->width, group->height};
+        }
+        if (component.type == ComponentType::COMMENT) {
+            return Get_comment_size(component.label);
         }
         int width = SMALL_BLOCK_WIDTH;
         if (component.type == ComponentType::SPLITTER || component.type == ComponentType::MERGER) {
@@ -167,6 +209,17 @@ namespace circuit {
 
     int Get_group_title_height(const GridPos& size) {
         return std::clamp(std::min(size.x, size.y) / 10, 2, 6); // Big groups have a big title, so you can read it from far away
+    }
+
+    std::vector<std::string> Split_lines(const std::string& text) {
+        std::vector<std::string> lines;
+        std::size_t start = 0;
+        for (std::size_t end = text.find('\n'); end != std::string::npos; end = text.find('\n', start)) {
+            lines.push_back(text.substr(start, end - start));
+            start = end + 1;
+        }
+        lines.push_back(text.substr(start));
+        return lines;
     }
 
     std::vector<PinInfo> Get_pins(const dCircuit::Project& project, const dCircuit::Component& component) {

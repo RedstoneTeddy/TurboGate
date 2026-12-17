@@ -111,6 +111,7 @@ namespace {
         Check_text("METER", get_name(METER), "METER");
         Check_text("MODULE", get_name(MODULE), "MODULE");
         Check_text("GROUP", get_name(GROUP), "GROUP");
+        Check_text("COMMENT", get_name(COMMENT), "COMMENT");
         Check_text("MAGENTA", std::string(dCircuit::cable_color_names[std::to_underlying(dCircuit::CableColor::MAGENTA)]), "magenta");
         Check_text("Rotation up", std::string(dCircuit::rotation_names[std::to_underlying(dCircuit::Rotation::up)]), "up");
     }

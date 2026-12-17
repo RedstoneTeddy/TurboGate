@@ -41,6 +41,9 @@ namespace {
     const render::Color CABLE_BODY_COLOR = {74, 78, 96}; // Splitter and Merger
     const render::Color CABLE_TEXT_COLOR = {255, 255, 255};
 
+    const render::Color COMMENT_COLOR = {255, 247, 196};
+    const render::Color COMMENT_BORDER_COLOR = {205, 186, 110};
+
     const render::Color NO_COLOR = {255, 255, 255, 0};
 
     const float WIRE_THICKNESS = 0.2f;
@@ -201,6 +204,10 @@ namespace {
                 this->groups.push_back(&component);
                 return;
             }
+            if (component.type == ComponentType::COMMENT) {
+                this->Add_comment(component);
+                return;
+            }
             const std::vector<PinInfo> pins = circuit::Get_pins(this->project, component);
             const glm::vec2 size = To_vec2(circuit::Get_size(this->project, component));
             const bool is_turned = component.rotation == Rotation::down || component.rotation == Rotation::up;
@@ -247,6 +254,22 @@ namespace {
                 }
                 this->Add_to_bounds(To_vec2(pin.pos));
                 this->Remember_pin(pin, signal);
+            }
+        }
+
+        void Add_comment(const Component& comment) {
+            const glm::vec2 corner = To_vec2(comment.pos);
+            const glm::vec2 size = To_vec2(circuit::Get_size(this->project, comment));
+            this->scene.shapes.push_back(render::ShapeInstance{corner, size, 0.2f, 0.12f, COMMENT_COLOR, COMMENT_BORDER_COLOR});
+            this->Add_to_bounds(corner);
+            this->Add_to_bounds(corner + size);
+
+            const std::vector<std::string> lines = circuit::Split_lines(comment.label);
+            float y = (size.y - static_cast<float>(lines.size()) * circuit::COMMENT_LINE_HEIGHT) * 0.5f;
+            for (const std::string& line : lines) {
+                const glm::vec2 pos = corner + glm::vec2(circuit::COMMENT_MARGIN, y + circuit::COMMENT_LINE_HEIGHT * 0.5f);
+                this->Add_text(line, pos, circuit::COMMENT_TEXT_SIZE, render::TextAlignment::LEFT, TEXT_COLOR, size.x - 2.0f * circuit::COMMENT_MARGIN);
+                y += circuit::COMMENT_LINE_HEIGHT;
             }
         }
 

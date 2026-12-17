@@ -20,10 +20,14 @@ namespace ui {
         // The user wants to select a file for this RAM or ROM. 0 = no. The file dialog itself belongs to the UserInterface.
         dCircuit::ComponentId Get_file_request() const { return this->file_request; }
 
+        // The next time a comment is visible here, the cursor goes into its text
+        void Edit_comment() { this->focus_comment = true; }
+
     private:
         void Draw_module(const dCircuit::Project& project, editor::ModuleEditor& module_editor);
         void Draw_ports(editor::ModuleEditor& module_editor, dCircuit::PinDirection direction); // A list to change their order
         void Draw_component(const editor::Document& document, editor::ModuleEditor& module_editor);
+        void Draw_comment(editor::ModuleEditor& module_editor);
         void Draw_cables(const dCircuit::Project& project, editor::ModuleEditor& module_editor);
 
         // These return true if the user has finished changing something
@@ -42,6 +46,7 @@ namespace ui {
         int new_part_count = 8;                  // In the popup to create many parts at once
         int new_part_width = 1;
         dCircuit::ComponentId file_request = 0;
+        bool focus_comment = false;
 
         // When these change, the copies are not up to date anymore
         dCircuit::ModuleId shown_module = 0;

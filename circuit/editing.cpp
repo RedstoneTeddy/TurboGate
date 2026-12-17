@@ -37,6 +37,8 @@ namespace circuit {
                 return dCircuit::ModuleSettings{};
             case ComponentType::GROUP:
                 return dCircuit::GroupSettings{};
+            case ComponentType::COMMENT:
+                return dCircuit::CommentSettings{};
             default: // All gates with 2 or more inputs
                 return dCircuit::GateSettings{};
         }

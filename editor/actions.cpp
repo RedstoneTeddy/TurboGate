@@ -49,7 +49,28 @@ namespace {
         return GridPos{area.min.x + area.max.y - pos.y, area.min.y + pos.x - area.min.x};
     }
 
+    // A comment is never rotated, so its size stays the same. Only its middle goes around the area.
+    GridPos Get_comment_middle(const Project& project, const Component& comment) {
+        const GridPos size = circuit::Get_size(project, comment);
+        return GridPos{comment.pos.x + size.x / 2, comment.pos.y + size.y / 2};
+    }
+
+    // What turns. Of the comments, only the middle counts. Otherwise the area changes its shape with every rotation.
+    void Add_to_turning_area(const Project& project, const Component& component, Rectangle& area) {
+        if (component.type == dCircuit::ComponentType::COMMENT) {
+            area.Add(Get_comment_middle(project, component), GridPos{0, 0});
+        } else {
+            area.Add(component.pos, Get_rotated_size(project, component));
+        }
+    }
+
     void Rotate_component(const Project& project, Component& component, const Rectangle& area) {
+        if (component.type == dCircuit::ComponentType::COMMENT) {
+            const GridPos middle = Get_comment_middle(project, component);
+            const GridPos new_middle = Rotate_pos(middle, area);
+            component.pos = GridPos{component.pos.x + new_middle.x - middle.x, component.pos.y + new_middle.y - middle.y};
+            return;
+        }
         const GridPos size = Get_rotated_size(project, component);
         component.pos = Rotate_pos(GridPos{component.pos.x, component.pos.y + size.y}, area); // This corner is the new top left one
         if (auto* group = std::get_if<dCircuit::GroupSettings>(&component.settings)) { // Its title should always be at the top
@@ -171,8 +192,7 @@ namespace editor {
     void Rotate_components(const Project& project, Module& module, const std::unordered_set<ComponentId>& ids) {
         Rectangle area;
         for (const ComponentId id : ids) {
-            const Component& component = module.components.at(id);
-            area.Add(component.pos, Get_rotated_size(project, component));
+            Add_to_turning_area(project, module.components.at(id), area);
         }
         Change_positions(
             project, module, ids, Find_connected_wires(module, ids), false,
@@ -309,6 +329,8 @@ namespace editor {
             const bool is_input = type == dCircuit::ComponentType::MODULE_INPUT;
             const std::size_t count = circuit::Get_ports(module, is_input ? dCircuit::PinDirection::INPUT : dCircuit::PinDirection::OUTPUT).size();
             component.label = (is_input ? "In " : "Out ") + std::to_string(count + 1);
+        } else if (type == dCircuit::ComponentType::COMMENT) {
+            component.label = NEW_COMMENT_TEXT;
         }
         return dEditor::Fragment{{component}, {}};
     }
@@ -333,7 +355,10 @@ namespace editor {
     }
 
     void Rotate_fragment(const Project& project, dEditor::Fragment& fragment) {
-        const Rectangle area = Get_area(project, fragment);
+        Rectangle area;
+        for (const Component& component : fragment.components) {
+            Add_to_turning_area(project, component, area);
+        }
         for (Component& component : fragment.components) {
             Rotate_component(project, component, area);
         }

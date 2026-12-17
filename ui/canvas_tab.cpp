@@ -139,6 +139,7 @@ namespace ui {
     void CanvasTab::Start_frame() {
         this->double_clicked_module = 0;
         this->wants_to_make_module = false;
+        this->wants_to_edit_comment = false;
         this->requested_instance.reset();
         this->requested_memory.reset();
         this->is_hovered = false;
@@ -279,6 +280,11 @@ namespace ui {
                     this->double_clicked_module = settings->module_id;
                     return;
                 }
+                if (component && module_editor.Get_module().components.at(*component).type == dCircuit::ComponentType::COMMENT) {
+                    module_editor.Select(dEditor::Selection{{*component}, {}});
+                    this->wants_to_edit_comment = true;
+                    return;
+                }
             }
             this->is_mouse_down = true;
             module_editor.Mouse_down(mouse, wire_reach, io.KeyShift);
@@ -338,6 +344,12 @@ namespace ui {
                 if (settings != nullptr && document.Get_project().modules.contains(settings->module_id)) {
                     if (ImGui::MenuItem("Open Module", "Double-click")) {
                         this->double_clicked_module = settings->module_id;
+                    }
+                    ImGui::Separator();
+                }
+                if (component.type == dCircuit::ComponentType::COMMENT) {
+                    if (ImGui::MenuItem("Edit Text", "Double-click")) {
+                        this->wants_to_edit_comment = true;
                     }
                     ImGui::Separator();
                 }

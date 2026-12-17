@@ -86,7 +86,7 @@ namespace {
         for (int type_index = 0; type_index < static_cast<int>(ComponentType::COUNT); type_index++) {
             const ComponentType type = static_cast<ComponentType>(type_index);
             const std::string name(dCircuit::component_type_names[static_cast<std::size_t>(type_index)]);
-            const int rotation_count = type == ComponentType::GROUP ? 1 : 4; // Groups only change their size
+            const int rotation_count = dCircuit::Is_decoration(type) ? 1 : 4; // Groups and comments are never rotated
             for (int rotation = 0; rotation < rotation_count; rotation++) {
                 Bench bench;
                 const ComponentId id = bench.Add(type, {10, 20}, "My Name", static_cast<Rotation>(rotation));
@@ -255,7 +255,7 @@ namespace {
 
         std::vector<std::pair<ComponentType, dCircuit::ComponentSettings>> components;
         for (int i = 0; i < static_cast<int>(ComponentType::COUNT); i++) {
-            if (static_cast<ComponentType>(i) != ComponentType::GROUP) {
+            if (!dCircuit::Is_decoration(static_cast<ComponentType>(i))) {
                 components.emplace_back(static_cast<ComponentType>(i), circuit::Get_default_settings(static_cast<ComponentType>(i)));
             }
         }
@@ -345,6 +345,28 @@ namespace {
         bench.main.wires.at(first).bend_points = {{10, 1}, {10, -200}, {11, -200}, {11, 1}};
         bench.Build();
         Check("The label is next to the longest vertical piece", Find_text("Far")->pos == glm::vec2(11.5f, -99.5f));
+    }
+
+    void Test_comments() {
+        Bench bench;
+        const ComponentId comment = bench.Add(ComponentType::COMMENT, {10, 20}, "First line\n\nThe last one is longer");
+        const render::CanvasScene scene = bench.Build();
+        Check_equal("One box", scene.shapes.size(), 1);
+        Check("Nothing else", scene.pins.empty() && scene.sprites.empty() && scene.lines.empty() && scene.groups.empty());
+        const glm::vec2 min = scene.shapes[0].pos;
+        const glm::vec2 max = min + scene.shapes[0].size;
+        Check("It is where it should be", min == glm::vec2(10.0f, 20.0f));
+
+        const DrawnText* first = Find_text("First line");
+        const DrawnText* last = Find_text("The last one is longer");
+        Check("Every line is drawn alone", first != nullptr && last != nullptr);
+        Check("They start at the same place", first->pos.x == last->pos.x && first->pos.x > min.x);
+        Check("The empty line needs space too", last->pos.y - first->pos.y == 2.0f * circuit::COMMENT_LINE_HEIGHT);
+        Check("The text is inside", first->pos.y - 0.5f * circuit::COMMENT_TEXT_SIZE > min.y && last->pos.y + 0.5f * circuit::COMMENT_TEXT_SIZE < max.y);
+        Check("It has the same space on both sides", std::abs((max.x - last->pos.x - last->max_width) - (last->pos.x - min.x)) < 0.001f);
+
+        bench.main.components.at(comment).label = "";
+        Check("Without a text, it is still there", bench.Build().shapes.at(0).size.x >= 4.0f);
     }
 
     void Test_groups() {
@@ -504,6 +526,7 @@ std::vector<Test> Get_scene_tests() {
         {"Drawing: rotated components", Test_rotations},
         {"Drawing: inputs of gates", Test_gate_inputs},
         {"Drawing: labels and dots of cables", Test_cable_details},
+        {"Drawing: comments", Test_comments},
         {"Drawing: groups", Test_groups},
         {"Drawing: while dragging", Test_moving_scene},
         {"Drawing: while the simulation runs", Test_live}

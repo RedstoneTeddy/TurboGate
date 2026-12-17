@@ -13,6 +13,7 @@
 
 #include "../circuit/instances.hpp"
 #include "../circuit/validation.hpp"
+#include "../editor/actions.hpp"
 #include "../editor/module_extraction.hpp"
 #include "../engine/file_dialog.hpp"
 #include "../simulation/memory_file.hpp"
@@ -44,6 +45,15 @@ namespace {
 
     std::string Format_speed(std::uint64_t speed) {
         return speed == dSim::UNLIMITED_SPEED ? "Unlimited" : ui::Format_number(speed) + " ticks/s";
+    }
+
+    bool Is_new_comment(const editor::ModuleEditor& module_editor) { // Only this one is selected
+        const dEditor::Selection& selection = module_editor.Get_selection();
+        if (selection.components.size() != 1 || !selection.wires.empty()) {
+            return false;
+        }
+        const dCircuit::Component& component = module_editor.Get_module().components.at(*selection.components.begin());
+        return component.type == dCircuit::ComponentType::COMMENT && component.label == editor::NEW_COMMENT_TEXT;
     }
 
     // A button with an icon in the menu bar. The shortcut is only shown, not handled.
@@ -221,6 +231,11 @@ namespace ui {
         this->Draw_make_module_popup();
         this->Draw_delete_module_popup();
         this->Draw_save_memory_popup();
+        const editor::ModuleEditor* placing_editor = this->Get_current_editor(); // Something hangs on the mouse
+        if (placing_editor != nullptr && placing_editor->Get_mode() != Mode::FLOATING) {
+            placing_editor = nullptr;
+        }
+        const std::uint64_t old_edit_count = placing_editor == nullptr ? 0 : placing_editor->Get_edit_count();
         this->Draw_tabs();
         if (std::exchange(this->was_full_window, this->is_full_window) != this->is_full_window) {
             this->memories.Show_in_front();
@@ -236,6 +251,10 @@ namespace ui {
             if (tab != nullptr && tab->Is_hovered()) { // Dropped on the canvas. Otherwise it was just a click, and the next click places it.
                 this->Get_current_editor()->Place_floating(ImGui::GetIO().KeyShift);
             }
+        }
+        if (placing_editor != nullptr && placing_editor == this->Get_current_editor() && placing_editor->Get_mode() == Mode::IDLE
+            && placing_editor->Get_edit_count() != old_edit_count && Is_new_comment(*placing_editor)) {
+            this->properties.Edit_comment(); // It was just placed, so now it needs a text
         }
         if (std::exchange(this->save_requested, false)) {
             this->Save();
@@ -301,6 +320,9 @@ namespace ui {
             }
             if (tab->Get_double_clicked_module() != 0) {
                 double_clicked_module = tab->Get_double_clicked_module();
+            }
+            if (tab->Wants_to_edit_comment()) {
+                this->properties.Edit_comment();
             }
             wants_to_make_module = wants_to_make_module || tab->Wants_to_make_module();
             if (tab->Get_requested_instance()) {

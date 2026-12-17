@@ -89,7 +89,8 @@ namespace {
         Check("It is empty", Find_problem(document, empty, "it is empty") != nullptr && Find_problem(document, empty, "it is empty")->level == WARNING);
         Check_equal("Only one line for 2 instances", static_cast<std::uint64_t>(std::count_if(document.Get_problems().begin(), document.Get_problems().end(), [](const auto& problem) { return problem.message.contains("it is empty"); })), 1);
         Place(document, empty, ComponentType::GROUP, dCircuit::GroupSettings{}, {0, 0});
-        Check("A group alone does nothing", Find_problem(document, empty, "it is empty") != nullptr);
+        Place(document, empty, ComponentType::COMMENT, dCircuit::CommentSettings{}, {0, 60});
+        Check("Groups and comments alone do nothing", Find_problem(document, empty, "it is empty") != nullptr);
         Place(document, empty, ComponentType::NOT, dCircuit::GateSettings{1, 1}, {0, 30});
         Check("Now it is not empty", Find_problem(document, empty, "it is empty") == nullptr);
         document.Get_editor(main).Undo();

@@ -39,6 +39,8 @@ namespace editor {
     // Sorts the MODULE_INPUTs or MODULE_OUTPUTs of the module. "ports" has to contain all of one kind.
     void Set_port_order(dCircuit::Module& module, const std::vector<dCircuit::ComponentId>& ports);
 
+    const std::string NEW_COMMENT_TEXT = "Comment"; // Until the user writes something
+
     // One new component, to place it. Without settings, it gets the default ones of its type.
     dEditor::Fragment Create_fragment(const dCircuit::Module& module, dCircuit::ComponentType type);
     dEditor::Fragment Create_fragment(const dCircuit::Module& module, dCircuit::ComponentType type, const dCircuit::ComponentSettings& settings);

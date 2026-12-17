@@ -188,8 +188,8 @@ namespace {
     void Test_broken_files() {
         const TemporaryFolder folder;
         const std::filesystem::path main_path = folder.path / "modules" / "Main.json";
-        const std::string good_project = R"({"format_version": 4, "name": "P", "main_module": "0000000000000001", "module_files": ["Main.json"]})";
-        const std::string good_module = R"({"format_version": 4, "id": "0000000000000001", "name": "Main", "next_id": 10, "components": [
+        const std::string good_project = R"({"format_version": 5, "name": "P", "main_module": "0000000000000001", "module_files": ["Main.json"]})";
+        const std::string good_module = R"({"format_version": 5, "id": "0000000000000001", "name": "Main", "next_id": 10, "components": [
             {"id": 1, "type": "SWITCH", "pos": [0, 0], "rotation": "right", "label": "", "bit_width": 1},
             {"id": 2, "type": "NOT", "pos": [10, 0], "rotation": "up", "label": "", "bit_width": 1, "input_count": 1},
             {"id": 3, "type": "GROUP", "pos": [0, 0], "rotation": "right", "label": "G", "width": 20, "height": 10, "color": "blue"}
@@ -212,9 +212,9 @@ namespace {
             Check_error(old_text + " -> " + new_text, error, [&] { circuit::Load_project(folder.path); });
             Check_error("The file is in the message", in_project ? "project.json" : "Main.json", [&] { circuit::Load_project(folder.path); });
         };
-        check(true, "\"format_version\": 4", "\"format_version\": 5", "newer version");
-        check(true, "\"format_version\": 4", "\"format_version\": 0", "newer version");
-        check(true, "\"format_version\": 4, ", "", "format_version");
+        check(true, "\"format_version\": 5", "\"format_version\": 6", "newer version");
+        check(true, "\"format_version\": 5", "\"format_version\": 0", "newer version");
+        check(true, "\"format_version\": 5, ", "", "format_version");
         check(true, "0000000000000001", "0000000000000002", "main module does not exist");
         check(true, "0000000000000001", "1", "Invalid module id");
         check(true, "0000000000000001", "000000000000000G", "Invalid module id");
@@ -222,7 +222,7 @@ namespace {
         check(true, "Main.json", "..\\\\Main.json", "Invalid name");
         check(true, "Main.json", "C:Main.json", "Invalid name");
         check(true, "}", "", "parse error");
-        check(false, "\"format_version\": 4", "\"format_version\": 5", "newer version");
+        check(false, "\"format_version\": 5", "\"format_version\": 6", "newer version");
         check(false, "\"type\": \"NOT\"", "\"type\": \"BANANA\"", "Unknown name: BANANA");
         check(false, "\"up\"", "\"upwards\"", "Unknown name: upwards");
         check(false, "\"blue\"", "\"blau\"", "Unknown name: blau");
@@ -235,7 +235,7 @@ namespace {
         check(false, "[10, 0]", "[10]", "");
         check(false, "[10, 0]", "\"here\"", "type");
 
-        Write_file(folder.path / "project.json", R"({"format_version": 4, "name": "P", "main_module": "0000000000000001", "module_files": ["Main.json", "Copy.json"]})");
+        Write_file(folder.path / "project.json", R"({"format_version": 5, "name": "P", "main_module": "0000000000000001", "module_files": ["Main.json", "Copy.json"]})");
         Write_file(main_path, good_module);
         Check_error("A module file is missing", "Copy.json", [&] { circuit::Load_project(folder.path); });
         Write_file(folder.path / "modules" / "Copy.json", good_module);

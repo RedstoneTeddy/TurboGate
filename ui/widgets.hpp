@@ -27,6 +27,7 @@ namespace ui {
 
     // Like ImGui::InputText, but for a std::string
     bool Input_text(const char* label, std::string& text, ImGuiInputTextFlags flags = 0);
+    bool Input_text_lines(const char* label, std::string& text, const ImVec2& size, ImGuiInputTextFlags flags = 0); // With more than one line
 
     void Error_text(const std::string& text); // Draws nothing if it is empty
 

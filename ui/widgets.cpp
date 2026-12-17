@@ -19,7 +19,7 @@ namespace {
         "RAM", "ROM",
         "Switch", "Button", "Lamp", "Number Display", "Meter",
         "Module Input", "Module Output", "Module",
-        "Group"
+        "Group", "Comment"
     };
 
     // This needs (!) to line up with ui::NumberFormat
@@ -41,6 +41,10 @@ namespace ui {
 
     bool Input_text(const char* label, std::string& text, ImGuiInputTextFlags flags) {
         return ImGui::InputText(label, text.data(), text.capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, Resize_text, &text);
+    }
+
+    bool Input_text_lines(const char* label, std::string& text, const ImVec2& size, ImGuiInputTextFlags flags) {
+        return ImGui::InputTextMultiline(label, text.data(), text.capacity() + 1, size, flags | ImGuiInputTextFlags_CallbackResize, Resize_text, &text);
     }
 
     void Error_text(const std::string& text) {

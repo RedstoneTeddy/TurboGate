@@ -448,6 +448,25 @@ namespace {
         Check_error("Add_wire checks the wire", "does not exist", [&] { Add_wire(project, inner, Output_pin(1), Input_pin(2)); });
     }
 
+    void Test_comment_size() {
+        const auto get_size = [](const std::string& text) {
+            dCircuit::Component comment;
+            comment.type = ComponentType::COMMENT;
+            comment.settings = dCircuit::CommentSettings{};
+            comment.label = text;
+            return circuit::Get_size(Project{}, comment);
+        };
+        Check("No text", circuit::Split_lines("") == std::vector<std::string>{""});
+        Check("Many lines", circuit::Split_lines("a\n\nb c\n") == std::vector<std::string>{"a", "", "b c", ""});
+        Check("An empty one can still be seen", get_size("").x >= 4 && get_size("").y >= 2);
+        Check("More lines are higher", get_size("a\nb").y > get_size("a").y && get_size("a\nb\n").y > get_size("a\nb").y);
+        Check("The longest line counts", get_size("Short\nThis one is longer\nShort").x == get_size("This one is longer").x);
+        Check("Longer is wider", get_size("This one is longer").x > get_size("This one").x);
+        Check("Wide letters", get_size("WWWWWWWWWW").x > get_size("iiiiiiiiii").x);
+        Check("One letter with many bytes is one letter", get_size("\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4").x < get_size("aaaaaaaaaaaa").x);
+        Check_equal("A very long one", static_cast<std::uint64_t>(get_size(std::string(1000, '\n')).y), 1502);
+    }
+
     void Test_hints() {
         using enum dCircuit::ProblemLevel;
         Project project;
@@ -472,7 +491,9 @@ namespace {
         Check("Now everything is okay", circuit::Find_hints(project, main).empty());
         main.wires.erase(wire);
         Add_component(main, ComponentType::GROUP, {-5, -5}, dCircuit::GroupSettings{100, 100, dCircuit::CableColor::RED});
-        Check_equal("A group is no component on top of others", circuit::Find_hints(project, main).size(), 1);
+        Add_component(main, ComponentType::COMMENT, {0, 0}, dCircuit::CommentSettings{}, "A note");
+        Add_component(main, ComponentType::COMMENT, {0, 0}, dCircuit::CommentSettings{}, "A note");
+        Check_equal("Groups and comments are no components on top of others", circuit::Find_hints(project, main).size(), 1);
 
         const ComponentId splitter = Add_component(main, ComponentType::SPLITTER, {0, 20}, dCircuit::CableSettings{{1, 1, 1}});
         Check("All outputs of the splitter", find(main, "None of the outputs is used").component == splitter);
@@ -654,6 +675,7 @@ std::vector<Test> Get_component_tests() {
         {"Splitting and merging cables", Test_split_and_merge},
         {"SR latch out of components", Test_latch},
         {"List of problems", Test_problems},
+        {"Components: size of a comment", Test_comment_size},
         {"Tips for the user", Test_hints},
         {"Components on top of each other", Test_piles},
         {"Modules inside of modules", Test_nested_modules},

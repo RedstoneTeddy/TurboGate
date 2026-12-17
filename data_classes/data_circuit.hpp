@@ -56,7 +56,8 @@ namespace dCircuit {
         MODULE_OUTPUT, // A pin on the right border of this module
         MODULE,        // An instance of another module
         // Only for the eye
-        GROUP, // A colored rectangle behind the circuit
+        GROUP,   // A colored rectangle behind the circuit
+        COMMENT, // A box with text
         COUNT
     };
 
@@ -68,7 +69,7 @@ namespace dCircuit {
         "RAM", "ROM",
         "SWITCH", "BUTTON", "LAMP", "NUMBER_DISPLAY", "METER",
         "MODULE_INPUT", "MODULE_OUTPUT", "MODULE",
-        "GROUP"
+        "GROUP", "COMMENT"
     };
 
     // The user can give a cable or a group one of these colors. How they look is in renderer/cable_colors.cpp.
@@ -166,9 +167,13 @@ namespace dCircuit {
         bool operator==(const GroupSettings& other) const = default;
     };
 
+    struct CommentSettings { // The text is the label of the component, with "\n" between the lines. The box is always as big as the text, and never rotated
+        bool operator==(const CommentSettings& other) const = default;
+    };
+
     using ComponentSettings = std::variant<
         GateSettings, CableSettings, ConstantSettings, ClockSettings,
-        MemorySettings, InteractionSettings, PortSettings, ModuleSettings, GroupSettings
+        MemorySettings, InteractionSettings, PortSettings, ModuleSettings, GroupSettings, CommentSettings
     >;
 
     struct Component {
@@ -180,6 +185,13 @@ namespace dCircuit {
         ComponentSettings settings;
         bool operator==(const Component& other) const = default;
     };
+
+
+
+    // Groups and comments change nothing in the simulation, they are only there for the user
+    inline bool Is_decoration(ComponentType type) {
+        return type == ComponentType::GROUP || type == ComponentType::COMMENT;
+    }
 
 
 
