@@ -11,6 +11,8 @@ namespace circuit {
     std::string Check_settings(const dCircuit::Component& component);
     std::string Check_wire(const dCircuit::Project& project, const dCircuit::Module& module, const dCircuit::PinRef& from, const dCircuit::PinRef& to); // Without looking at other wires
 
+    bool Is_module_pin(dCircuit::ComponentType type); // MODULE_INPUT or MODULE_OUTPUT. These are not allowed in the main module
+
     // Is the module "inner" somewhere inside of "outer"? Also true if they are the same module
     bool Contains_module(const dCircuit::Project& project, dCircuit::ModuleId outer, dCircuit::ModuleId inner);
 

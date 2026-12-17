@@ -10,6 +10,7 @@
 #include "imgui/imgui_impl_opengl3.h"
 #include "imgui/imgui_internal.h" // For the default layout and the status bar
 
+#include "../engine/file_dialog.hpp"
 #include "../utilities/file_handler.hpp"
 #include "../utilities/log_handler.hpp"
 #include "library_panel.hpp"
@@ -25,7 +26,10 @@ namespace {
     const char* const OPEN_TITLE = "Open Project";
     const char* const SAVE_TITLE = "Save Project As";
     const char* const UNSAVED_TITLE = "Unsaved Changes";
+    const char* const SETTINGS_TITLE = "Settings";
+    const char* const STEP_POPUP = "step_size";
     const std::size_t MAX_RECENT_PROJECTS = 8;
+    const std::uint64_t MAX_STEP_SIZE = 1'000'000;
     const std::vector<std::uint64_t> speeds = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 100000, 1000000, dSim::UNLIMITED_SPEED}; // Ticks per second
 
     // 1234567 -> "1 234 567"
@@ -42,15 +46,15 @@ namespace {
     }
 
     // A button with an icon in the menu bar. The shortcut is only shown, not handled.
-    bool Icon_button(const char* name, const char* shortcut, const render::Icon& icon, bool is_enabled) {
+    bool Icon_button(const std::string& name, const char* shortcut, const render::Icon& icon, bool is_enabled) {
         const float size = ImGui::GetFontSize(); // The icons have 16 pixels, like the font
         ImGui::BeginDisabled(!is_enabled);
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-        const bool is_clicked = ImGui::ImageButton(name, static_cast<ImTextureID>(icon.Get_texture()), ImVec2(size, size));
+        const bool is_clicked = ImGui::ImageButton(std::format("icon_{}", icon.Get_texture()).c_str(), static_cast<ImTextureID>(icon.Get_texture()), ImVec2(size, size));
         ImGui::PopStyleColor();
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("%s (%s)", name, shortcut);
+            ImGui::SetTooltip("%s (%s)", name.c_str(), shortcut);
         }
         return is_clicked;
     }
@@ -59,9 +63,27 @@ namespace {
         return util::Get_program_folder() / "recent_projects.txt";
     }
 
+    std::filesystem::path Get_settings_path() {
+        return util::Get_program_folder() / "settings.json";
+    }
+
     bool Begin_popup(const char* title) {
         ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
         return ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    }
+
+    // Where a file dialog starts
+    std::filesystem::path Get_start_folder(const std::filesystem::path& wanted_folder) {
+        std::error_code ignored;
+        return !wanted_folder.empty() && std::filesystem::is_directory(wanted_folder, ignored) ? wanted_folder : util::Get_home_folder();
+    }
+
+    // The user selects project.json, but maybe also one of the module files
+    std::filesystem::path Get_project_folder(const std::filesystem::path& file) {
+        std::error_code ignored;
+        const std::filesystem::path folder = file.parent_path();
+        const bool is_module = !std::filesystem::exists(folder / "project.json", ignored) && std::filesystem::exists(folder.parent_path() / "project.json", ignored);
+        return is_module ? folder.parent_path() : folder;
     }
 
     // The text field for a folder. Returns true if the user pressed enter.
@@ -90,7 +112,7 @@ namespace {
         }
         const dEditor::Selection& selection = module_editor->Get_selection();
         if (selection.components.empty() && selection.wires.size() == 1) {
-            return "Drag the wire: move it    Del: delete";
+            return "Drag the wire: move it    Right-click: label and color    Del: delete";
         }
         if (!selection.Is_empty()) {
             return "Drag: move    R: rotate    Del: delete    Ctrl+C, Ctrl+V: copy";
@@ -127,6 +149,8 @@ namespace ui {
         ImGui_ImplGlfw_InitForOpenGL(window.Get_window(), true);
         ImGui_ImplOpenGL3_Init("#version 430 core");
 
+        this->settings = Load_settings(Get_settings_path());
+        this->saved_settings = this->settings;
         this->Load_recent_projects();
         this->Show_project();
     }
@@ -145,8 +169,12 @@ namespace ui {
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
+        this->window.Set_max_fps(this->settings.limit_fps ? this->settings.max_fps : 0);
+        if (this->window.Get_vsync() != this->settings.vsync) {
+            this->window.Set_vsync(this->settings.vsync);
+        }
         this->document.Update();
-        this->simulation.Update();
+        this->Update_simulation();
         this->Handle_shortcuts();
         this->Draw_menu();
         if (!this->is_full_window) {
@@ -164,7 +192,10 @@ namespace ui {
 
         // The properties have to be the first panel. If the user clicks somewhere else while typing, the text is used before anything else happens.
         if (!this->is_full_window) {
-            this->properties.Draw(PROPERTIES_TITLE, this->document, this->current_module, !this->simulation.Is_active());
+            this->properties.Draw(PROPERTIES_TITLE, this->document, this->current_module, this->simulation.Can_edit());
+            if (this->properties.Get_file_request() != 0) {
+                this->file_dialog = [this, module_id = this->current_module, component = this->properties.Get_file_request()] { this->Choose_memory_file(module_id, component); };
+            }
             this->Handle_library();
             this->Draw_problems();
         }
@@ -183,14 +214,29 @@ namespace ui {
         if (const std::function<void()> action = std::exchange(this->simulation_action, nullptr)) {
             action();
         }
+        this->Draw_start_progress();
         this->Draw_open_popup();
         this->Draw_save_popup();
         this->Draw_unsaved_popup();
+        this->Draw_settings_window();
 
         const std::string marker = this->document.Is_modified() ? "* " : "";
         this->window.Set_title(marker + this->document.Get_project().name + " - Logic Gate Simulator");
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+        if (const std::function<void()> action = std::exchange(this->file_dialog, nullptr)) {
+            try {
+                action();
+            } catch (const std::exception& e) {
+                util::Log_error("ui/user_interface.cpp", e.what());
+                this->after_saving = nullptr;
+                this->Show_message(e.what(), true);
+            }
+            ImGui::GetIO().ClearEventsQueue(); // Keys and clicks for the dialog are not for this window
+            ImGui::GetIO().ClearInputKeys();
+            ImGui::GetIO().ClearInputMouse();
+        }
     }
 
     void UserInterface::Create_default_layout(unsigned int dock_space) {
@@ -212,14 +258,15 @@ namespace ui {
     void UserInterface::Draw_tabs() {
         dCircuit::ModuleId double_clicked_module = 0;
         std::optional<sim::InstanceIndex> requested_instance;
+        std::optional<sim::InstanceIndex> last_instance; // Where the user comes from
         for (const auto& tab : this->tabs) {
             if (!this->is_full_window) {
-                tab->Draw(this->document, this->simulation, this->renderer, this->show_grid, this->canvas_dock_id);
+                tab->Draw(this->document, this->simulation, this->renderer, this->settings.show_grid, this->canvas_dock_id);
                 if (tab->Is_focused()) {
                     this->current_module = tab->Get_module_id();
                 }
             } else if (tab->Get_module_id() == this->current_module) {
-                tab->Draw_full_window(this->document, this->simulation, this->renderer, this->show_grid);
+                tab->Draw_full_window(this->document, this->simulation, this->renderer, this->settings.show_grid);
             } else {
                 continue;
             }
@@ -228,6 +275,7 @@ namespace ui {
             }
             if (tab->Get_requested_instance()) {
                 requested_instance = tab->Get_requested_instance();
+                last_instance = tab->Get_instance();
             }
         }
         std::erase_if(this->tabs, [](const auto& tab) { return !tab->Is_open(); });
@@ -235,16 +283,27 @@ namespace ui {
             this->Open_module(double_clicked_module);
         }
         if (requested_instance) {
-            this->Open_instance(*requested_instance);
+            this->Open_instance(*requested_instance, last_instance);
         }
         if (this->Get_current_tab() == nullptr) {
             this->current_module = this->tabs.empty() ? 0 : this->tabs.back()->Get_module_id();
         }
     }
 
-    void UserInterface::Open_instance(sim::InstanceIndex instance) {
+    void UserInterface::Open_instance(sim::InstanceIndex instance, std::optional<sim::InstanceIndex> last_instance) {
         this->Open_module(this->simulation.Get_instance(instance).module_id);
         this->Get_current_tab()->Show_instance(this->simulation, instance);
+
+        // If the user goes back to the outside, select the component they come from
+        dEditor::Selection selection;
+        while (last_instance && *last_instance != sim::MAIN_INSTANCE) {
+            const sim::ModuleInstance& inner = this->simulation.Get_instance(*last_instance);
+            if (inner.parent == instance) {
+                selection.components.insert(inner.component);
+            }
+            last_instance = inner.parent;
+        }
+        this->Get_current_editor()->Select(selection);
     }
 
     void UserInterface::Open_module(dCircuit::ModuleId module_id) {
@@ -288,41 +347,72 @@ namespace ui {
 
 
     // Simulation
-    bool UserInterface::Start_simulation() {
-        if (this->simulation.Is_active()) {
-            return true;
-        }
+    void UserInterface::Start_simulation() {
         this->document.Stop_everything();
         this->is_dragging_from_library = false;
-        if (!this->simulation.Start(this->document.Get_project(), this->document.Get_folder())) {
-            this->failed_revision = this->document.Get_revision();
-            return false;
-        }
         this->failed_revision = 0;
-        return true;
+        this->full_window_when_ready = false;
+        this->simulation.Start(this->document.Get_project(), this->document.Get_folder());
+    }
+
+    void UserInterface::Update_simulation() {
+        const bool was_starting = this->simulation.Get_state() == dSim::RunState::STARTING;
+        this->simulation.Update();
+        if (!was_starting || this->simulation.Get_state() == dSim::RunState::STARTING) {
+            return;
+        }
+        const bool wants_full_window = std::exchange(this->full_window_when_ready, false);
+        if (this->simulation.Is_active()) {
+            this->is_full_window = wants_full_window && this->Get_current_tab() != nullptr;
+            this->ready_message_end = ImGui::GetTime() + 4.0;
+        } else {
+            this->failed_revision = this->document.Get_revision();
+        }
+    }
+
+    // Small circuits are ready before anybody could see this
+    void UserInterface::Draw_start_progress() {
+        if (this->simulation.Get_state() != dSim::RunState::STARTING || this->simulation.Get_start_seconds() < 0.1) {
+            return;
+        }
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        if (ImGui::Begin("Preparing the Simulation", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking
+                                                                  | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
+            ImGui::TextUnformatted("Translating the circuit for the simulator...");
+            ImGui::ProgressBar(static_cast<float>(this->simulation.Get_start_progress()), ImVec2(ImGui::GetFontSize() * 22.0f, 0.0f));
+            if (ImGui::Button("Cancel")) {
+                this->Stop();
+            }
+        }
+        ImGui::End();
     }
 
     void UserInterface::Toggle_run() {
         this->simulation_action = [this] {
             if (this->simulation.Get_state() == dSim::RunState::RUNNING) {
                 this->simulation.Pause();
-            } else if (this->Start_simulation()) {
-                this->simulation.Run();
+                return;
             }
+            if (this->simulation.Can_edit()) {
+                this->Start_simulation();
+            }
+            this->simulation.Run();
         };
     }
 
     void UserInterface::Step() {
         this->simulation_action = [this] {
-            const bool was_active = this->simulation.Is_active();
-            if (this->Start_simulation() && was_active) { // The first click only starts it, so you can set the switches before anything happens
-                this->simulation.Step();
+            if (this->simulation.Can_edit()) {
+                this->Start_simulation(); // The first click only starts it, so you can set the switches before anything happens
+            } else if (this->simulation.Is_active()) {
+                this->simulation.Step(this->step_size);
             }
         };
     }
 
     void UserInterface::Stop() {
         this->simulation.Stop();
+        this->full_window_when_ready = false;
         if (std::exchange(this->is_full_window, false)) {
             if (CanvasTab* tab = this->Get_current_tab()) {
                 tab->Focus();
@@ -337,18 +427,23 @@ namespace ui {
             return;
         }
         this->simulation_action = [this] {
-            const bool was_active = this->simulation.Is_active();
-            if (this->Get_current_tab() != nullptr && this->Start_simulation()) {
-                this->is_full_window = true;
-                if (!was_active) {
-                    this->simulation.Run();
-                }
+            if (this->Get_current_tab() == nullptr) {
+                return;
             }
+            if (this->simulation.Is_active()) {
+                this->is_full_window = true;
+                return;
+            }
+            if (this->simulation.Can_edit()) {
+                this->Start_simulation();
+            }
+            this->simulation.Run();
+            this->full_window_when_ready = true;
         };
     }
 
     bool UserInterface::Handle_simulation_shortcuts() {
-        if (ImGui::IsKeyPressed(ImGuiKey_F10)) { // Keep it pressed to do many steps
+        if (ImGui::IsKeyPressed(ImGuiKey_F10, this->step_size == 1)) { // Keep it pressed to do many single steps
             this->Step();
         } else if (ImGui::IsKeyChordPressed(ImGuiKey_F5)) {
             this->Toggle_run();
@@ -383,9 +478,11 @@ namespace ui {
             this->save_requested = true;
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) {
             ImGui::ClearActiveID();
-            this->show_save_popup = true;
+            this->Choose_save_folder();
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_O)) {
-            this->Ask_to_save([this] { this->show_open_popup = true; });
+            this->Ask_to_save([this] { this->Choose_project(); });
+        } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_Comma)) {
+            this->show_settings = !this->show_settings;
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_N)) {
             this->Ask_to_save([this] {
                 this->document.New_project();
@@ -401,7 +498,7 @@ namespace ui {
         if (is_pressed(ImGuiKey_F)) {
             tab->Fit_to_view();
         }
-        if (this->simulation.Is_active()) {
+        if (!this->simulation.Can_edit()) {
             return; // Everything below changes the circuit
         }
         if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
@@ -455,7 +552,7 @@ namespace ui {
             this->Draw_file_menu();
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Edit", this->Get_current_tab() != nullptr && !this->simulation.Is_active())) {
+        if (ImGui::BeginMenu("Edit", this->Get_current_tab() != nullptr && this->simulation.Can_edit())) {
             this->Draw_edit_menu();
             ImGui::EndMenu();
         }
@@ -464,11 +561,7 @@ namespace ui {
             if (ImGui::MenuItem("Show Whole Circuit", "F", false, tab != nullptr)) {
                 tab->Fit_to_view();
             }
-            ImGui::MenuItem("Grid", nullptr, &this->show_grid);
-            bool vsync = this->window.Get_vsync();
-            if (ImGui::MenuItem("V-Sync", nullptr, &vsync)) {
-                this->window.Set_vsync(vsync);
-            }
+            ImGui::MenuItem("Grid", nullptr, &this->settings.show_grid);
             ImGui::EndMenu();
         }
         this->Draw_toolbar();
@@ -486,9 +579,17 @@ namespace ui {
         if (Icon_button("Pause", "F5", this->pause_icon, is_running)) {
             this->Toggle_run();
         }
-        if (Icon_button("Step: 1 tick", "F10", this->step_icon, true)) {
+        const std::string step_text = Format_number(this->step_size) + (this->step_size == 1 ? " tick" : " ticks");
+        if (Icon_button("Step: " + step_text, "F10, right-click to change it", this->step_icon, state != dSim::RunState::STARTING)) {
             this->Step();
         }
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+            ImGui::OpenPopup(STEP_POPUP);
+        }
+        if (this->step_size != 1) { // The icon says 1
+            ImGui::TextUnformatted(step_text.c_str());
+        }
+        this->Draw_step_popup();
         if (Icon_button("Stop", "Shift+F5", this->stop_icon, is_active)) {
             this->Stop();
         }
@@ -513,6 +614,29 @@ namespace ui {
         }
     }
 
+    void UserInterface::Draw_step_popup() {
+        if (!ImGui::BeginPopup(STEP_POPUP)) {
+            return;
+        }
+        ImGui::TextUnformatted("Ticks per step:");
+        for (const std::uint64_t size : {1, 10, 100, 1000, 10000}) {
+            if (ImGui::Selectable(Format_number(size).c_str(), size == this->step_size)) { // Also closes the popup
+                this->step_size = size;
+            }
+        }
+        ImGui::Separator();
+        std::uint64_t new_size = this->step_size;
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+        const bool pressed_enter = ImGui::InputScalar("##step_size", ImGuiDataType_U64, &new_size, nullptr, nullptr, nullptr, ImGuiInputTextFlags_EnterReturnsTrue);
+        if (pressed_enter || ImGui::IsItemDeactivatedAfterEdit()) {
+            this->step_size = std::clamp<std::uint64_t>(new_size, 1, MAX_STEP_SIZE);
+        }
+        if (pressed_enter) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
     void UserInterface::Draw_file_menu() {
         if (ImGui::MenuItem("New Project", "Ctrl+N")) {
             this->Ask_to_save([this] {
@@ -521,7 +645,7 @@ namespace ui {
             });
         }
         if (ImGui::MenuItem("Open Project...", "Ctrl+O")) {
-            this->Ask_to_save([this] { this->show_open_popup = true; });
+            this->Ask_to_save([this] { this->Choose_project(); });
         }
         if (ImGui::BeginMenu("Open Recent", !this->recent_projects.empty())) {
             const std::vector<std::filesystem::path> folders = this->recent_projects; // A copy, because opening one changes the list
@@ -540,7 +664,11 @@ namespace ui {
             this->save_requested = true;
         }
         if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) {
-            this->show_save_popup = true;
+            this->Choose_save_folder();
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Settings...", "Ctrl+,")) {
+            this->show_settings = true;
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Quit")) {
@@ -586,7 +714,7 @@ namespace ui {
 
     // Panels
     void UserInterface::Handle_library() {
-        const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->current_module, !this->simulation.Is_active());
+        const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->current_module, this->simulation.Can_edit());
         if (action.new_component) {
             this->Start_floating(*action.new_component);
             this->is_dragging_from_library = true;
@@ -614,10 +742,11 @@ namespace ui {
                 for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
                     const dCircuit::Problem& problem = problems[static_cast<std::size_t>(i)];
                     const bool is_critical = problem.level == dCircuit::ProblemLevel::CRITICAL;
-                    const std::string& module_name = this->document.Get_project().modules.at(problem.module_id).name;
+                    const auto module = this->document.Get_project().modules.find(problem.module_id);
+                    const std::string module_name = module == this->document.Get_project().modules.end() ? "the project" : module->second.name;
                     const std::string text = std::format("{}: {} (in {})###{}", is_critical ? "Error" : "Warning", problem.message, module_name, i);
                     ImGui::PushStyleColor(ImGuiCol_Text, is_critical ? ERROR_TEXT_COLOR : WARNING_TEXT_COLOR);
-                    if (ImGui::Selectable(text.c_str())) {
+                    if (ImGui::Selectable(text.c_str()) && module != this->document.Get_project().modules.end()) {
                         // Open the module and select what is wrong. A broken wire may be invisible, but it can be deleted like this.
                         dEditor::Selection selection;
                         if (problem.wire != 0) {
@@ -646,6 +775,10 @@ namespace ui {
                     ImGui::Text("Zoom: %.0f %%", tab->Get_camera().zoom / render::Camera{}.zoom * 100.0);
                 }
                 ImGui::Separator();
+                if (ImGui::GetTime() < this->message_end) {
+                    ImGui::TextColored(this->message_is_error ? ERROR_TEXT_COLOR : READY_TEXT_COLOR, "%s", this->message.c_str());
+                    ImGui::Separator();
+                }
                 if (this->simulation.Is_active()) {
                     const bool is_running = this->simulation.Get_state() == dSim::RunState::RUNNING;
                     ImGui::Text("%s", is_running ? "Running" : "Paused");
@@ -654,6 +787,11 @@ namespace ui {
                     ImGui::Separator();
                     if (is_running) {
                         ImGui::Text("%s ticks/s", Format_number(static_cast<std::uint64_t>(this->simulation.Get_measured_speed() + 0.5)).c_str());
+                        ImGui::Separator();
+                    }
+                    if (ImGui::GetTime() < this->ready_message_end) { // Like a receipt for the click on "Run"
+                        ImGui::TextColored(READY_TEXT_COLOR, "Ready: %s gates, translated in %.1f ms",
+                                           Format_number(this->simulation.Get_gate_count()).c_str(), this->simulation.Get_start_seconds() * 1000.0);
                         ImGui::Separator();
                     }
                     ImGui::TextDisabled("Click on switches and buttons    Double-click on a module: look inside    F10: 1 tick    Shift+F5: stop and edit");
@@ -713,7 +851,92 @@ namespace ui {
         this->path_text = path;
     }
 
+    void UserInterface::Choose_project() {
+        if (!engine::Can_show_file_dialog()) {
+            this->show_open_popup = true;
+            return;
+        }
+        this->file_dialog = [this] {
+            const std::filesystem::path folder = this->recent_projects.empty() ? std::filesystem::path() : this->recent_projects.front().parent_path();
+            const auto path = engine::Ask_for_file(this->window, "Open Project: select its project.json", Get_start_folder(folder), {"Logic Gate Projects", "project.json"});
+            if (path && !this->Open_project(Get_project_folder(*path))) {
+                this->show_open_popup = true; // Shows the error
+            }
+        };
+    }
+
+    void UserInterface::Choose_save_folder() {
+        if (!engine::Can_show_file_dialog()) {
+            this->show_save_popup = true;
+            return;
+        }
+        this->file_dialog = [this] {
+            const std::filesystem::path old_folder = this->document.Get_folder();
+            const std::string name = this->document.Get_project().name + (old_folder.empty() ? "" : " Copy");
+            const auto path = engine::Ask_for_new_name(this->window, "Save Project: choose a name for its new folder", Get_start_folder(old_folder.parent_path()), name);
+            if (!path) {
+                this->after_saving = nullptr;
+                return;
+            }
+            try {
+                this->document.Save_as(*path);
+                this->Finish_save();
+            } catch (const std::exception& e) {
+                this->file_error = e.what();
+                this->path_text = util::Path_to_text(*path);
+                this->show_save_popup = true; // Shows the error
+            }
+        };
+    }
+
+    void UserInterface::Choose_memory_file(dCircuit::ModuleId module_id, dCircuit::ComponentId component_id) {
+        editor::ModuleEditor& module_editor = this->document.Get_editor(module_id);
+        dCircuit::Component component = module_editor.Get_module().components.at(component_id);
+        auto& settings = std::get<dCircuit::MemorySettings>(component.settings);
+        const std::filesystem::path project_folder = this->document.Get_folder();
+        const std::filesystem::path old_path = settings.file_path.empty() ? std::filesystem::path() : project_folder / util::Text_to_path(settings.file_path);
+        const std::filesystem::path start_folder = Get_start_folder(old_path.empty() ? project_folder : old_path.parent_path());
+        const auto path = engine::Ask_for_file(this->window, "Load Memory Content", start_folder, {"Memory Files (*.bin)", "*.bin"});
+        if (!path) {
+            return;
+        }
+        // Files inside of the project get a relative path, so the project also works on another computer
+        const std::filesystem::path relative = project_folder.empty() ? std::filesystem::path() : path->lexically_relative(project_folder);
+        const bool is_inside = !relative.empty() && *relative.begin() != "..";
+        const std::u8string text = is_inside ? relative.generic_u8string() : path->u8string();
+        settings.file_path.assign(text.begin(), text.end());
+        module_editor.Change_component(component);
+    }
+
+    void UserInterface::Show_message(const std::string& text, bool is_error) {
+        this->message = text;
+        this->message_is_error = is_error;
+        this->message_end = ImGui::GetTime() + (is_error ? 15.0 : 4.0);
+    }
+
+    void UserInterface::Save_automatically() {
+        const double now = glfwGetTime(); // The time of ImGui stands still while the window is minimized
+        if (!this->document.Is_modified()) {
+            this->modified_since = now;
+            return;
+        }
+        const bool is_time = now - this->modified_since >= this->settings.auto_save_minutes * 60.0;
+        if (!this->settings.auto_save || !is_time || this->document.Get_folder().empty() || this->document.Is_dragging()) {
+            return;
+        }
+        this->modified_since = now; // If it fails, try it again later
+        try {
+            this->document.Save();
+            util::Log_info("ui/user_interface.cpp", "Saved automatically");
+            this->Show_message("Saved automatically", false);
+        } catch (const std::exception& e) {
+            util::Log_error("ui/user_interface.cpp", e.what());
+            this->Show_message(std::string("Could not save automatically: ") + e.what(), true);
+        }
+    }
+
     void UserInterface::Show_project() {
+        this->modified_since = glfwGetTime();
         this->Stop();
         this->failed_revision = 0;
         this->tabs.clear();
@@ -748,7 +971,7 @@ namespace ui {
 
     void UserInterface::Save() {
         if (this->document.Get_folder().empty()) {
-            this->show_save_popup = true;
+            this->Choose_save_folder();
             return;
         }
         try {
@@ -800,6 +1023,20 @@ namespace ui {
 
 
     // Popups
+    void UserInterface::Draw_settings_window() {
+        if (this->show_settings) {
+            ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+            if (ImGui::Begin(SETTINGS_TITLE, &this->show_settings, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+                Draw_settings(this->settings);
+            }
+            ImGui::End();
+        }
+        if (this->settings != this->saved_settings && !ImGui::IsAnyItemActive()) { // Not while a slider still moves
+            this->saved_settings = this->settings;
+            Save_settings(this->settings, Get_settings_path());
+        }
+    }
+
     void UserInterface::Draw_open_popup() {
         if (std::exchange(this->show_open_popup, false)) {
             if (this->path_text.empty()) {

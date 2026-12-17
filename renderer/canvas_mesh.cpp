@@ -65,6 +65,7 @@ namespace render {
         this->lines.Add_floats(1, offsetof(LineInstance, thickness));
         this->lines.Add_color(offsetof(LineInstance, color));
         this->lines.Add_uint(offsetof(LineInstance, signal));
+        this->lines.Add_color(offsetof(LineInstance, stripe_color));
 
         for (InstanceBuffer* buffer : {&this->shapes, &this->pins}) {
             buffer->Add_floats(2, offsetof(ShapeInstance, pos));

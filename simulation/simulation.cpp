@@ -2,49 +2,114 @@
 
 #include <algorithm>
 
-#include "event_simulator.hpp"
-
 using dCircuit::ComponentType;
 using dSim::RunState;
 
 namespace sim {
 
-    bool Simulation::Start(const dCircuit::Project& project, const std::filesystem::path& project_folder) {
+    // Starting
+    void Simulation::Start(const dCircuit::Project& project, const std::filesystem::path& project_folder) {
         this->Stop();
-        const bool can_run = this->compiler.Compile(project, project_folder);
+        this->state = RunState::STARTING;
+        this->start_time = SteadyClock::now();
+        this->run_when_ready = false;
+        this->startup = std::make_unique<Startup>();
+        this->startup->project = project;
+        this->startup->folder = project_folder;
+        this->startup->thread = std::thread([startup = this->startup.get()] { startup->Run(); });
+    }
+
+    void Simulation::Startup::Run() { // In the background
+        const SteadyClock::time_point start = SteadyClock::now();
+        struct Stopped {};
+        this->compiler.Set_progress_function([this](double new_progress) {
+            this->progress = new_progress;
+            if (this->should_stop) {
+                throw Stopped();
+            }
+        });
+        try {
+            if (this->compiler.Compile(this->project, this->folder)) {
+                auto new_simulator = std::make_unique<EventSimulator>();
+                new_simulator->Load(this->compiler.Get_circuit());
+                this->simulator = std::move(new_simulator);
+            }
+        } catch (const Stopped&) {
+            // Nobody is interested in the result
+        } catch (const std::exception& e) { // For example not enough memory
+            this->error = e.what();
+        }
+        this->seconds = std::chrono::duration<double>(SteadyClock::now() - start).count();
+        this->is_done = true; // From now on, this thread does not touch anything anymore
+    }
+
+    Simulation::Startup::~Startup() {
+        this->should_stop = true;
+        if (this->thread.joinable()) {
+            this->thread.join();
+        }
+    }
+
+    void Simulation::Finish_start() {
+        const std::unique_ptr<Startup> finished = std::move(this->startup);
+        finished->thread.join();
+        this->start_seconds = finished->seconds;
+        this->compiler = std::move(finished->compiler);
+        this->compiler.Set_progress_function(nullptr);
+
         this->problems = this->compiler.Get_problems();
-        if (!can_run) {
+        if (finished->simulator == nullptr) {
+            if (!finished->error.empty()) {
+                this->problems.push_back(dCircuit::Problem{.message = finished->error, .module_id = finished->project.main_module});
+            }
             std::stable_partition(this->problems.begin(), this->problems.end(), [](const dCircuit::Problem& problem) {
                 return problem.level == dCircuit::ProblemLevel::CRITICAL; // Real errors first
             });
-            return false;
+            this->state = RunState::STOPPED;
+            return;
         }
-        auto simulator = std::make_unique<EventSimulator>();
-        simulator->Load(this->compiler.Get_circuit());
 
-        this->snapshot = dSim::Snapshot{.values = {simulator->Get_values().begin(), simulator->Get_values().end()}};
-        this->thread = std::make_unique<SimulationThread>(std::move(simulator));
+        const std::vector<dSim::Node>& nodes = this->compiler.Get_circuit().nodes;
+        this->gate_count = static_cast<std::size_t>(std::count_if(nodes.begin(), nodes.end(), [](const dSim::Node& node) {
+            return node.kind != dSim::NodeKind::SOURCE && node.kind != dSim::NodeKind::MEMORY;
+        }));
+        const auto values = finished->simulator->Get_values();
+        this->snapshot = dSim::Snapshot{.values = {values.begin(), values.end()}};
+        this->thread = std::make_unique<SimulationThread>(std::move(finished->simulator));
         this->state = RunState::PAUSED;
         this->start_count++;
         this->values_revision++;
         this->Set_speed(this->speed);
-        return true;
+        if (this->run_when_ready) {
+            this->Run();
+        }
     }
 
+    double Simulation::Get_start_seconds() const {
+        return this->startup == nullptr ? this->start_seconds : std::chrono::duration<double>(SteadyClock::now() - this->start_time).count();
+    }
+
+
+
+    // Controls
     void Simulation::Stop() {
+        this->startup.reset();
         this->thread.reset();
         this->source_values.clear();
         this->state = RunState::STOPPED;
     }
 
     void Simulation::Run() {
-        if (this->state == RunState::PAUSED) {
+        if (this->state == RunState::STARTING) {
+            this->run_when_ready = true;
+        } else if (this->state == RunState::PAUSED) {
             this->state = RunState::RUNNING;
             this->Send(dSim::CommandRun{});
         }
     }
 
     void Simulation::Pause() {
+        this->run_when_ready = false;
         if (this->state == RunState::RUNNING) {
             this->state = RunState::PAUSED;
             this->Send(dSim::CommandPause{});
@@ -62,6 +127,9 @@ namespace sim {
     }
 
     bool Simulation::Update() {
+        if (this->startup != nullptr && this->startup->is_done) {
+            this->Finish_start();
+        }
         if (this->thread == nullptr || !this->thread->Take_snapshot(this->snapshot)) {
             return false;
         }
@@ -79,8 +147,8 @@ namespace sim {
 
     // Sources
     std::optional<dSim::NodeIndex> Simulation::Get_source(InstanceIndex instance, const dCircuit::Component& component) const {
-        const bool is_source = component.type == ComponentType::SWITCH || component.type == ComponentType::BUTTON || component.type == ComponentType::MODULE_INPUT;
-        return is_source ? this->compiler.Get_node(instance, component.id) : std::nullopt; // Other MODULE_INPUTs have no node
+        const bool is_source = component.type == ComponentType::SWITCH || component.type == ComponentType::BUTTON;
+        return is_source ? this->compiler.Get_node(instance, component.id) : std::nullopt;
     }
 
     std::uint64_t Simulation::Get_source_value(dSim::NodeIndex node) const {
@@ -95,11 +163,14 @@ namespace sim {
 
 
 
-    std::optional<InstanceIndex> Simulation::Find_instance(dCircuit::ModuleId module_id) const {
+    std::vector<InstanceIndex> Simulation::Find_instances(dCircuit::ModuleId module_id) const {
+        std::vector<InstanceIndex> found;
         const std::vector<ModuleInstance>& instances = this->compiler.Get_instances();
-        const auto found = std::find_if(instances.begin(), instances.end(), [module_id](const ModuleInstance& instance) {
-            return instance.module_id == module_id;
-        });
-        return found == instances.end() ? std::nullopt : std::optional(static_cast<InstanceIndex>(found - instances.begin()));
+        for (InstanceIndex i = 0; i < instances.size(); i++) {
+            if (instances[i].module_id == module_id) {
+                found.push_back(i);
+            }
+        }
+        return found;
     }
 }

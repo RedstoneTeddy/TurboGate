@@ -4,6 +4,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <utility>
 
@@ -223,6 +224,38 @@ namespace editor {
         std::erase_if(module.wires, [&](const auto& entry) { return is_lost(entry.second.from) || is_lost(entry.second.to); });
     }
 
+    void Remove_cable_part(Module& module, ComponentId id, std::size_t part) {
+        Component& component = module.components.at(id);
+        std::vector<int>& part_widths = std::get<dCircuit::CableSettings>(component.settings).part_widths;
+        part_widths.erase(part_widths.begin() + static_cast<std::ptrdiff_t>(part));
+
+        const bool is_splitter = component.type == dCircuit::ComponentType::SPLITTER;
+        const auto get_part_pin = [&](Wire& wire) -> dCircuit::PinRef& { return is_splitter ? wire.from : wire.to; };
+        std::erase_if(module.wires, [&](auto& entry) {
+            const dCircuit::PinRef& pin = get_part_pin(entry.second);
+            return pin.component == id && pin.pin == part;
+        });
+        for (auto& [wire_id, wire] : module.wires) {
+            dCircuit::PinRef& pin = get_part_pin(wire);
+            if (pin.component == id && pin.pin > part) {
+                pin.pin--;
+            }
+        }
+    }
+
+    void Change_cables(Module& module, const std::unordered_set<dCircuit::WireId>& ids, const std::function<void(Wire&)>& change) {
+        std::set<std::pair<ComponentId, std::uint32_t>> outputs;
+        for (const dCircuit::WireId id : ids) {
+            const Wire& wire = module.wires.at(id);
+            outputs.insert({wire.from.component, wire.from.pin});
+        }
+        for (auto& [id, wire] : module.wires) {
+            if (outputs.contains({wire.from.component, wire.from.pin})) {
+                change(wire);
+            }
+        }
+    }
+
     dEditor::Fragment Create_fragment(const Module& module, dCircuit::ComponentType type) {
         return Create_fragment(module, type, circuit::Get_default_settings(type));
     }
@@ -281,6 +314,9 @@ namespace editor {
 
     std::string Check_fragment(const Project& project, const Module& module, const dEditor::Fragment& fragment) {
         for (const Component& component : fragment.components) {
+            if (module.id == project.main_module && circuit::Is_module_pin(component.type)) {
+                return "The main module can not have module pins. Use a Switch or a Lamp, or open another module";
+            }
             if (const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings)) {
                 if (!project.modules.contains(settings->module_id)) {
                     return "This module does not exist anymore";

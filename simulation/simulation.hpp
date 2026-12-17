@@ -1,16 +1,20 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include "../data_classes/data_circuit.hpp"
 #include "../data_classes/data_sim_control.hpp"
 #include "compiler.hpp"
+#include "event_simulator.hpp"
 #include "simulation_thread.hpp"
 
 namespace sim {
@@ -20,10 +24,11 @@ namespace sim {
      */
     class Simulation {
     public:
-        // Compiles the main module. It is paused then. Returns false if the circuit can not run, see Get_problems().
-        bool Start(const dCircuit::Project& project, const std::filesystem::path& project_folder);
-        void Stop();
-        void Run();
+        // Compiles the main module in the background. Update() notices when it is done. Then the simulation is paused,
+        // or stopped again if the circuit can not run, see Get_problems().
+        void Start(const dCircuit::Project& project, const std::filesystem::path& project_folder);
+        void Stop(); // Also works while it is starting
+        void Run();  // While it is starting: runs as soon as it is ready
         void Pause();
         void Step(std::uint64_t ticks = 1); // Also pauses
         void Set_speed(std::uint64_t ticks_per_second);
@@ -31,7 +36,11 @@ namespace sim {
         bool Update(); // Call this once per frame. Returns true if there are new values.
 
         dSim::RunState Get_state() const { return this->state; }
-        bool Is_active() const { return this->state != dSim::RunState::STOPPED; }
+        bool Is_active() const { return this->state == dSim::RunState::PAUSED || this->state == dSim::RunState::RUNNING; }
+        bool Can_edit() const { return this->state == dSim::RunState::STOPPED; }
+        double Get_start_progress() const { return this->startup == nullptr ? 1.0 : this->startup->progress.load(); } // From 0 to 1
+        double Get_start_seconds() const; // How long the last start took, or how long it takes already
+        std::size_t Get_gate_count() const { return this->gate_count; }
         std::uint64_t Get_speed() const { return this->speed; }
         std::uint64_t Get_tick() const { return this->snapshot.tick; }
         double Get_measured_speed() const { return this->snapshot.ticks_per_second; }
@@ -51,10 +60,35 @@ namespace sim {
         // Instances
         const ModuleInstance& Get_instance(InstanceIndex instance) const { return this->compiler.Get_instances().at(instance); }
         std::optional<InstanceIndex> Get_child(InstanceIndex instance, dCircuit::ComponentId component) const { return this->compiler.Get_child(instance, component); }
-        std::optional<InstanceIndex> Find_instance(dCircuit::ModuleId module_id) const; // The first one, or nothing if the main module does not use it
+        std::vector<InstanceIndex> Find_instances(dCircuit::ModuleId module_id) const; // All of them. Empty if the main module does not use it
 
     private:
+        using SteadyClock = std::chrono::steady_clock;
+
+        struct Startup { // Everything the background thread needs. The destructor stops it.
+            dCircuit::Project project; // A copy
+            std::filesystem::path folder;
+            Compiler compiler;
+            std::unique_ptr<EventSimulator> simulator; // nullptr = the circuit can not run
+            std::string error;
+            double seconds = 0.0; // How long it took
+            std::atomic<double> progress = 0.0;
+            std::atomic<bool> should_stop = false;
+            std::atomic<bool> is_done = false;
+            std::thread thread;
+
+            void Run();
+            ~Startup();
+        };
+
+        void Finish_start();
         void Send(const dSim::Command& command);
+
+        std::unique_ptr<Startup> startup; // Only while it is starting
+        SteadyClock::time_point start_time;
+        double start_seconds = 0.0;
+        bool run_when_ready = false;
+        std::size_t gate_count = 0;
 
         Compiler compiler;
         std::unique_ptr<SimulationThread> thread; // nullptr = stopped

@@ -10,6 +10,7 @@
 
 #include "../editor/geometry.hpp"
 #include "../renderer/scene_builder.hpp"
+#include "widgets.hpp"
 
 using dCircuit::GridPos;
 using dEditor::Mode;
@@ -134,9 +135,9 @@ namespace ui {
 
     void CanvasTab::Draw_canvas(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, bool is_visible) {
         editor::ModuleEditor& module_editor = document.Get_editor(this->module_id);
-        const bool can_edit = !simulation.Is_active();
+        const bool can_edit = simulation.Can_edit();
         const bool is_live = this->live_view.Update(simulation, module_editor.Get_module());
-        if (is_visible && !can_edit) {
+        if (is_visible && simulation.Is_active()) {
             this->requested_instance = this->live_view.Draw_path(simulation, document.Get_project());
         }
 
@@ -164,6 +165,9 @@ namespace ui {
                 this->Handle_editing(module_editor, mouse, wire_reach);
             } else if (is_live) {
                 this->live_view.Handle_mouse(simulation, module_editor.Get_geometry(), mouse, wire_reach, this->is_hovered);
+                if (this->is_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    module_editor.Select({}); // It was only there to show where an instance is placed
+                }
                 if (const auto instance = this->live_view.Get_double_clicked_instance()) {
                     this->requested_instance = instance;
                 }
@@ -241,6 +245,12 @@ namespace ui {
     // Everything with the left button is done by the editor
     void CanvasTab::Handle_editing(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach) {
         const ImGuiIO& io = ImGui::GetIO();
+        if (this->has_new_label && !ImGui::IsPopupOpen(CONTEXT_MENU)) { // Before the mouse selects something else
+            this->has_new_label = false;
+            if (!ImGui::IsKeyPressed(ImGuiKey_Escape) && !module_editor.Get_selection().wires.empty()) {
+                module_editor.Set_cable_label(this->cable_label);
+            }
+        }
         if (this->is_hovered && ImGui::IsItemActive() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && module_editor.Get_mode() == Mode::IDLE) {
                 const auto component = editor::Find_component_at(module_editor.Get_geometry(), mouse);
@@ -312,6 +322,25 @@ namespace ui {
                 if (ImGui::MenuItem("Cut", "Ctrl+X")) {
                     document.clipboard = module_editor.Copy_selected();
                     module_editor.Delete_selected();
+                }
+                ImGui::Separator();
+            }
+            if (!selection.wires.empty()) {
+                const dCircuit::Wire wire = module_editor.Get_module().wires.at(*std::min_element(selection.wires.begin(), selection.wires.end()));
+                if (ImGui::IsWindowAppearing()) {
+                    this->cable_label = wire.label;
+                }
+                ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f); // Otherwise it is white on white
+                const bool pressed_enter = Input_text("Label", this->cable_label, ImGuiInputTextFlags_EnterReturnsTrue);
+                ImGui::PopStyleVar();
+                this->has_new_label = this->has_new_label || ImGui::IsItemEdited();
+                if (pressed_enter) {
+                    ImGui::CloseCurrentPopup();
+                }
+                if (const auto color = Color_palette(wire.color)) {
+                    module_editor.Set_cable_color(*color);
+                    ImGui::CloseCurrentPopup();
                 }
                 ImGui::Separator();
             }

@@ -26,10 +26,11 @@ namespace ui {
         std::optional<sim::InstanceIndex> Draw_path(const sim::Simulation& simulation, const dCircuit::Project& project); // Returns what the user clicked
         void Handle_mouse(sim::Simulation& simulation, const dEditor::Geometry& geometry, const dEditor::Point& mouse, double reach, bool is_hovered);
         void Draw_popup(sim::Simulation& simulation); // To type the value of a switch with more than 1 bit
-        void Update_colors(sim::Simulation& simulation, const dEditor::Geometry& geometry, const std::vector<dCircuit::PinInfo>& scene_signals);
+        void Update_colors(sim::Simulation& simulation, const dEditor::Geometry& geometry, const std::vector<render::SceneSignal>& scene_signals);
         void Draw(const sim::Simulation& simulation, render::CanvasRenderer& renderer, const render::CanvasMesh& circuit_mesh,
                   const render::Camera& camera, const render::Framebuffer& target);
 
+        std::optional<sim::InstanceIndex> Get_instance() const { return this->instance; }
         void Release_button(sim::Simulation& simulation);
         std::optional<sim::InstanceIndex> Get_double_clicked_instance() const { return this->double_clicked_instance; }
         bool Can_click() const { return this->can_click; } // The mouse is on a switch, button or module
@@ -37,7 +38,7 @@ namespace ui {
     private:
         struct LiveSignal {
             sim::Signal signal;
-            int bit_width = 1;
+            bool is_blue = false; // When it is off. Otherwise gray.
         };
         struct LiveItem {
             render::LiveComponent component;
@@ -46,8 +47,18 @@ namespace ui {
 
         void Draw_tooltip(sim::Simulation& simulation, const dEditor::Geometry& geometry, const dEditor::Point& mouse, double reach);
 
-        std::optional<sim::InstanceIndex> instance; // Nothing if the main module does not use this module
-        const dCircuit::Module* module = nullptr;   // Only valid while the simulation is active, because nothing can be edited then
+        struct PathPart {
+            sim::InstanceIndex instance = sim::MAIN_INSTANCE;
+            std::string title; // With its number, for example "Counter Bit #3"
+        };
+        // From the main module to this instance
+        static std::vector<PathPart> Get_path(const sim::Simulation& simulation, const dCircuit::Project& project, sim::InstanceIndex last);
+        std::optional<sim::InstanceIndex> Draw_instance_list(const sim::Simulation& simulation, const dCircuit::Project& project);
+
+        std::vector<sim::InstanceIndex> all_instances; // Of this module
+        std::vector<PathPart> path;                    // Empty = not calculated yet
+        std::optional<sim::InstanceIndex> instance;    // Nothing if the main module does not use this module
+        const dCircuit::Module* module = nullptr;      // Only valid while the simulation is active, because nothing can be edited then
         std::uint64_t seen_start_count = 0;
         std::uint64_t seen_values_revision = 0;
         bool is_prepared = false; // The lists below belong to this instance

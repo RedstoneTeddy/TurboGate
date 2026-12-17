@@ -4,6 +4,7 @@
 #include <thread>
 
 #include "../circuit/editing.hpp"
+#include "../circuit/instances.hpp"
 #include "../circuit/pins.hpp"
 #include "../simulation/simulation.hpp"
 #include "../test_circuits/counter_project.hpp"
@@ -36,6 +37,14 @@ namespace {
             simulation.Update();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+    }
+
+    // Returns false if the circuit can not run
+    bool Start(sim::Simulation& simulation, const dCircuit::Project& project) {
+        simulation.Start(project, "");
+        Check("it is starting", simulation.Get_state() == RunState::STARTING && !simulation.Is_active() && !simulation.Can_edit());
+        Wait_until("the start", simulation, [&] { return simulation.Get_state() != RunState::STARTING; });
+        return simulation.Is_active();
     }
 
     sim::Signal Get_signal(sim::Simulation& simulation, const dCircuit::Project& project, const dCircuit::PinRef& pin) {
@@ -74,7 +83,7 @@ namespace {
         const BufferProject test(ComponentType::SWITCH);
         sim::Simulation simulation;
         Check("it is stopped at first", !simulation.Is_active());
-        Check("the circuit can run", simulation.Start(test.project, ""));
+        Check("the circuit can run", Start(simulation, test.project));
         Check("it starts paused", simulation.Get_state() == RunState::PAUSED);
 
         const dSim::NodeIndex node = Get_source(simulation, test.project, test.source);
@@ -103,7 +112,7 @@ namespace {
 
         simulation.Stop();
         Check("it is stopped", !simulation.Is_active() && !simulation.Update());
-        Check("it can start again", simulation.Start(test.project, ""));
+        Check("it can start again", Start(simulation, test.project));
         Check_equal("the switch is off again", simulation.Get_source_value(node), 0);
         Check_equal("tick after the new start", simulation.Get_tick(), 0);
     }
@@ -112,7 +121,7 @@ namespace {
     void Test_short_click() {
         const BufferProject test(ComponentType::BUTTON);
         sim::Simulation simulation;
-        Check("the circuit can run", simulation.Start(test.project, ""));
+        Check("the circuit can run", Start(simulation, test.project));
         const dSim::NodeIndex node = Get_source(simulation, test.project, test.source);
         simulation.Set_source(node, 1);
         simulation.Set_source(node, 0, true);
@@ -130,7 +139,7 @@ namespace {
         const circuits::CounterProject counter = circuits::Create_counter_project();
         sim::Simulation simulation;
         simulation.Set_speed(2000);
-        Check("the circuit can run", simulation.Start(counter.project, ""));
+        Check("the circuit can run", Start(simulation, counter.project));
         Check_equal("speed", simulation.Get_speed(), 2000);
 
         // A slow computer can be behind, but it must never be too fast
@@ -165,11 +174,11 @@ namespace {
     void Test_instances() {
         const circuits::CounterProject counter = circuits::Create_counter_project();
         sim::Simulation simulation;
-        Check("the circuit can run", simulation.Start(counter.project, ""));
+        Check("the circuit can run", Start(simulation, counter.project));
         const sim::InstanceIndex child = simulation.Get_child(sim::MAIN_INSTANCE, counter.counter).value();
         Check_equal("parent", simulation.Get_instance(child).parent, sim::MAIN_INSTANCE);
-        Check_equal("first instance of the counter", simulation.Find_instance(simulation.Get_instance(child).module_id).value(), child);
-        Check("a module that is not used", !simulation.Find_instance(12345).has_value());
+        Check("instances of the counter", simulation.Find_instances(simulation.Get_instance(child).module_id) == std::vector{child});
+        Check("a module that is not used", simulation.Find_instances(12345).empty());
 
         // The inputs of a module inside are just cables, only the ones of the main module can be changed
         const dCircuit::Module& module = counter.project.modules.at(simulation.Get_instance(child).module_id);
@@ -178,12 +187,63 @@ namespace {
         }
     }
 
+    // The start can be stopped, and what the user wants in the meantime is remembered
+    void Test_start() {
+        dCircuit::Project project;
+        dCircuit::Module& main = circuit::Add_module(project, "Main");
+        project.main_module = main.id;
+        const int gate_count = 30000;
+        for (int i = 0; i < gate_count; i++) {
+            circuit::Add_component(main, ComponentType::NOT, {i * 8, 0}, circuit::Get_default_settings(ComponentType::NOT));
+        }
+        sim::Simulation simulation;
+        simulation.Start(project, "");
+        simulation.Stop();
+        Check("it is stopped", simulation.Can_edit());
+        Wait(simulation, 20);
+        Check("it stays stopped", simulation.Can_edit());
+
+        simulation.Start(project, "");
+        simulation.Run();
+        double last_progress = 0.0;
+        Wait_until("the start", simulation, [&] {
+            const double progress = simulation.Get_start_progress();
+            Check("the progress only goes up to 1", progress >= last_progress && progress <= 1.0);
+            last_progress = progress;
+            return simulation.Get_state() != RunState::STARTING;
+        });
+        Check("it runs immediately", simulation.Get_state() == RunState::RUNNING);
+        Check_equal("gates", simulation.Get_gate_count(), gate_count);
+
+        simulation.Start(project, ""); // The destructor has to stop this one
+    }
+
+    void Test_instance_numbers() {
+        dCircuit::Project project;
+        dCircuit::Module& main = circuit::Add_module(project, "Main");
+        const dCircuit::ModuleId adder = circuit::Add_module(project, "Adder").id;
+        const dCircuit::ModuleId memory = circuit::Add_module(project, "Memory").id;
+        const auto add = [&main](dCircuit::ModuleId id, const std::string& label) {
+            return circuit::Add_component(main, ComponentType::MODULE, {}, dCircuit::ModuleSettings{id}, label);
+        };
+        const ComponentId first = add(adder, "");
+        const ComponentId single = add(memory, "");
+        const ComponentId second = add(adder, "Low");
+        const auto numbers = circuit::Get_instance_numbers(main);
+        Check_equal("numbered instances", numbers.size(), 2);
+        Check_equal("first", static_cast<std::uint64_t>(numbers.at(first)), 1);
+        Check_equal("second", static_cast<std::uint64_t>(numbers.at(second)), 2);
+        Check("title", circuit::Get_instance_title(project, main.components.at(first), 1) == "Adder #1");
+        Check("title with label", circuit::Get_instance_title(project, main.components.at(second), 2) == "Low (Adder) #2");
+        Check("title without number", circuit::Get_instance_title(project, main.components.at(single), 0) == "Memory");
+    }
+
     void Test_broken_circuit() {
         BufferProject test(ComponentType::SWITCH);
         dCircuit::Module& main = test.project.modules.at(test.project.main_module);
         std::get<dCircuit::GateSettings>(main.components.at(test.buffers[1]).settings).bit_width = 4;
         sim::Simulation simulation;
-        Check("the circuit can not run", !simulation.Start(test.project, ""));
+        Check("the circuit can not run", !Start(simulation, test.project));
         Check("it is still stopped", !simulation.Is_active());
         Check("there is a reason", !simulation.Get_problems().empty());
         simulation.Run(); // Nothing happens
@@ -199,6 +259,8 @@ std::vector<Test> Get_simulation_tests() {
         {"Simulation: short click on a button", Test_short_click},
         {"Simulation: speed", Test_speed},
         {"Simulation: instances", Test_instances},
+        {"Simulation: start and stop", Test_start},
+        {"Instance numbers", Test_instance_numbers},
         {"Simulation: broken circuit", Test_broken_circuit}
     };
 }

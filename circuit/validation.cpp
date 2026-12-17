@@ -15,6 +15,8 @@ using dCircuit::ProblemLevel;
 
 // "Library-private" functions
 namespace {
+    const std::string MAIN_PIN_ERROR = "Nothing is outside of the main module, so it can not have module pins. Use a Switch or a Lamp";
+
     std::string Check_range(const std::string& name, std::int64_t value, std::int64_t min, std::int64_t max) {
         if (value >= min && value <= max) {
             return "";
@@ -90,6 +92,9 @@ namespace circuit {
             return Check_bit_width(memory->data_bits);
         }
         if (const auto* interaction = std::get_if<dCircuit::InteractionSettings>(&component.settings)) {
+            if (component.type == ComponentType::BUTTON && interaction->bit_width != 1) {
+                return "A Button is on or off, so it always has 1 bit";
+            }
             return Check_bit_width(interaction->bit_width);
         }
         if (const auto* port = std::get_if<dCircuit::PortSettings>(&component.settings)) {
@@ -117,6 +122,10 @@ namespace circuit {
             return "The wire connects an output with " + std::to_string(from_pin->bit_width) + " bit to an input with " + std::to_string(to_pin->bit_width) + " bit";
         }
         return "";
+    }
+
+    bool Is_module_pin(ComponentType type) {
+        return type == ComponentType::MODULE_INPUT || type == ComponentType::MODULE_OUTPUT;
     }
 
     bool Contains_module(const dCircuit::Project& project, dCircuit::ModuleId outer, dCircuit::ModuleId inner) {
@@ -158,6 +167,10 @@ namespace circuit {
         for (const auto& [id, component] : components) {
             if (const std::string error = Check_settings(component); !error.empty()) {
                 add_problem(ProblemLevel::CRITICAL, error, id, 0);
+                continue;
+            }
+            if (module.id == project.main_module && Is_module_pin(component.type)) {
+                add_problem(ProblemLevel::CRITICAL, MAIN_PIN_ERROR, id, 0);
                 continue;
             }
             if (const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings)) {

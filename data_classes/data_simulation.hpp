@@ -52,12 +52,11 @@ namespace dSim {
         NodeKind kind = NodeKind::SOURCE;
     };
 
-    struct MemoryBlock { // Input pins: address, and for a RAM also data_in, write_enable, clock
+    struct MemoryBlock { // Input pins: address, and for a RAM also data_in, write_enable
         NodeIndex node = ZERO_NODE;
         int address_bits = 8;
         int data_bits = 8;
         bool writable = false;   // true = RAM, false = ROM
-        bool last_clock = false; // To detect the rising edge
         std::vector<std::uint64_t> words;
     };
 

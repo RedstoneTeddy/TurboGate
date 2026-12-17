@@ -1,14 +1,42 @@
 #include "window.hpp"
 
 #include <stdexcept>
+#include <thread>
 
 #include "../utilities/log_handler.hpp"
+
+#ifdef _WIN32
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+#endif
 
 // "Library-private" functions
 namespace {
     // This must not throw, because it is called by GLFW, and C code can not handle exceptions
     void Glfw_error_callback(int error, const char* description) {
         util::Log_error("engine/window.cpp", "GLFW Error: (" + std::to_string(error) + ") " + description);
+    }
+
+    void Sleep_until(std::chrono::steady_clock::time_point time) {
+        #ifdef _WIN32
+            // The normal sleep of Windows often takes up to 15 ms too long, so this needs a special timer (since Windows 10)
+            const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(time - std::chrono::steady_clock::now()).count();
+            if (duration <= 0) {
+                return;
+            }
+            if (const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)) {
+                LARGE_INTEGER wait_time;
+                wait_time.QuadPart = -(duration / 100); // In steps of 100 ns. Negative = from now on
+                if (SetWaitableTimer(timer, &wait_time, 0, nullptr, nullptr, FALSE) != 0) {
+                    WaitForSingleObject(timer, INFINITE);
+                }
+                CloseHandle(timer);
+                return;
+            }
+        #endif
+        std::this_thread::sleep_until(time);
     }
 
     std::string Get_opengl_text(GLenum name) {
@@ -58,6 +86,20 @@ namespace engine {
     void Window::Set_vsync(bool enable) {
         this->vsync = enable;
         glfwSwapInterval(enable ? 1 : 0);
+    }
+
+    void Window::Show_frame() {
+        glfwSwapBuffers(this->window);
+        if (this->max_fps <= 0) {
+            return;
+        }
+        const auto frame_time = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / this->max_fps));
+        Sleep_until(this->next_frame);
+        this->next_frame += frame_time;
+        const auto now = std::chrono::steady_clock::now();
+        if (this->next_frame < now) { // After a slow frame, do not hurry to catch up
+            this->next_frame = now;
+        }
     }
 
     void Window::Keep_open() {

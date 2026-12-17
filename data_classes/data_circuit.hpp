@@ -120,7 +120,7 @@ namespace dCircuit {
     };
 
     struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY
-        int bit_width = 1;
+        int bit_width = 1; // Always 1 for a BUTTON. A SWITCH with more bits is a number that the user can type.
         bool operator==(const InteractionSettings& other) const = default;
     };
 
@@ -167,11 +167,29 @@ namespace dCircuit {
         std::string name;
     };
 
+    // The user can give a cable one of these colors. How they look is in renderer/cable_colors.cpp.
+    enum class CableColor : std::uint8_t {
+        NONE,
+        RED, DARK_RED, ORANGE, PEACH, YELLOW, BROWN, OLIVE, LIME,
+        TEAL, TURQUOISE, SKY, BLUE, NAVY, PURPLE, PINK, MAGENTA,
+        COUNT
+    };
+
+    // This needs (!) to line up with CableColor
+    constexpr std::array<std::string_view, std::to_underlying(CableColor::COUNT)> cable_color_names = {
+        "none",
+        "red", "dark red", "orange", "peach", "yellow", "brown", "olive", "lime",
+        "teal", "turquoise", "sky", "blue", "navy", "purple", "pink", "magenta"
+    };
+
+    // All wires from the same output are one cable, so they always have the same label and color
     struct Wire {
         WireId id = 0;
         PinRef from; // Always an OUTPUT pin
         PinRef to;   // Always an INPUT pin
         std::vector<GridPos> bend_points;
+        std::string label; // Optional name shown on the canvas
+        CableColor color = CableColor::NONE;
         bool operator==(const Wire& other) const = default;
     };
 

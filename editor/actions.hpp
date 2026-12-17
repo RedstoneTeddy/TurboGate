@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include "../data_classes/data_editor.hpp"
@@ -21,6 +22,12 @@ namespace editor {
 
     // Removes the wires of pins which do not exist anymore, for example after a gate got fewer inputs
     void Remove_lost_wires(const dCircuit::Project& project, dCircuit::Module& module, dCircuit::ComponentId id);
+
+    // Removes one part of a Splitter or Merger. All other wires stay connected to the part they belong to.
+    void Remove_cable_part(dCircuit::Module& module, dCircuit::ComponentId id, std::size_t part);
+
+    // Changes these wires, and all others from the same outputs, because together they are one cable
+    void Change_cables(dCircuit::Module& module, const std::unordered_set<dCircuit::WireId>& ids, const std::function<void(dCircuit::Wire&)>& change);
 
     // One new component, to place it. Without settings, it gets the default ones of its type.
     dEditor::Fragment Create_fragment(const dCircuit::Module& module, dCircuit::ComponentType type);

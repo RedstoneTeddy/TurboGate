@@ -25,6 +25,7 @@ int main(int argc, char** argv) {
         // Main Loop
         while (!window.Should_close() || !user_interface.Request_close()) {
             glfwPollEvents();
+            user_interface.Save_automatically();
             if (window.Is_minimized()) {
                 glfwWaitEventsTimeout(0.1); // Nobody can see the window, so do not waste energy
                 continue;

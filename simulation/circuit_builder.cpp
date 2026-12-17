@@ -188,9 +188,9 @@ namespace sim {
         return output;
     }
 
-    Signal CircuitBuilder::Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable, const Signal& clock) {
+    Signal CircuitBuilder::Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable) {
         const Signal output = this->Add_memory(true, address_bits, data_bits);
-        this->Connect(output, {address, data_in, write_enable, clock});
+        this->Connect(output, {address, data_in, write_enable});
         return output;
     }
 
@@ -209,7 +209,7 @@ namespace sim {
             });
             widths = {memory->address_bits};
             if (memory->writable) {
-                widths.insert(widths.end(), {memory->data_bits, 1, 1});
+                widths.insert(widths.end(), {memory->data_bits, 1});
             }
         }
         if (inputs.empty() || inputs.size() != widths.size()) {

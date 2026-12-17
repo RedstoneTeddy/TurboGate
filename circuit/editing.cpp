@@ -82,7 +82,7 @@ namespace circuit {
             }
         }
         const dCircuit::WireId id = module.next_id++;
-        module.wires.emplace(id, dCircuit::Wire{id, from, to, bend_points});
+        module.wires.emplace(id, dCircuit::Wire{id, from, to, bend_points, "", dCircuit::CableColor::NONE});
         return id;
     }
 

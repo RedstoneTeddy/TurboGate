@@ -41,7 +41,7 @@ namespace sim {
         Signal Add_gate(dSim::NodeKind kind, bool inverted, int bit_width, const std::vector<Signal>& inputs = {});
         Signal Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words = {}); // Without inputs
         Signal Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words);
-        Signal Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable, const Signal& clock);
+        Signal Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable);
 
         void Connect(const Signal& output, const std::vector<Signal>& inputs); // Sets all inputs of the gate or memory with this output
 

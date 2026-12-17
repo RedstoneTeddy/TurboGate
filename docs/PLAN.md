@@ -320,12 +320,11 @@ Example: an input connected through a Splitter to bit 5 of an 8-bit register is 
         NodeKind kind = NodeKind::SOURCE;
     };
 
-    struct MemoryBlock { // Input pins: address, and for a RAM also data_in, write_enable, clock
+    struct MemoryBlock { // Input pins: address, and for a RAM also data_in, write_enable
         NodeIndex node = ZERO_NODE;
         int address_bits = 8;
         int data_bits = 8;
         bool writable = false;   // true = RAM, false = ROM
-        bool last_clock = false; // To detect the rising edge
         std::vector<std::uint64_t> words;
     };
 
@@ -370,11 +369,11 @@ During EVALUATE nobody writes to `values[]`, so all gates see the state of the p
 ### 5.4 RAM and ROM
 
 ```
-addr[address_bits]  data_in[data_bits]  write_enable  clock   ->   data_out[data_bits]
+addr[address_bits]  data_in[data_bits]  write_enable   ->   data_out[data_bits]
 ```
 
-- **Read:** `data_out` follows `addr` with 1 tick delay, without waiting for the clock.
-- **Write:** on the rising edge of `clock`, if `write_enable` is 1.
+- **Read:** `data_out` follows `addr` with 1 tick delay.
+- **Write:** in every tick in which `write_enable` is 1. There is no clock. So turn `write_enable` on only when `addr` and `data_in` are stable, otherwise a wrong entry is overwritten on the way. If you want to write on a clock edge, build that out of gates.
 - **ROM:** has only `addr` and `data_out`.
 - **Load and save:** both can be filled from a file, and the current content can be saved to a file at any time, also while the simulation is paused.
 
@@ -462,6 +461,7 @@ The structs are in `data_classes/data_sim_control.hpp`.
 
 Details:
 
+- **Start:** the project is translated (chapter 5) every time you start, in a background thread. The example needs 0.2 ms, 1.5 million gates about 0.7 seconds. If it takes longer than 0.1 seconds, there is a progress bar.
 - **Unlimited speed:** the batches get bigger or smaller until they take about 1 ms. So the commands never wait long.
 - **Limited speed:** the thread sleeps until the next tick has to be done. If the circuit is too big for the speed, it runs as fast as it can and does not try to catch up later.
 - **Short clicks:** a button stays pressed for at least 1 tick, even if you release it earlier. Otherwise a click at 1 tick per second would do nothing.
@@ -471,7 +471,7 @@ Details:
 | Input | Does |
 |---|---|
 | `F5` | Run and pause |
-| `F10` | 1 tick. Keep it pressed for many. The first one only starts the simulation, so you can set the switches before |
+| `F10` | 1 tick. Keep it pressed for many, or click on the button with the right mouse button to do more ticks at once. The first one only starts the simulation, so you can set the switches before |
 | `Shift` + `F5` | Stop, then you can edit again |
 | `F11` | Full-window mode: only the circuit, without the panels. `Esc` goes back |
 | Click on a switch or an input of the main module | Flips it. With more than 1 bit, you type the value (`12`, `0xC` or `0b1100`) |
@@ -479,7 +479,7 @@ Details:
 | Mouse on a wire or pin | Shows the value |
 | Double-click on a module | Looks inside this instance. The path above the canvas leads back |
 
-While the simulation runs or is paused, the circuit can not be edited. The simulation always starts with the main module. Every module has one tab, which shows one of its instances.
+While the simulation runs or is paused, the circuit can not be edited. The simulation always starts with the main module. Every module has one tab, which shows one of its instances. If a module is placed several times, its instances are numbered in the order you placed them ("Adder #2"), and a list above the canvas switches between them. If you go back to the outside, the instance you come from is selected.
 
 
 ## 7. Window and rendering
@@ -604,6 +604,7 @@ How it works:
 - **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps, and to fewer for huge modules.
 - **Wires do not lie on top of each other:** when you connect or move something, the editor looks for a free way (`editor/routing`). If you add corners yourself, it does not change them. It does not know rotated components yet, so add corners there.
 - **Huge modules are slow to edit:** while dragging, everything is calculated again for every step. With 100 000 gates in one single module, this takes 0.3 seconds: 220 ms for the shapes, 80 ms for the positions, 30 ms for the copy of the module. Drawing is not the problem. In milestone 7 we can calculate only the parts that move. With a few hundred gates you do not notice it.
+- **Cables** can have a label and one of 16 colors. All wires from the same output are one cable and look the same. The stripes are your color and the state: gray = off, green = on.
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
 - **Make a module from a selection** (milestone 6): the selected parts move into a new module. Every wire that crosses the border of the selection becomes a pin, and an instance of the module takes the old place.
@@ -623,7 +624,9 @@ MyComputer/
         program.bin       content of ROM and RAM
 ```
 
-- **Modules** are JSON with a version number, so old projects can still be opened after we change something.
+- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
+- **Settings** of the program (V-Sync, frame limit, grid, saving automatically) are in `settings.json` next to the program, because they do not belong to a project.
+- **File dialogs** (`engine/file_dialog`): the normal one of Windows, and `zenity` or `kdialog` on Linux. If none of them is installed, you type the path.
 - **Saving is safe:** a new file is written first and then replaces the old one, so a crash never destroys your project.
 - **Memory files** are raw bytes. Every entry uses as many full bytes as it needs (12 bits = 2 bytes), lowest byte first. This is easy to create from your own assembler later.
 
@@ -649,7 +652,10 @@ Decided:
 
 - **Gate symbols:** curved American shapes as pixel art, see 7.6.
 - **Flip-flop:** not built in. You build it from gates.
+- **RAM:** has no clock, see 5.4.
+- **Main module:** can not have module pins, because nothing is outside of it. Use switches, buttons and lamps there.
+- **Buttons** always have 1 bit. A switch can have more: then it is a number that you type.
 
 Still open:
 
-1. **RAM reading:** should `data_out` follow the address immediately (as in 5.4) or only on the clock edge? Immediately is easier for a simple CPU.
+1. **RAM reading:** should `data_out` follow the address immediately (as in 5.4) or only on a clock edge? Immediately is easier for a simple CPU.

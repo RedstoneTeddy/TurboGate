@@ -39,6 +39,9 @@ namespace editor {
         void Start_floating(const dEditor::Fragment& fragment); // Hangs it on the mouse. The next click places it.
         void Place_floating(bool keep);
         bool Change_component(const dCircuit::Component& component); // Same id, new settings. Returns false if they are not allowed.
+        void Remove_cable_part(dCircuit::ComponentId id, std::size_t part); // Of a Splitter or Merger
+        void Set_cable_label(const std::string& label);       // Of all selected cables
+        void Set_cable_color(dCircuit::CableColor color);
         void Rename_module(const std::string& name);
 
         // What the canvas has to show

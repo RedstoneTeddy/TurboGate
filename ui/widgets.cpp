@@ -3,6 +3,8 @@
 #include <array>
 #include <utility>
 
+#include "../renderer/cable_colors.hpp"
+
 // "Library-private" functions
 namespace {
     // This needs (!) to line up with dCircuit::ComponentType
@@ -39,6 +41,37 @@ namespace ui {
             ImGui::TextWrapped("%s", text.c_str());
             ImGui::PopStyleColor();
         }
+    }
+
+    std::optional<dCircuit::CableColor> Color_palette(std::optional<dCircuit::CableColor> current_color) {
+        const int colors_per_row = 4;
+        std::optional<dCircuit::CableColor> clicked;
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x * 0.5f, ImGui::GetStyle().ItemSpacing.x * 0.5f));
+        for (int i = 1; i < std::to_underlying(dCircuit::CableColor::COUNT); i++) {
+            const dCircuit::CableColor color = static_cast<dCircuit::CableColor>(i);
+            const render::Color rgb = render::Get_cable_color(color);
+            const std::string name(dCircuit::cable_color_names[static_cast<std::size_t>(i)]);
+            if (i % colors_per_row != 1) {
+                ImGui::SameLine();
+            }
+            const bool is_current = color == current_color;
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, is_current ? 3.0f : 0.0f);
+            ImGui::PushStyleColor(ImGuiCol_Border, ImGui::GetStyleColorVec4(ImGuiCol_Text));
+            if (ImGui::ColorButton(name.c_str(), ImVec4(rgb.r / 255.0f, rgb.g / 255.0f, rgb.b / 255.0f, 1.0f), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop,
+                                   ImVec2(ImGui::GetFrameHeight() * 1.4f, ImGui::GetFrameHeight()))) {
+                clicked = color;
+            }
+            ImGui::PopStyleColor();
+            ImGui::PopStyleVar();
+            ImGui::SetItemTooltip("%s", name.c_str());
+        }
+        ImGui::PopStyleVar();
+        ImGui::BeginDisabled(current_color == dCircuit::CableColor::NONE);
+        if (ImGui::Button("No Color")) {
+            clicked = dCircuit::CableColor::NONE;
+        }
+        ImGui::EndDisabled();
+        return clicked;
     }
 
     const char* Get_type_name(dCircuit::ComponentType type) {

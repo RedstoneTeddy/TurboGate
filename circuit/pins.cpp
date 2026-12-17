@@ -82,7 +82,6 @@ namespace {
                 if (component.type == ComponentType::RAM) {
                     add_input(settings.data_bits, "data in");
                     add_input(1, "write");
-                    add_input(1, "clock");
                 }
                 add_output(settings.data_bits, "data out");
                 break;

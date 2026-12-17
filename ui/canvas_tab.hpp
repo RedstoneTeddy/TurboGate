@@ -33,6 +33,7 @@ namespace ui {
 
         dCircuit::ModuleId Get_module_id() const { return this->module_id; }
         dCircuit::ModuleId Get_double_clicked_module() const { return this->double_clicked_module; } // 0 = nothing
+        std::optional<sim::InstanceIndex> Get_instance() const { return this->live_view.Get_instance(); } // Which one is visible. Only valid while the simulation is active
         std::optional<sim::InstanceIndex> Get_requested_instance() const { return this->requested_instance; } // The user wants to look into this one
         bool Is_open() const { return this->is_open; }
         bool Is_focused() const { return this->is_focused; }
@@ -64,9 +65,13 @@ namespace ui {
         std::uint64_t floating_revision = 0;
 
         // While the simulation is active
-        std::vector<dCircuit::PinInfo> scene_signals; // See render::CanvasScene
+        std::vector<render::SceneSignal> scene_signals; // See render::CanvasScene
         LiveView live_view;
         std::optional<sim::InstanceIndex> requested_instance;
+
+        // In the context menu. The text is used when the menu closes.
+        std::string cable_label;
+        bool has_new_label = false;
 
         dCircuit::ModuleId double_clicked_module = 0;
         bool is_open = true;

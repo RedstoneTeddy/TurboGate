@@ -144,6 +144,14 @@ namespace {
         Check("The broken wire is found", Has_problem(circuit::Find_problems(project, main), CRITICAL, "4 bit"));
         std::get<PortSettings>(inner.components.at(inner_input).settings).bit_width = 1;
 
+        // Not allowed in the main module, and not for a button
+        const ComponentId main_pin = Add_component(main, ComponentType::MODULE_INPUT, {}, PortSettings{1, 0}, "B");
+        Check("The main module has no pins", Has_problem(circuit::Find_problems(project, main), CRITICAL, "outside of the main module"));
+        circuit::Remove_component(main, main_pin);
+        const ComponentId button = Add_component(main, ComponentType::BUTTON, {}, InteractionSettings{2});
+        Check("A button has 1 bit", Has_problem(circuit::Find_problems(project, main), CRITICAL, "1 bit"));
+        circuit::Remove_component(main, button);
+
         // Invalid settings
         std::get<GateSettings>(main.components.at(gate).settings).bit_width = 65;
         Check("65 bits are too many", Has_problem(circuit::Find_problems(project, main), CRITICAL, "between 1 and 64"));
@@ -178,6 +186,9 @@ namespace {
         }
         Add_component(extra, ComponentType::CONSTANT, {}, dCircuit::ConstantSettings{64, ~std::uint64_t{0}});
 
+        extra.wires[1000] = dCircuit::Wire{1000, Output_pin(1), Input_pin(2), {{1, 2}}, "Addr\xC3\xA4ss \"bus\"", dCircuit::CableColor::DARK_RED};
+        extra.next_id = 1001;
+
         circuit::Save_project(project, folder.path);
         Check("The loaded project is the same", circuit::Load_project(folder.path) == project);
         circuit::Save_project(project, folder.path); // Over the old files
@@ -206,6 +217,35 @@ namespace {
         Check("Other folders are not allowed", Get_error([&] { circuit::Load_project(folder.path); }).contains("Invalid name"));
         Write_file(folder.path / "project.json", R"({"format_version": 999})");
         Check("Newer versions are not allowed", Get_error([&] { circuit::Load_project(folder.path); }).contains("newer version"));
+    }
+
+    // A project of version 1: the RAM had a clock, Buttons could have many bits, and the main module could have pins
+    void Test_old_project() {
+        const TemporaryFolder folder;
+        Write_file(folder.path / "project.json", R"({"format_version": 1, "name": "Old", "main_module": "0000000000000001", "module_files": ["Main.json"]})");
+        std::filesystem::create_directories(folder.path / "modules");
+        Write_file(folder.path / "modules" / "Main.json", R"({"format_version": 1, "id": "0000000000000001", "name": "Main", "next_id": 10, "components": [
+            {"id": 1, "type": "RAM", "pos": [10, 0], "rotation": "right", "label": "", "address_bits": 4, "data_bits": 8, "file_path": ""},
+            {"id": 2, "type": "MODULE_INPUT", "pos": [0, 0], "rotation": "right", "label": "A", "bit_width": 4, "order": 0},
+            {"id": 3, "type": "MODULE_OUTPUT", "pos": [30, 0], "rotation": "right", "label": "B", "bit_width": 8, "order": 0},
+            {"id": 4, "type": "BUTTON", "pos": [0, 5], "rotation": "right", "label": "", "bit_width": 8},
+            {"id": 5, "type": "CLOCK", "pos": [0, 9], "rotation": "right", "label": "", "half_period": 100}
+        ], "wires": [
+            {"id": 6, "from": [2, 0], "to": [1, 0], "bend_points": []},
+            {"id": 7, "from": [5, 0], "to": [1, 3], "bend_points": []},
+            {"id": 8, "from": [1, 0], "to": [3, 0], "bend_points": []},
+            {"id": 9, "from": [5, 0], "to": [1, 2], "bend_points": []}
+        ]})");
+        const Project project = circuit::Load_project(folder.path);
+        const Module& main = project.modules.at(1);
+        Check("The input is a switch now", main.components.at(2).type == ComponentType::SWITCH && main.components.at(2).label == "A");
+        Check("The output is a display now", main.components.at(3).type == ComponentType::NUMBER_DISPLAY);
+        Check("Only the clock of the RAM is not connected anymore", main.wires.size() == 3 && !main.wires.contains(7));
+        for (const dCircuit::Problem& problem : circuit::Find_problems(project, main)) {
+            Check("There are no errors", problem.level == dCircuit::ProblemLevel::WARNING);
+        }
+        circuit::Save_project(project, folder.path);
+        Check("The new version stays the same", circuit::Load_project(folder.path) == project);
     }
 
     // The goal of milestone 2: nested modules, saved, loaded, compiled and running
@@ -322,16 +362,13 @@ namespace {
         Module& main = Add_main(project);
         const ComponentId address = Add_component(main, ComponentType::SWITCH, {}, InteractionSettings{4});
         const ComponentId write = Add_component(main, ComponentType::SWITCH, {}, InteractionSettings{1});
-        const ComponentId clock = Add_component(main, ComponentType::SWITCH, {}, InteractionSettings{1});
         const ComponentId rom = Add_component(main, ComponentType::ROM, {}, dCircuit::MemorySettings{4, 8, "pr\xC3\xB6gram.bin"});
         const ComponentId ram = Add_component(main, ComponentType::RAM, {}, dCircuit::MemorySettings{4, 8, ""});
-        const ComponentId inverter = Add_component(main, ComponentType::NOT, {}, GateSettings{8, 1});
+        const ComponentId data = Add_component(main, ComponentType::SWITCH, {}, InteractionSettings{8});
         Add_wire(project, main, Output_pin(address), Input_pin(rom));
         Add_wire(project, main, Output_pin(address), Input_pin(ram, 0));
-        Add_wire(project, main, Output_pin(ram), Input_pin(inverter)); // The RAM is in a loop: it stores its own inverted output
-        Add_wire(project, main, Output_pin(inverter), Input_pin(ram, 1));
+        Add_wire(project, main, Output_pin(data), Input_pin(ram, 1));
         Add_wire(project, main, Output_pin(write), Input_pin(ram, 2));
-        Add_wire(project, main, Output_pin(clock), Input_pin(ram, 3));
 
         sim::Compiler compiler;
         Compile_or_throw(compiler, project, folder.path);
@@ -346,10 +383,12 @@ namespace {
             Check_equal("ROM", simulator.Get_values()[get_node(rom)], expected[i]);
         }
         simulator.Set_source(get_node(write), 1);
-        simulator.Set_source(get_node(clock), 1);
-        simulator.Run_ticks(5);
-        Check_equal("RAM", simulator.Get_values()[get_node(ram)], 0xFF);
-        Check_equal("RAM content", simulator.Get_memory(get_node(ram)).words[3], 0xFF);
+        for (const std::uint64_t value : {0xFF, 0x12}) { // No clock is needed
+            simulator.Set_source(get_node(data), value);
+            simulator.Run_ticks(1);
+            Check_equal("RAM", simulator.Get_values()[get_node(ram)], value);
+            Check_equal("RAM content", simulator.Get_memory(get_node(ram)).words[3], value);
+        }
 
         std::get<dCircuit::MemorySettings>(main.components.at(rom).settings).file_path = "missing.bin";
         Check("A missing file does not compile", !compiler.Compile(project, folder.path));
@@ -387,7 +426,7 @@ namespace {
             if (source.type == ComponentType::MODULE) {
                 return this->children.at(id)->Read_input(pin, 0);
             }
-            if (source.type == ComponentType::MODULE_INPUT && this->parent != nullptr) {
+            if (source.type == ComponentType::MODULE_INPUT) {
                 return this->parent->Read_input(this->component, id);
             }
             if (source.type == ComponentType::SPLITTER) {
@@ -503,9 +542,11 @@ namespace {
                 return circuit::Get_pins(project, module.components.at(Add_component(module, type, {}, settings)));
             };
 
+            const bool is_main = m == 3;
             const int input_count = random_int(1, 4);
             for (int i = 0; i < input_count; i++) {
-                outputs.push_back(add(ComponentType::MODULE_INPUT, PortSettings{random_width(), random_int(0, 3)}).at(0));
+                outputs.push_back(is_main ? add(ComponentType::SWITCH, InteractionSettings{random_width()}).at(0)
+                                          : add(ComponentType::MODULE_INPUT, PortSettings{random_width(), random_int(0, 3)}).at(0));
             }
 
             // Gates can be in loops, so they are connected at the end
@@ -543,7 +584,8 @@ namespace {
 
             const int output_count = random_int(1, 4);
             for (int i = 0; i < output_count; i++) {
-                open_inputs.push_back(add(ComponentType::MODULE_OUTPUT, PortSettings{random_width(), random_int(0, 3)}).at(0));
+                open_inputs.push_back(is_main ? add(ComponentType::LAMP, InteractionSettings{random_width()}).at(0)
+                                              : add(ComponentType::MODULE_OUTPUT, PortSettings{random_width(), random_int(0, 3)}).at(0));
             }
             for (const PinInfo& pin : open_inputs) {
                 connect(pin);
@@ -558,13 +600,18 @@ namespace {
         SimpleInstance simple(project, project.main_module, nullptr, 0);
         simple.Copy_values(compiler, sim::MAIN_INSTANCE, simulator);
 
-        const std::vector<const Component*> inputs = circuit::Get_ports(project.modules.at(project.main_module), dCircuit::PinDirection::INPUT);
+        std::map<ComponentId, const Component*> inputs;
+        for (const auto& [id, component] : project.modules.at(project.main_module).components) {
+            if (component.type == ComponentType::SWITCH) {
+                inputs[id] = &component;
+            }
+        }
         for (int tick = 0; tick < 50; tick++) {
             if (tick % 10 == 0) {
-                for (const Component* input : inputs) {
-                    const std::uint64_t value = random() & dSim::Get_bit_mask(std::get<PortSettings>(input->settings).bit_width);
-                    simulator.Set_source(compiler.Get_node(sim::MAIN_INSTANCE, input->id).value(), value);
-                    simple.values.at(input->id) = value;
+                for (const auto& [id, input] : inputs) {
+                    const std::uint64_t value = random() & dSim::Get_bit_mask(std::get<InteractionSettings>(input->settings).bit_width);
+                    simulator.Set_source(compiler.Get_node(sim::MAIN_INSTANCE, id).value(), value);
+                    simple.values.at(id) = value;
                 }
             }
             simulator.Run_ticks(1);
@@ -618,6 +665,7 @@ std::vector<Test> Get_circuit_tests() {
         {"Pins", Test_pins},
         {"Validation", Test_validation},
         {"Project files", Test_project_files},
+        {"Project of an older version", Test_old_project},
         {"Counter out of nested modules", Test_counter_project},
         {"Reorder the pins of a module", Test_reorder_module_pins},
         {"Cable loops", Test_cable_loops},

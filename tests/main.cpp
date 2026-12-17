@@ -223,8 +223,7 @@ namespace {
         const Signal address = builder.Add_source(4);
         const Signal data_in = builder.Add_source(12);
         const Signal write_enable = builder.Add_source(1);
-        const Signal clock = builder.Add_source(1);
-        const Signal data_out = builder.Add_ram(4, 12, address, data_in, write_enable, clock);
+        const Signal data_out = builder.Add_ram(4, 12, address, data_in, write_enable);
 
         sim::EventSimulator simulator;
         simulator.Load(builder.Build());
@@ -236,26 +235,42 @@ namespace {
             const std::uint64_t enable = random() & 1;
             Set(simulator, address, new_address);
             Set(simulator, data_in, new_data);
-            Set(simulator, write_enable, enable);
             simulator.Run_ticks(1);
             Check_equal("Read", Read(simulator, data_out), expected[new_address]);
 
-            Set(simulator, clock, 1);
+            Set(simulator, write_enable, enable);
             simulator.Run_ticks(1);
-            if (enable == 1) {
-                expected[new_address] = new_data;
-            }
-            Check_equal("Read after the rising edge", Read(simulator, data_out), expected[new_address]);
+            expected[new_address] = enable == 1 ? new_data : expected[new_address];
+            Check_equal("Read after writing", Read(simulator, data_out), expected[new_address]);
 
-            Set(simulator, data_in, random()); // The clock stays 1, so this must not be written
+            const std::uint64_t other_data = random() & 0xFFF; // While "write" stays on, every change is written
+            Set(simulator, data_in, other_data);
             simulator.Run_ticks(1);
-            Set(simulator, clock, 0);
+            expected[new_address] = enable == 1 ? other_data : expected[new_address];
+            Check_equal("Read after new data", Read(simulator, data_out), expected[new_address]);
+
+            Set(simulator, write_enable, 0);
             simulator.Run_ticks(1);
-            Check_equal("Read after the falling edge", Read(simulator, data_out), expected[new_address]);
+            Set(simulator, data_in, random());
+            simulator.Run_ticks(1);
+            Check_equal("Read after write is off", Read(simulator, data_out), expected[new_address]);
         };
         for (int i = 0; i < 1000; i++) {
             random_step();
         }
+
+        Check("Size in bytes", sim::Get_memory_size_text(5, 8) == "32 x 8 bits = 32 B");
+        Check("Size in KiB", sim::Get_memory_size_text(16, 12) == "65536 x 12 bits = 96 KiB");
+        Check("Size in bits", sim::Get_memory_size_text(1, 1) == "2 x 1 bit = 2 bits");
+        Check_equal("Biggest file", sim::Get_memory_file_size(4, 12), 32);
+
+        // If "write" is on from the beginning, the data is written in the first tick
+        sim::CircuitBuilder early_builder;
+        const Signal early_output = early_builder.Add_ram(1, 4, early_builder.Add_source(1, 1), early_builder.Add_source(4, 9), early_builder.Add_source(1, 1));
+        sim::EventSimulator early_simulator;
+        early_simulator.Load(early_builder.Build());
+        early_simulator.Run_ticks(1);
+        Check_equal("Written in the first tick", Read(early_simulator, early_output), 9);
 
         // Save the content and load it again
         const std::string file_path = (std::filesystem::temp_directory_path() / "logic_gate_simulator_test.bin").string();
@@ -308,9 +323,8 @@ namespace {
 
     struct RandomRam {
         Signal output;
-        std::vector<Signal> inputs; // address, data_in, write_enable, clock
+        std::vector<Signal> inputs; // address, data_in, write_enable
         std::vector<std::uint64_t> words;
-        bool last_clock = false;
     };
 
     void Test_random_circuit(unsigned int seed) {
@@ -365,8 +379,8 @@ namespace {
         for (int i = 0; i < 2; i++) {
             RandomRam ram;
             const int data_bits = random_int(1, 64);
-            ram.inputs = {random_signal(3), random_signal(data_bits), random_signal(1), random_signal(1)};
-            ram.output = builder.Add_ram(3, data_bits, ram.inputs[0], ram.inputs[1], ram.inputs[2], ram.inputs[3]);
+            ram.inputs = {random_signal(3), random_signal(data_bits), random_signal(1)};
+            ram.output = builder.Add_ram(3, data_bits, ram.inputs[0], ram.inputs[1], ram.inputs[2]);
             ram.words.assign(8, 0);
             outputs.push_back(ram.output);
             rams.push_back(ram);
@@ -386,9 +400,6 @@ namespace {
 
         // The simple simulator continues where the settle phase ended
         std::vector<std::uint64_t> values(simulator.Get_values().begin(), simulator.Get_values().end());
-        for (RandomRam& ram : rams) {
-            ram.last_clock = ram.inputs[3].Read(values.data()) != 0;
-        }
 
         for (std::uint64_t tick = 1; tick <= 200; tick++) {
             if (tick % 50 == 1) { // Change a switch
@@ -415,11 +426,9 @@ namespace {
             }
             for (RandomRam& ram : rams) {
                 std::uint64_t& word = ram.words[ram.inputs[0].Read(values.data())];
-                const bool clock = ram.inputs[3].Read(values.data()) != 0;
-                if (clock && !ram.last_clock && ram.inputs[2].Read(values.data()) != 0) {
+                if (ram.inputs[2].Read(values.data()) != 0) {
                     word = ram.inputs[1].Read(values.data());
                 }
-                ram.last_clock = clock;
                 next_values[ram.output.parts[0].node] = word;
             }
             for (std::size_t i = 0; i < clocks.size(); i++) {

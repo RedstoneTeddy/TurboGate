@@ -10,7 +10,7 @@
 namespace render {
 
     // The color of a wire or pin with this value
-    Color Get_signal_color(std::uint64_t value, int bit_width);
+    Color Get_signal_color(std::uint64_t value, bool has_blue_low); // Wide cables are blue if all bits are 0, others are gray
 
     struct LiveComponent { // A component that looks different depending on its value
         const dCircuit::Component* component = nullptr;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <random>
 #include <set>
@@ -305,6 +306,53 @@ namespace {
         Check("1 input is not allowed", !editor.Change_component(component) && !editor.Get_message().empty());
     }
 
+    // All wires from one output are one cable with the same label and color
+    void Test_cables_and_parts() {
+        Document document;
+        ModuleEditor& editor = document.Get_editor(document.Get_project().main_module);
+        const ComponentId source = Place(document, editor, ComponentType::SWITCH, {0, 0});
+        const ComponentId other_source = Place(document, editor, ComponentType::SWITCH, {0, 20});
+        const ComponentId merger = Place(document, editor, ComponentType::MERGER, {20, 0});
+        dCircuit::Component component = editor.Get_module().components.at(merger);
+        component.settings = dCircuit::CableSettings{{1, 4, 1, 1}};
+        Check("The merger gets 4 parts", editor.Change_component(component));
+        Draw_wire(document, editor, Output_pin(source), Input_pin(merger, 0));
+        Draw_wire(document, editor, Output_pin(other_source), Input_pin(merger, 3));
+        const auto get_wire = [&](std::uint32_t pin) -> const dCircuit::Wire* {
+            for (const auto& [id, wire] : editor.Get_module().wires) {
+                if (wire.to == Input_pin(merger, pin)) {
+                    return &wire;
+                }
+            }
+            return nullptr;
+        };
+
+        editor.Select(dEditor::Selection{{}, {get_wire(0)->id}});
+        editor.Set_cable_label("Data");
+        editor.Set_cable_color(dCircuit::CableColor::TEAL);
+        Draw_wire(document, editor, Output_pin(source), Input_pin(merger, 2));
+        Check("A new wire of the same cable looks the same", get_wire(2)->label == "Data" && get_wire(2)->color == dCircuit::CableColor::TEAL);
+        Check("The other cable did not change", get_wire(3)->label.empty() && get_wire(3)->color == dCircuit::CableColor::NONE);
+        editor.Select(dEditor::Selection{{}, {get_wire(2)->id}});
+        editor.Set_cable_color(dCircuit::CableColor::PINK);
+        Check("Both wires change together", get_wire(0)->color == dCircuit::CableColor::PINK && get_wire(2)->color == dCircuit::CableColor::PINK);
+        editor.Undo();
+        Check("Undo works for both", get_wire(0)->color == dCircuit::CableColor::TEAL && get_wire(2)->color == dCircuit::CableColor::TEAL);
+
+        // Without the second part, the wires after it belong to one pin before
+        editor.Remove_cable_part(merger, 1);
+        Check("The other parts are still there", std::get<dCircuit::CableSettings>(editor.Get_module().components.at(merger).settings).part_widths == std::vector<int>{1, 1, 1});
+        Check("The wires stay at their parts", get_wire(0)->from == Output_pin(source) && get_wire(1)->from == Output_pin(source) && get_wire(2)->from == Output_pin(other_source));
+        editor.Remove_cable_part(merger, 0);
+        Check_equal("The wire of a removed part is gone", editor.Get_module().wires.size(), 2);
+        editor.Remove_cable_part(merger, 0);
+        editor.Remove_cable_part(merger, 0);
+        Check("The last part can not be removed", std::get<dCircuit::CableSettings>(editor.Get_module().components.at(merger).settings).part_widths.size() == 1);
+
+        editor.Start_floating(editor::Create_fragment(editor.Get_module(), ComponentType::MODULE_INPUT));
+        Check("No module pins in the main module", editor.Get_mode() == Mode::IDLE && editor.Get_message().contains("main module"));
+    }
+
     void Test_document() {
         Document document;
         const dCircuit::ModuleId main = document.Get_project().main_module;
@@ -342,6 +390,22 @@ namespace {
         inner_editor.Undo();
         document.Update();
         Check("Undo repairs it", !has_error());
+
+        // "Save as" also takes the memory files with it
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}()));
+        {
+            Document with_memory;
+            ModuleEditor& memory_editor = with_memory.Get_editor(with_memory.Get_project().main_module);
+            dCircuit::Component rom = memory_editor.Get_module().components.at(Place(with_memory, memory_editor, ComponentType::ROM, {0, 0}));
+            rom.settings = dCircuit::MemorySettings{4, 8, "memory/program.bin"};
+            Check("The ROM gets a file", memory_editor.Change_component(rom));
+            with_memory.Save_as(folder / "First");
+            std::filesystem::create_directories(folder / "First" / "memory");
+            std::ofstream(folder / "First" / "memory" / "program.bin") << "abc";
+            with_memory.Save_as(folder / "Second");
+            Check("The memory file was copied", std::filesystem::exists(folder / "Second" / "memory" / "program.bin"));
+            std::filesystem::remove_all(folder);
+        }
 
         bool has_failed = false;
         try {
@@ -438,6 +502,7 @@ std::vector<Test> Get_editor_tests() {
         {"Drawing wires", Test_wiring},
         {"Wires do not lie on top of each other", Test_free_ways},
         {"Selecting, moving, rotating, copying", Test_selecting_and_moving},
+        {"Cable labels, colors and parts", Test_cables_and_parts},
         {"New modules and saving", Test_document},
         {"Random edits", Test_random_edits}
     };

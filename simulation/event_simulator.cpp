@@ -121,9 +121,12 @@ namespace sim {
             queue_start = (queue_start + 1) % node_count;
         }
 
-        // Remember the clock inputs as they are now, so a RAM only writes on a real rising edge
+        // Nothing was written until now. If "write" is already on, the RAM has to do it in the first tick.
         for (const dSim::MemoryBlock& memory : this->circuit.memories) {
-            this->Evaluate_memory(memory.node, false);
+            if (memory.writable && !this->is_dirty[memory.node]) {
+                this->is_dirty[memory.node] = 1;
+                this->dirty_nodes[this->dirty_count++] = memory.node;
+            }
         }
     }
 
@@ -211,11 +214,9 @@ namespace sim {
         if (memory.writable) {
             const std::uint64_t data_in = Read_pin(part, this->values.data());
             const bool write_enable = Read_pin(part, this->values.data()) != 0;
-            const bool clock = Read_pin(part, this->values.data()) != 0;
-            if (allow_write && write_enable && clock && !memory.last_clock) {
+            if (allow_write && write_enable) {
                 memory.words[address] = data_in;
             }
-            memory.last_clock = clock;
         }
         return memory.words[address];
     }

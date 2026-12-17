@@ -8,6 +8,30 @@
 #include "../circuit/editing.hpp"
 #include "../circuit/project_file.hpp"
 #include "../circuit/validation.hpp"
+#include "../utilities/file_handler.hpp"
+
+// "Library-private" functions
+namespace {
+    // The files inside of the project folder belong to the project. If one can not be copied, the simulation reports it when it starts.
+    void Copy_memory_files(const dCircuit::Project& project, const std::filesystem::path& old_folder, const std::filesystem::path& new_folder) {
+        for (const auto& [module_id, module] : project.modules) {
+            for (const auto& [id, component] : module.components) {
+                const auto* settings = std::get_if<dCircuit::MemorySettings>(&component.settings);
+                if (settings == nullptr || settings->file_path.empty()) {
+                    continue;
+                }
+                const std::filesystem::path path = util::Text_to_path(settings->file_path).lexically_normal();
+                if (path.is_absolute() || *path.begin() == "..") {
+                    continue; // Somewhere else on this computer
+                }
+                std::error_code ignored;
+                std::filesystem::create_directories((new_folder / path).parent_path(), ignored);
+                std::filesystem::copy_file(old_folder / path, new_folder / path, std::filesystem::copy_options::skip_existing, ignored);
+            }
+        }
+    }
+}
+
 
 namespace editor {
 
@@ -69,12 +93,19 @@ namespace editor {
         }
         try {
             circuit::Save_project(this->project, clean_folder);
+            if (!is_same && !this->folder.empty()) {
+                Copy_memory_files(this->project, this->folder, clean_folder);
+            }
         } catch (...) {
             this->project.name = old_name;
             throw;
         }
         this->folder = clean_folder;
         this->saved_edits = this->Count_edits();
+    }
+
+    bool Document::Is_dragging() const {
+        return std::any_of(this->editors.begin(), this->editors.end(), [](const auto& entry) { return entry.second.editor->Is_dragging(); });
     }
 
     void Document::Stop_dragging() {

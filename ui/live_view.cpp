@@ -6,6 +6,7 @@
 
 #include "imgui/imgui.h"
 
+#include "../circuit/instances.hpp"
 #include "../editor/geometry.hpp"
 #include "widgets.hpp"
 
@@ -61,8 +62,10 @@ namespace {
 namespace ui {
 
     void LiveView::Show_instance(const sim::Simulation& simulation, sim::InstanceIndex new_instance) {
-        this->instance = new_instance;
         this->seen_start_count = simulation.Get_start_count();
+        this->all_instances = simulation.Find_instances(simulation.Get_instance(new_instance).module_id);
+        this->path.clear();
+        this->instance = new_instance;
         this->is_prepared = false;
     }
 
@@ -76,14 +79,16 @@ namespace ui {
         this->module = &new_module;
         if (this->seen_start_count != simulation.Get_start_count()) { // The simulation was started again
             this->seen_start_count = simulation.Get_start_count();
-            this->instance = simulation.Find_instance(new_module.id);
+            this->all_instances = simulation.Find_instances(new_module.id);
+            this->path.clear();
+            this->instance = this->all_instances.empty() ? std::nullopt : std::optional(this->all_instances.front());
             this->held_button.reset();
             this->is_prepared = false;
         }
         return this->instance.has_value();
     }
 
-    // Above the canvas: Main > Counter > Bit 3
+    // Above the canvas: [Instance 3 of 8] Main > Counter > Counter Bit #3
     std::optional<sim::InstanceIndex> LiveView::Draw_path(const sim::Simulation& simulation, const dCircuit::Project& project) {
         if (!this->instance) {
             ImGui::AlignTextToFramePadding();
@@ -93,33 +98,74 @@ namespace ui {
         if (*this->instance == sim::MAIN_INSTANCE) {
             return std::nullopt;
         }
-        std::vector<sim::InstanceIndex> path = {*this->instance};
-        while (path.back() != sim::MAIN_INSTANCE) {
-            path.push_back(simulation.Get_instance(path.back()).parent);
+        if (this->path.empty()) {
+            this->path = Get_path(simulation, project, *this->instance);
         }
-        std::reverse(path.begin(), path.end());
 
-        std::optional<sim::InstanceIndex> clicked;
         ImGui::Dummy(ImVec2(2.0f, 0.0f));
-        for (const sim::InstanceIndex index : path) {
-            const sim::ModuleInstance& current = simulation.Get_instance(index);
-            std::string name = project.modules.at(current.module_id).name;
-            if (index != sim::MAIN_INSTANCE) {
-                const dCircuit::Module& parent = project.modules.at(simulation.Get_instance(current.parent).module_id);
-                const std::string& label = parent.components.at(current.component).label;
-                name = label.empty() ? name : label + " (" + name + ")";
+        std::optional<sim::InstanceIndex> clicked;
+        if (this->all_instances.size() > 1) {
+            ImGui::SameLine();
+            clicked = this->Draw_instance_list(simulation, project);
+        }
+        for (const PathPart& part : this->path) {
+            ImGui::SameLine();
+            if (part.instance == *this->instance) {
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(part.title.c_str());
+            } else {
+                if (ImGui::Button(std::format("{}###path_{}", part.title, part.instance).c_str())) {
+                    clicked = part.instance;
+                }
+                ImGui::SetItemTooltip("Go back, and show where this is placed");
                 ImGui::SameLine();
                 ImGui::TextDisabled(">");
             }
-            ImGui::SameLine();
-            if (index == *this->instance) {
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(name.c_str());
-            } else if (ImGui::Button(std::format("{}###path_{}", name, index).c_str())) {
-                clicked = index;
-            }
         }
         return clicked;
+    }
+
+    // "Instance 3 of 8", to switch to another one directly
+    std::optional<sim::InstanceIndex> LiveView::Draw_instance_list(const sim::Simulation& simulation, const dCircuit::Project& project) {
+        std::optional<sim::InstanceIndex> clicked;
+        const auto current = std::find(this->all_instances.begin(), this->all_instances.end(), *this->instance);
+        const std::string preview = std::format("Instance {} of {}", current - this->all_instances.begin() + 1, this->all_instances.size());
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 25.0f, 0.0f), ImVec2(ImGui::GetFontSize() * 50.0f, ImGui::GetFontSize() * 20.0f));
+        if (ImGui::BeginCombo("##instances", preview.c_str())) {
+            ImGuiListClipper clipper; // Only the visible lines, because a memory can have thousands of flip-flops
+            clipper.Begin(static_cast<int>(this->all_instances.size()));
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                    const sim::InstanceIndex index = this->all_instances[static_cast<std::size_t>(i)];
+                    std::string text;
+                    for (const PathPart& part : Get_path(simulation, project, index)) {
+                        text += (text.empty() ? "" : " > ") + part.title;
+                    }
+                    if (ImGui::Selectable(std::format("{}###instance_{}", text, index).c_str(), index == *this->instance)) {
+                        clicked = index;
+                    }
+                }
+            }
+            ImGui::EndCombo();
+        }
+        return clicked;
+    }
+
+    std::vector<LiveView::PathPart> LiveView::Get_path(const sim::Simulation& simulation, const dCircuit::Project& project, sim::InstanceIndex last) {
+        std::vector<PathPart> path;
+        sim::InstanceIndex index = last;
+        while (index != sim::MAIN_INSTANCE) {
+            const sim::ModuleInstance& current = simulation.Get_instance(index);
+            const dCircuit::Module& parent = project.modules.at(simulation.Get_instance(current.parent).module_id);
+            const auto numbers = circuit::Get_instance_numbers(parent);
+            const auto number = numbers.find(current.component);
+            path.push_back({index, circuit::Get_instance_title(project, parent.components.at(current.component), number == numbers.end() ? 0 : number->second)});
+            index = current.parent;
+        }
+        path.push_back({sim::MAIN_INSTANCE, project.modules.at(project.main_module).name});
+        std::reverse(path.begin(), path.end());
+        return path;
     }
 
 
@@ -225,13 +271,13 @@ namespace ui {
 
 
     // Drawing
-    void LiveView::Update_colors(sim::Simulation& simulation, const dEditor::Geometry& geometry, const std::vector<dCircuit::PinInfo>& scene_signals) {
+    void LiveView::Update_colors(sim::Simulation& simulation, const dEditor::Geometry& geometry, const std::vector<render::SceneSignal>& scene_signals) {
         if (!this->is_prepared) { // Following all cables takes a moment, so it is only done once
             this->is_prepared = true;
             this->seen_values_revision = 0;
             this->signals.clear();
-            for (const dCircuit::PinInfo& pin : scene_signals) {
-                this->signals.push_back(LiveSignal{simulation.Get_signal(*this->instance, pin), pin.bit_width});
+            for (const render::SceneSignal& signal : scene_signals) {
+                this->signals.push_back(LiveSignal{simulation.Get_signal(*this->instance, signal.pin), signal.pin.bit_width > 1 && !signal.has_cable_color});
             }
             this->items.clear();
             for (const dEditor::ComponentShape& shape : geometry.components) {
@@ -247,7 +293,7 @@ namespace ui {
             this->seen_values_revision = simulation.Get_values_revision();
             this->colors.clear();
             for (const LiveSignal& signal : this->signals) {
-                this->colors.push_back(render::Get_signal_color(simulation.Read(signal.signal), signal.bit_width));
+                this->colors.push_back(render::Get_signal_color(simulation.Read(signal.signal), signal.is_blue));
             }
             this->signal_colors.Upload(this->colors);
         }

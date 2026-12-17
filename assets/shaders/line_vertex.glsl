@@ -20,6 +20,7 @@ layout(location = 1) in vec2 aEnd;
 layout(location = 2) in float aThickness;
 layout(location = 3) in vec4 aColor;
 layout(location = 4) in uint aSignal;
+layout(location = 5) in vec4 aStripeColor;
 
 // The current color of every signal, if the simulation runs
 layout(std430, binding = 0) readonly buffer SignalColors {
@@ -37,6 +38,8 @@ vec4 Get_color(vec4 normal_color, uint signal) {
 out vec2 vLocalPx;            // Position relative to the middle of the line
 flat out vec2 vHalfSizePx;
 out vec4 vColor;
+flat out vec4 vStripeColor;
+out vec2 vGridPos;
 
 void main() {
     vec2 delta = aEnd - aStart;
@@ -54,5 +57,7 @@ void main() {
     vHalfSizePx = vec2(line_length * uZoom + thickness_px, thickness_px) * 0.5;
     vLocalPx = (Get_corner() * 2.0 - 1.0) * (vHalfSizePx + 1.0); // 1 pixel more for smooth edges
     vec2 pos = (aStart + aEnd) * 0.5 + (along * vLocalPx.x + across * vLocalPx.y) / uZoom;
+    vStripeColor = aStripeColor;
+    vGridPos = pos;
     gl_Position = Grid_to_screen(pos);
 }

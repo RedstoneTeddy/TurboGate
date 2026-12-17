@@ -9,6 +9,7 @@
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h" // For ClearActiveID
 
+#include "../circuit/validation.hpp"
 #include "../editor/actions.hpp"
 #include "widgets.hpp"
 
@@ -84,6 +85,11 @@ namespace ui {
 
         for (const LibraryGroup& group : library_groups) {
             if (!ImGui::CollapsingHeader(group.name, ImGuiTreeNodeFlags_DefaultOpen)) {
+                continue;
+            }
+            const bool is_allowed = current_module != project.main_module || !circuit::Is_module_pin(group.types.front());
+            if (!is_allowed) {
+                ImGui::TextDisabled("  Not in the main module");
                 continue;
             }
             ImGui::BeginDisabled(!can_place);

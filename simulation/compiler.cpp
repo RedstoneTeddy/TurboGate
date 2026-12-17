@@ -5,6 +5,7 @@
 #include <string>
 
 #include "../circuit/validation.hpp"
+#include "../utilities/file_handler.hpp"
 #include "memory_file.hpp"
 
 using dCircuit::ComponentId;
@@ -17,6 +18,11 @@ static_assert(dCircuit::MAX_ADDRESS_BITS == dSim::MAX_ADDRESS_BITS);
 
 // "Library-private" functions
 namespace {
+    // How much of the progress bar every part gets. The rest is for the builder.
+    const double CHECK_PROGRESS = 0.3;
+    const double NODES_PROGRESS = 0.6;
+    const std::uint64_t STEPS_PER_REPORT = 1000;
+
     std::uint64_t Get_pin_key(ComponentId component, std::uint32_t pin) {
         return (static_cast<std::uint64_t>(component) << 32) | pin;
     }
@@ -44,6 +50,8 @@ namespace sim {
         this->open_requests.clear();
         this->problems.clear();
         this->circuit = dSim::CompiledCircuit();
+        this->component_counts.clear();
+        this->done_steps = 0;
 
         const auto can_run = [this]() {
             return std::none_of(this->problems.begin(), this->problems.end(), [](const dCircuit::Problem& problem) {
@@ -56,7 +64,12 @@ namespace sim {
             this->problems.push_back(dCircuit::Problem{.message = "The main module does not exist"});
             return false;
         }
-        for (const dCircuit::ModuleId module_id : circuit::Get_used_modules(this->project, this->project.main_module)) {
+        const auto used_modules = circuit::Get_used_modules(this->project, this->project.main_module);
+        std::size_t checked_modules = 0;
+        for (const dCircuit::ModuleId module_id : used_modules) {
+            if (this->progress_function) {
+                this->progress_function(CHECK_PROGRESS * static_cast<double>(checked_modules++) / static_cast<double>(used_modules.size()));
+            }
             const dCircuit::Module& module = this->project.modules.at(module_id);
             const std::vector<dCircuit::Problem> found = circuit::Find_problems(this->project, module);
             this->problems.insert(this->problems.end(), found.begin(), found.end());
@@ -71,6 +84,7 @@ namespace sim {
         }
 
         // First create all nodes, then connect them. Because of loops this can not be done in one step.
+        this->total_steps = std::max<std::uint64_t>(this->Count_components(this->project.main_module) * 2, 1);
         this->Add_instance(this->project.main_module, MAIN_INSTANCE, 0);
         for (InstanceIndex i = 0; i < this->instances.size(); i++) {
             this->Connect_nodes(i);
@@ -82,6 +96,28 @@ namespace sim {
         return true;
     }
 
+    std::uint64_t Compiler::Count_components(dCircuit::ModuleId module_id) {
+        const auto known_count = this->component_counts.find(module_id);
+        if (known_count != this->component_counts.end()) {
+            return known_count->second;
+        }
+        std::uint64_t count = 0;
+        for (const auto& [id, component] : this->project.modules.at(module_id).components) {
+            count++;
+            if (const auto* settings = std::get_if<dCircuit::ModuleSettings>(&component.settings)) {
+                count += this->Count_components(settings->module_id);
+            }
+        }
+        return this->component_counts[module_id] = count;
+    }
+
+    void Compiler::Report_progress() {
+        this->done_steps++;
+        if (this->progress_function && this->done_steps % STEPS_PER_REPORT == 0) {
+            this->progress_function(CHECK_PROGRESS + NODES_PROGRESS * static_cast<double>(this->done_steps) / static_cast<double>(this->total_steps));
+        }
+    }
+
     void Compiler::Add_instance(dCircuit::ModuleId module_id, InstanceIndex parent, ComponentId component) {
         const InstanceIndex index = static_cast<InstanceIndex>(this->instances.size());
         this->instances.push_back(ModuleInstance{module_id, parent, component, {}, {}});
@@ -91,6 +127,7 @@ namespace sim {
 
         const dCircuit::Module& module = this->project.modules.at(module_id);
         for (const ComponentId id : Get_sorted_ids(module)) {
+            this->Report_progress();
             const dCircuit::Component& inner = module.components.at(id);
             if (inner.type == ComponentType::MODULE) {
                 this->Add_instance(std::get<dCircuit::ModuleSettings>(inner.settings).module_id, index, id);
@@ -129,7 +166,7 @@ namespace sim {
                 std::vector<std::uint64_t> words;
                 if (!settings.file_path.empty()) {
                     try {
-                        words = Load_memory_file(this->folder / settings.file_path, settings.address_bits, settings.data_bits);
+                        words = Load_memory_file(this->folder / util::Text_to_path(settings.file_path), settings.address_bits, settings.data_bits);
                     } catch (const std::runtime_error& e) {
                         this->Add_problem(instance, component.id, e.what());
                     }
@@ -141,15 +178,8 @@ namespace sim {
             case ComponentType::BUTTON:
                 output = this->builder.Add_source(std::get<dCircuit::InteractionSettings>(component.settings).bit_width);
                 break;
-            case ComponentType::MODULE_INPUT:
-                if (instance != MAIN_INSTANCE) {
-                    return; // Just a cable to the parent
-                }
-                // Nobody is outside of the main module, so this works like a switch
-                output = this->builder.Add_source(std::get<dCircuit::PortSettings>(component.settings).bit_width);
-                break;
             default:
-                return; // Splitters, lamps... are no nodes
+                return; // Splitters, lamps, module pins... are no nodes
         }
         this->instances[instance].nodes[component.id] = output.parts[0].node;
     }
@@ -157,6 +187,7 @@ namespace sim {
     void Compiler::Connect_nodes(InstanceIndex instance) {
         const dCircuit::Module& module = this->project.modules.at(this->instances[instance].module_id);
         for (const ComponentId id : Get_sorted_ids(module)) {
+            this->Report_progress();
             const dCircuit::Component& component = module.components.at(id);
 
             // Which inputs does it have? This is faster than Get_pins
@@ -168,7 +199,7 @@ namespace sim {
             } else if (const auto* memory = std::get_if<dCircuit::MemorySettings>(&component.settings)) {
                 input_widths = {memory->address_bits};
                 if (component.type == ComponentType::RAM) {
-                    input_widths.insert(input_widths.end(), {memory->data_bits, 1, 1});
+                    input_widths.insert(input_widths.end(), {memory->data_bits, 1});
                 }
                 output_width = memory->data_bits;
             } else {

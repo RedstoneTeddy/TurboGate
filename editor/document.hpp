@@ -31,6 +31,7 @@ namespace editor {
 
         void Update(); // Call this once per frame. It finds out what has changed.
 
+        bool Is_dragging() const;
         void Stop_dragging();   // So nothing is saved that is only half moved
         void Stop_everything(); // Nothing is selected, dragged or placed anymore. For the start of the simulation
 

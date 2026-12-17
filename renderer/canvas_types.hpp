@@ -29,6 +29,7 @@ namespace render {
         float thickness;
         Color color;
         std::uint32_t signal = 0;
+        Color stripe_color{0, 0, 0, 0}; // Every second stripe has this color, and the others the normal one. Transparent = no stripes
     };
 
     struct ShapeInstance { // A rectangle with round corners. Radius = half of the size gives a circle
@@ -56,6 +57,11 @@ namespace render {
         Color color;
     };
 
+    struct SceneSignal {
+        dCircuit::PinInfo pin;        // Which pin has the value (position and name are empty)
+        bool has_cable_color = false; // Then "off" is always gray, so it does not look like the color of the user
+    };
+
     /**
      * @brief Everything that is visible in one module. The vectors are drawn in this order.
      */
@@ -65,7 +71,7 @@ namespace render {
         std::vector<SpriteInstance> sprites;
         std::vector<ShapeInstance> pins; // Own list, because they are skipped when zoomed out
         std::vector<GlyphInstance> glyphs;
-        std::vector<dCircuit::PinInfo> signals; // Which pin has the value (position and name are empty)
+        std::vector<SceneSignal> signals;
 
         // The rectangle around everything
         glm::vec2 min{0.0f, 0.0f};

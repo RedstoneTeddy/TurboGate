@@ -385,8 +385,17 @@ namespace editor {
 
         this->Cancel();
         this->Edit([&](Module& module) {
+            dCircuit::Wire same_cable; // Its label and color are for all wires from this output
+            for (const auto& [id, wire] : module.wires) {
+                if (wire.from == from) {
+                    same_cable = wire;
+                    break;
+                }
+            }
             std::erase_if(module.wires, [&to](const auto& entry) { return entry.second.to == to; }); // The new wire replaces the old one
             const dCircuit::WireId id = circuit::Add_wire(this->project, module, from, to, bend_points);
+            module.wires.at(id).label = same_cable.label;
+            module.wires.at(id).color = same_cable.color;
             Clean_wire(this->project, module, id);
         });
     }
@@ -501,6 +510,25 @@ namespace editor {
             Remove_lost_wires(this->project, module, component.id);
         });
         return true;
+    }
+
+    void ModuleEditor::Remove_cable_part(dCircuit::ComponentId id, std::size_t part) {
+        this->Cancel();
+        const auto component = this->Get_module().components.find(id);
+        const auto* settings = component == this->Get_module().components.end() ? nullptr : std::get_if<dCircuit::CableSettings>(&component->second.settings);
+        if (settings != nullptr && part < settings->part_widths.size() && settings->part_widths.size() > 1) {
+            this->Edit([&](Module& module) { editor::Remove_cable_part(module, id, part); });
+        }
+    }
+
+    void ModuleEditor::Set_cable_label(const std::string& label) {
+        this->Cancel();
+        this->Edit([&](Module& module) { Change_cables(module, this->selection.wires, [&label](dCircuit::Wire& wire) { wire.label = label; }); });
+    }
+
+    void ModuleEditor::Set_cable_color(dCircuit::CableColor color) {
+        this->Cancel();
+        this->Edit([&](Module& module) { Change_cables(module, this->selection.wires, [color](dCircuit::Wire& wire) { wire.color = color; }); });
     }
 
     void ModuleEditor::Rename_module(const std::string& name) {

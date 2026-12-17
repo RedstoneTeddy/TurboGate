@@ -86,11 +86,11 @@ namespace {
 
 namespace render {
 
-    Color Get_signal_color(std::uint64_t value, int bit_width) {
+    Color Get_signal_color(std::uint64_t value, bool has_blue_low) {
         if (value != 0) {
             return HIGH_COLOR;
         }
-        return bit_width == 1 ? LOW_COLOR : LOW_BUS_COLOR;
+        return has_blue_low ? LOW_BUS_COLOR : LOW_COLOR;
     }
 
     bool Is_live(ComponentType type) {

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <tuple>
 #include <unordered_map>
@@ -38,6 +39,9 @@ namespace sim {
         // The paths of the memory files are relative to the project folder.
         bool Compile(const dCircuit::Project& new_project, const std::filesystem::path& project_folder);
 
+        // Is called from time to time while compiling, with a number from 0 to 1. If it throws something, the compiler stops.
+        void Set_progress_function(const std::function<void(double)>& function) { this->progress_function = function; }
+
         const std::vector<dCircuit::Problem>& Get_problems() const { return this->problems; } // Also contains warnings
         const dSim::CompiledCircuit& Get_circuit() const { return this->circuit; }
 
@@ -54,6 +58,9 @@ namespace sim {
         // input pin -> output pin, for every module
         using WireLookup = std::unordered_map<std::uint64_t, dCircuit::PinRef>;
 
+        std::uint64_t Count_components(dCircuit::ModuleId module_id); // With everything inside, and for every instance
+        void Report_progress();                                         // One more component is done
+
         void Add_instance(dCircuit::ModuleId module_id, InstanceIndex parent, dCircuit::ComponentId component);
         void Add_node(InstanceIndex instance, const dCircuit::Component& component);
         void Connect_nodes(InstanceIndex instance);
@@ -68,6 +75,11 @@ namespace sim {
         dCircuit::Project project; // A copy, so the editor can not change it while the simulation runs
         std::filesystem::path folder;
         std::unordered_map<dCircuit::ModuleId, WireLookup> wire_lookups;
+
+        std::function<void(double)> progress_function;
+        std::unordered_map<dCircuit::ModuleId, std::uint64_t> component_counts; // See Count_components
+        std::uint64_t done_steps = 0;
+        std::uint64_t total_steps = 1;
 
         CircuitBuilder builder;
         std::vector<ModuleInstance> instances;

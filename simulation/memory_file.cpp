@@ -2,11 +2,40 @@
 
 #include "../utilities/file_handler.hpp"
 
+#include <array>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
 
+// "Library-private" functions
+namespace {
+    std::string Format_bits(std::uint64_t bits) {
+        if (bits % 8 != 0) {
+            return std::to_string(bits) + (bits == 1 ? " bit" : " bits");
+        }
+        double size = static_cast<double>(bits) / 8.0;
+        const std::array<const char*, 4> units = {"B", "KiB", "MiB", "GiB"}; // 1 KiB = 1024 B
+        std::size_t unit = 0;
+        while (size >= 1024.0 && unit + 1 < units.size()) {
+            size /= 1024.0;
+            unit++;
+        }
+        return std::format("{:.4g} {}", size, units[unit]);
+    }
+}
+
+
 namespace sim {
+
+    std::string Get_memory_size_text(int address_bits, int data_bits) {
+        const std::uint64_t word_count = std::uint64_t{1} << address_bits;
+        return std::format("{} x {} {} = {}", word_count, data_bits, data_bits == 1 ? "bit" : "bits", Format_bits(word_count * static_cast<std::uint64_t>(data_bits)));
+    }
+
+    std::uint64_t Get_memory_file_size(int address_bits, int data_bits) {
+        return (std::uint64_t{1} << address_bits) * (static_cast<std::uint64_t>(data_bits + 7) / 8);
+    }
 
     std::vector<std::uint64_t> Load_memory_file(const std::filesystem::path& file_path, int address_bits, int data_bits) {
         std::ifstream file(file_path, std::ios::binary);

@@ -16,12 +16,17 @@
 
 #include "../utilities/file_handler.hpp"
 #include "editing.hpp"
+#include "validation.hpp"
 
+using dCircuit::ComponentType;
 using Json = nlohmann::ordered_json; // Keeps the order, so the files are easier to read
 
 // "Library-private" functions
 namespace {
-    const int FORMAT_VERSION = 1; // Increase this when the format changes, and still support the old versions in Load_project
+    // Increase this when the format changes, and still support the old versions in Upgrade_project
+    //   1: the first one
+    //   2: a RAM has no clock, a Button always has 1 bit, no module pins in the main module, cables can have a label and a color
+    const int FORMAT_VERSION = 2;
 
     // Files
     std::string Read_text(const std::filesystem::path& path) {
@@ -212,6 +217,12 @@ namespace {
         for (const dCircuit::GridPos& point : wire.bend_points) {
             json["bend_points"].push_back(Pos_to_json(point));
         }
+        if (!wire.label.empty()) {
+            json["label"] = wire.label;
+        }
+        if (wire.color != dCircuit::CableColor::NONE) {
+            json["color"] = dCircuit::cable_color_names[std::to_underlying(wire.color)];
+        }
         return json;
     }
 
@@ -222,6 +233,12 @@ namespace {
         wire.to = circuit::Input_pin(json.at("to").at(0).get<dCircuit::ComponentId>(), json.at("to").at(1).get<std::uint32_t>());
         for (const Json& point : json.at("bend_points")) {
             wire.bend_points.push_back(Json_to_pos(point));
+        }
+        if (json.contains("label")) {
+            json.at("label").get_to(wire.label);
+        }
+        if (json.contains("color")) {
+            wire.color = Text_to_enum<dCircuit::CableColor>(json.at("color").get<std::string>(), dCircuit::cable_color_names);
         }
         return wire;
     }
@@ -258,11 +275,12 @@ namespace {
         return text;
     }
 
-    void Check_version(const Json& json) {
+    int Check_version(const Json& json) {
         const int version = json.at("format_version").get<int>();
         if (version < 1 || version > FORMAT_VERSION) {
             throw std::runtime_error("The file was made with a newer version of this program (format " + std::to_string(version) + ")");
         }
+        return version;
     }
 
     dCircuit::Module Text_to_module(const std::string& text) {
@@ -291,6 +309,29 @@ namespace {
             module.wires.emplace(wire.id, wire);
         }
         return module;
+    }
+
+    // Changes a project from an older version of this program, so it works with the current rules
+    void Upgrade_project(dCircuit::Project& project, int version) {
+        if (version >= 2) {
+            return;
+        }
+        const std::uint32_t old_clock_pin = 3;
+        for (auto& [module_id, module] : project.modules) {
+            for (auto& [id, component] : module.components) {
+                if (component.type == ComponentType::RAM) {
+                    std::erase_if(module.wires, [&](const auto& entry) { return entry.second.to == circuit::Input_pin(component.id, old_clock_pin); });
+                } else if (component.type == ComponentType::BUTTON) {
+                    component.settings = dCircuit::InteractionSettings{1};
+                } else if (module_id == project.main_module && circuit::Is_module_pin(component.type)) {
+                    // In the main module, these worked exactly like a switch and a lamp
+                    const int bit_width = std::get<dCircuit::PortSettings>(component.settings).bit_width;
+                    const ComponentType output_type = bit_width == 1 ? ComponentType::LAMP : ComponentType::NUMBER_DISPLAY;
+                    component.type = component.type == ComponentType::MODULE_INPUT ? ComponentType::SWITCH : output_type;
+                    component.settings = dCircuit::InteractionSettings{bit_width};
+                }
+            }
+        }
     }
 }
 
@@ -347,7 +388,7 @@ namespace circuit {
         std::filesystem::path current_path = folder / "project.json"; // For the error message
         try {
             const Json json = Json::parse(Read_text(current_path));
-            Check_version(json);
+            const int version = Check_version(json);
             dCircuit::Project project;
             json.at("name").get_to(project.name);
             project.main_module = Text_to_module_id(json.at("main_module").get<std::string>());
@@ -365,6 +406,7 @@ namespace circuit {
             if (!project.modules.contains(project.main_module)) {
                 throw std::runtime_error("The main module does not exist");
             }
+            Upgrade_project(project, version);
             return project;
         } catch (const std::exception& e) {
             throw std::runtime_error("Failed to load " + util::Path_to_text(current_path) + ": " + e.what());

@@ -1,0 +1,15 @@
+#pragma once
+
+#include <string>
+#include <unordered_map>
+
+#include "../data_classes/data_circuit.hpp"
+
+namespace circuit {
+    // If the same module is placed several times, its instances are numbered in the order they were placed: 1, 2, 3...
+    // Instances of modules that are only placed once have no number, so they are not in the result.
+    std::unordered_map<dCircuit::ComponentId, int> Get_instance_numbers(const dCircuit::Module& module);
+
+    // How the user sees an instance: "Adder", "Adder #2" or "Low bits (Adder) #2". Number 0 = no number
+    std::string Get_instance_title(const dCircuit::Project& project, const dCircuit::Component& component, int number);
+}

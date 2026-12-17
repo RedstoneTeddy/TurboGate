@@ -12,7 +12,8 @@
 namespace dSim {
 
     enum class RunState : std::uint8_t {
-        STOPPED, // There is no simulation, and the circuit can be edited
+        STOPPED,  // There is no simulation, and the circuit can be edited
+        STARTING, // The circuit is compiled in the background
         PAUSED,
         RUNNING
     };
