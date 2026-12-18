@@ -40,6 +40,8 @@ namespace circuit {
                 return dCircuit::InteractionSettings{};
             case ComponentType::SCREEN:
                 return dCircuit::ScreenSettings{};
+            case ComponentType::KEYPAD:
+                return dCircuit::KeypadSettings{};
             case ComponentType::MODULE_INPUT:
             case ComponentType::MODULE_OUTPUT:
                 return dCircuit::PortSettings{};

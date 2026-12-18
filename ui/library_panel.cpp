@@ -29,7 +29,7 @@ namespace {
             ComponentType::NOR, ComponentType::XNOR, ComponentType::NOT, ComponentType::BUFFER
         }},
         {"Cables", {ComponentType::SPLITTER, ComponentType::MERGER}},
-        {"Sources", {ComponentType::CONSTANT, ComponentType::CLOCK, ComponentType::SWITCH, ComponentType::BUTTON}},
+        {"Sources", {ComponentType::CONSTANT, ComponentType::CLOCK, ComponentType::SWITCH, ComponentType::BUTTON, ComponentType::KEYPAD}},
         {"Outputs", {ComponentType::LAMP, ComponentType::NUMBER_DISPLAY, ComponentType::SCREEN, ComponentType::METER}},
         {"Memory", {ComponentType::RAM, ComponentType::ROM}},
         {"Module Pins", {ComponentType::MODULE_INPUT, ComponentType::MODULE_OUTPUT}},

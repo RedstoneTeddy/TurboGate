@@ -21,7 +21,9 @@ namespace render {
     };
 
     bool Is_live(dCircuit::ComponentType type); // Switches, lamps...
+    Color Get_lamp_color(std::uint64_t value); // Of a color lamp: 0xRGB with 4 bits per color
 
     // Switches, lamps and displays with their current value. It is drawn on top of the normal scene.
     CanvasScene Build_live_scene(const std::vector<LiveComponent>& components, const Font& font);
+    void Add_pressed_key(CanvasScene& scene, const glm::vec2& pos, const glm::vec2& size); // The key of a keypad that the mouse holds
 }

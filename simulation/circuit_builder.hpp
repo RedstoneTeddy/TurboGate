@@ -44,11 +44,12 @@ namespace sim {
         Signal Add_delay(int bit_width, int ticks, const std::vector<Signal>& inputs = {}); // A buffer, does the same as several buffers in a row
         Signal Add_meter(int bit_width, const std::vector<Signal>& inputs = {}); // Has exactly one input
         Signal Add_screen(int x_bits, int y_bits, int color_bits, const std::vector<Signal>& inputs = {}); // See dSim::Screen. The result is only there for Connect()
+        Signal Add_keypad(int code_bits, const std::vector<Signal>& inputs = {}); // See dSim::Keypad. The output has code_bits + 1 bits
         Signal Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words = {}); // Without inputs
         Signal Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words);
         Signal Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable);
 
-        void Connect(const Signal& output, const std::vector<Signal>& inputs); // Sets all inputs of the gate, delay, meter, screen or memory with this output
+        void Connect(const Signal& output, const std::vector<Signal>& inputs); // Sets all inputs of the gate, delay, meter, screen, keypad or memory with this output
 
         std::size_t Get_gate_count() const { return Count_gates(this->circuit); }
         dSim::CompiledCircuit Build() const;

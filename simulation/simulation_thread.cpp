@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <optional>
 #include <utility>
 
 // "Library-private" functions
@@ -22,7 +23,12 @@ namespace {
 
 namespace sim {
 
-    SimulationThread::SimulationThread(std::unique_ptr<Simulator> new_simulator) : simulator(std::move(new_simulator)) {
+    SimulationThread::SimulationThread(std::unique_ptr<Simulator> new_simulator, std::vector<Signal> new_breakpoints)
+        : simulator(std::move(new_simulator)), breakpoints(std::move(new_breakpoints)) {
+        const auto values = this->simulator->Get_values();
+        for (const Signal& breakpoint : this->breakpoints) { // A lamp that is already on at the start does not pause it
+            this->breakpoint_was_on.push_back(breakpoint.Read(values.data()) != 0);
+        }
         this->Restart_timing();
         this->thread = std::thread([this] { this->Run(); });
     }
@@ -140,6 +146,8 @@ namespace sim {
             [this](dSim::NodeIndex node) -> const MeterRecording& { return this->simulator->Get_meter(node); });
         this->shared_snapshot.tick = this->simulator->Get_tick();
         this->shared_snapshot.ticks_per_second = this->measured_speed;
+        this->shared_snapshot.breakpoint_hits = this->breakpoint_hits;
+        this->shared_snapshot.last_breakpoint = this->last_breakpoint;
         this->snapshot_is_wanted = false;
         this->snapshot_is_ready = true;
     }
@@ -170,6 +178,9 @@ namespace sim {
                     this->simulator->Set_source(source.node, source.value);
                     this->has_new_values = true;
                 }
+            },
+            [this](const dSim::CommandPressKey& key) {
+                this->simulator->Press_key(key.node, key.code);
             },
             [this](const dSim::CommandWatchMemories& watch) {
                 this->watched_memories = watch.ranges;
@@ -243,8 +254,45 @@ namespace sim {
                 this->simulator->Set_source(source.node, source.value);
             }
             this->waiting_sources.clear();
+            if (this->Check_breakpoints()) {
+                return;
+            }
         }
-        this->simulator->Run_ticks(count);
+        this->Run_checked_ticks(count);
+    }
+
+    void SimulationThread::Run_checked_ticks(std::uint64_t count) {
+        if (this->breakpoints.empty()) {
+            this->simulator->Run_ticks(count); // The fast way
+            return;
+        }
+        for (std::uint64_t i = 0; i < count; i++) {
+            this->simulator->Run_ticks(1);
+            if (this->Check_breakpoints()) {
+                return; // The rest of the batch is not done
+            }
+        }
+    }
+
+    bool SimulationThread::Check_breakpoints() {
+        const auto values = this->simulator->Get_values();
+        std::optional<std::size_t> hit;
+        for (std::size_t i = 0; i < this->breakpoints.size(); i++) {
+            const bool is_on = this->breakpoints[i].Read(values.data()) != 0;
+            if (is_on && !this->breakpoint_was_on[i] && !hit) {
+                hit = i;
+            }
+            this->breakpoint_was_on[i] = is_on;
+        }
+        if (!hit) {
+            return false;
+        }
+        this->is_running = false;
+        this->steps_left = 0; // Also a long step stops here
+        this->breakpoint_hits++;
+        this->last_breakpoint = *hit;
+        this->Restart_timing();
+        return true;
     }
 
     void SimulationThread::Measure_speed(Clock::time_point now) {

@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "editing.hpp"
+#include "keypad.hpp"
 #include "pins.hpp"
 #include "sorting.hpp"
 
@@ -25,6 +26,8 @@ namespace {
         }
         return name + " is " + std::to_string(value) + ", but has to be between " + std::to_string(min) + " and " + std::to_string(max);
     }
+
+    const std::uint64_t MAX_KEY_CODE = (std::uint64_t{1} << circuit::MAX_KEY_CODE_BITS) - 1;
 
     std::string Check_bit_width(int bit_width) {
         return Check_range("The bit width", bit_width, 1, dCircuit::MAX_BIT_WIDTH);
@@ -87,6 +90,12 @@ namespace {
         if (type == ComponentType::BUTTON && interaction.bit_width != 1) {
             return "A Button is on or off, so it always has 1 bit";
         }
+        if (type != ComponentType::LAMP && (interaction.is_color || interaction.pauses)) {
+            return "Only a Lamp can show a color or pause the simulation";
+        }
+        if (interaction.is_color && interaction.bit_width != dCircuit::COLOR_LAMP_BITS) {
+            return "A color lamp has 12 bits: 0xRGB, 4 bits each for red, green and blue";
+        }
         return Check_bit_width(interaction.bit_width);
     }
 
@@ -98,6 +107,36 @@ namespace {
             return error;
         }
         return Check_range("The size", screen.size, dCircuit::MIN_SCREEN_SIZE, dCircuit::MAX_SCREEN_SIZE);
+    }
+
+    std::string Check(ComponentType, const dCircuit::KeypadSettings& keypad) {
+        const std::vector<std::string> labels = circuit::Get_key_labels(keypad);
+        if (labels.empty()) {
+            return "A Keypad needs at least one key. Write the keys in the properties, separated by spaces";
+        }
+        if (const std::string error = Check_range("The number of keys", static_cast<std::int64_t>(labels.size()), 1, dCircuit::MAX_KEYS); !error.empty()) {
+            return error;
+        }
+        if (const std::string error = Check_range("The key size", keypad.key_size, dCircuit::MIN_KEY_SIZE, dCircuit::MAX_KEY_SIZE); !error.empty()) {
+            return error;
+        }
+        if (keypad.codes == dCircuit::KeyCodes::ASCII) {
+            const auto no_code = std::find_if(labels.begin(), labels.end(), [](const std::string& label) { return !circuit::Get_ascii_code(label); });
+            if (no_code != labels.end()) {
+                return "The key \"" + *no_code + "\" has no ASCII code. Use one letter, or Space, Enter, Back, Tab, Esc, Del, Shift, Up, Down, Left or Right";
+            }
+        }
+        if (keypad.codes == dCircuit::KeyCodes::OWN) {
+            if (keypad.values.size() != labels.size()) {
+                return "Every key needs its own value";
+            }
+            const auto too_big = std::find_if(keypad.values.begin(), keypad.values.end(), [](std::uint64_t value) { return value > MAX_KEY_CODE; });
+            if (too_big != keypad.values.end()) {
+                return "The value of the key \"" + labels[static_cast<std::size_t>(too_big - keypad.values.begin())] + "\" is too big, the biggest one is "
+                    + std::to_string(MAX_KEY_CODE);
+            }
+        }
+        return "";
     }
 
     std::string Check(ComponentType, const dCircuit::PortSettings& port) {

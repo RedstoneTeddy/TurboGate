@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "instances.hpp"
+#include "keypad.hpp"
 #include "pins.hpp"
 #include "sorting.hpp"
 #include "validation.hpp"
@@ -94,6 +95,24 @@ namespace {
         hints.push_back(Problem{level, message, module.id, ids.front(), 0, {ids.begin() + 1, ids.end()}});
     }
 
+    // Two keys with the same code still work, but the circuit can not tell them apart
+    void Add_keypad_hint(std::vector<Problem>& hints, const dCircuit::Module& module, const Component& keypad, const dCircuit::KeypadSettings& settings) {
+        const std::vector<std::string> labels = circuit::Get_key_labels(settings);
+        const std::vector<std::optional<std::uint64_t>> codes = circuit::Get_key_codes(settings);
+        std::map<std::uint64_t, std::size_t> first_keys; // Code -> the first key with it
+        for (std::size_t i = 0; i < codes.size(); i++) {
+            if (!codes[i]) {
+                continue;
+            }
+            const auto [first, is_new] = first_keys.try_emplace(*codes[i], i);
+            if (!is_new) {
+                const std::string message = "The keys \"" + labels[first->second] + "\" and \"" + labels[i] + "\" send the same code " + std::to_string(*codes[i]);
+                Add_hint(hints, module, ProblemLevel::WARNING, message, {keypad.id});
+                return; // One is enough, the user sees the others after changing this one
+            }
+        }
+    }
+
     // For a component without any wire at its outputs
     void Add_unused_hint(std::vector<Problem>& hints, const dCircuit::Project& project, const dCircuit::Module& module, const Component& component) {
         const std::vector<dCircuit::PinInfo> pins = circuit::Get_pins(project, component);
@@ -151,6 +170,9 @@ namespace circuit {
                 continue;
             }
             boxes.push_back(Box{component->id, component->pos, component->pos + Get_rotated_size(project, *component)});
+            if (const auto* keypad = std::get_if<dCircuit::KeypadSettings>(&component->settings)) {
+                Add_keypad_hint(hints, module, *component, *keypad);
+            }
             if (component->type == ComponentType::ROM && std::get<dCircuit::MemorySettings>(component->settings).file_path.empty()) {
                 Add_hint(hints, module, ProblemLevel::WARNING, "This ROM has no file, so it is always 0", {component->id});
             }

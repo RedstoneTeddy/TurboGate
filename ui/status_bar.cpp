@@ -32,7 +32,7 @@ namespace {
         return "Drag from a pin or a wire: new wire    Right mouse button: move    Mouse wheel: zoom    F: show everything";
     }
 
-    void Draw_simulation_status(const sim::Simulation& simulation, const ui::SimulationControls& controls) {
+    void Draw_simulation_status(const sim::Simulation& simulation, const ui::SimulationControls& controls, bool is_keyboard_captured) {
         const bool is_running = simulation.Get_state() == dSim::RunState::RUNNING;
         ImGui::Text("%s", is_running ? "Running" : "Paused");
         ImGui::Separator();
@@ -40,6 +40,11 @@ namespace {
         ImGui::Separator();
         if (is_running) {
             ImGui::Text("%s ticks/s", ui::Format_number(static_cast<std::uint64_t>(simulation.Get_measured_speed() + 0.5)).c_str());
+            ImGui::Separator();
+        }
+        if (is_keyboard_captured) {
+            ImGui::TextColored(ui::READY_TEXT_COLOR, "Keyboard: keypads");
+            ImGui::SetItemTooltip("The keyboard presses the keys of keypads with \"Use the keyboard\". Click outside the canvas to stop it");
             ImGui::Separator();
         }
         if (controls.Is_just_ready()) { // Like a receipt for the click on "Run"
@@ -67,7 +72,7 @@ namespace {
 namespace ui {
 
     void Draw_status_bar(const CanvasTab* tab, const editor::ModuleEditor* module_editor, const sim::Simulation& simulation,
-                         const SimulationControls& controls, const StatusMessage& message) {
+                         const SimulationControls& controls, const StatusMessage& message, bool is_keyboard_captured) {
         const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
         if (ImGui::BeginViewportSideBar("##status_bar", ImGui::GetMainViewport(), ImGuiDir_Down, ImGui::GetFrameHeight(), flags) && ImGui::BeginMenuBar()) {
             ImGui::Text("%.0f fps", ImGui::GetIO().Framerate);
@@ -81,7 +86,7 @@ namespace ui {
                 ImGui::Separator();
             }
             if (simulation.Is_active()) {
-                Draw_simulation_status(simulation, controls);
+                Draw_simulation_status(simulation, controls, is_keyboard_captured);
             } else {
                 Draw_editor_status(module_editor, controls);
             }

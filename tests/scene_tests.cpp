@@ -527,7 +527,7 @@ namespace {
         screen.type = ComponentType::SCREEN;
         screen.settings = dCircuit::ScreenSettings{7, 6, ScreenColor::BLACK_WHITE, 20}; // 128 x 64 pixels
         Check("The box", circuit::Get_size(project, screen) == dCircuit::GridPos{24, 12});
-        render::ScreenArea area = render::Get_screen_area(project, screen);
+        render::CanvasArea area = render::Get_screen_area(project, screen);
         Check("The picture is right of the pins", area.pos == glm::vec2(3, 1) && area.size == glm::vec2(20, 10));
         screen.rotation = Rotation::down; // The pins are above it now
         area = render::Get_screen_area(project, screen);
@@ -544,6 +544,31 @@ namespace {
         Check("Grayscale", is_color(ScreenColor::GRAYSCALE, 100, {100, 100, 100}));
         Check("Simple color", is_color(ScreenColor::SIMPLE_COLOR, 0xF80, {255, 136, 0}) && is_color(ScreenColor::SIMPLE_COLOR, 0xFFF, {255, 255, 255}));
         Check("True color", is_color(ScreenColor::TRUE_COLOR, 0x123456, {0x12, 0x34, 0x56}));
+    }
+
+    // Every key with its label, also when the keypad is turned
+    void Test_keypad() {
+        Bench bench;
+        dCircuit::KeypadSettings settings;
+        settings.keys = "1 2 3\nEnter";
+        const ComponentId keypad = Add_component(bench.main, ComponentType::KEYPAD, {0, 0}, settings, "Input");
+        Get_drawn_texts().clear();
+        bench.Build();
+        for (const std::string text : {"1", "2", "3", "Enter", "read", "code", "valid", "Input"}) {
+            Check("It draws \"" + text + "\"", Find_text(text) != nullptr);
+        }
+        Check("A long label fits on its key", Find_text("Enter")->max_width < static_cast<float>(settings.key_size));
+
+        const std::vector<render::CanvasArea> keys = render::Get_key_areas(bench.main.components.at(keypad));
+        Check_equal("One area per key", keys.size(), 4);
+        Check("The label is on its key", keys[3].Contains(Find_text("Enter")->pos) && !keys[0].Contains(Find_text("Enter")->pos));
+
+        bench.main.components.at(keypad).rotation = Rotation::down;
+        Get_drawn_texts().clear();
+        bench.Build();
+        const std::vector<render::CanvasArea> turned = render::Get_key_areas(bench.main.components.at(keypad));
+        Check("Turned: the label is still on its key", turned[0].Contains(Find_text("1")->pos) && Find_text("1")->rotation == Rotation::down);
+        Check("Turned: the rows go from right to left", turned[0].pos.x > turned[3].pos.x);
     }
 
     // Switches, lamps and displays while the simulation runs
@@ -612,6 +637,7 @@ std::vector<Test> Get_scene_tests() {
         {"Drawing: free places for labels", Test_label_places},
         {"Drawing: the picture of a screen", Test_screen_picture},
         {"Drawing: comments", Test_comments},
+        {"Drawing: keypads", Test_keypad},
         {"Drawing: groups", Test_groups},
         {"Drawing: while dragging", Test_moving_scene},
         {"Drawing: while the simulation runs", Test_live}

@@ -20,7 +20,7 @@ namespace ui {
 
         // Call these once per frame, in this order
         bool Update(bool has_open_tab); // Returns true if a start has just finished, no matter if it worked
-        bool Handle_shortcuts();        // Returns true if one was pressed
+        bool Handle_shortcuts(bool can_use_escape); // Returns true if one was pressed. Escape can belong to a keypad
         void Draw_toolbar();            // Into the menu bar
         void Do_requested_action();
         void Draw_start_progress();

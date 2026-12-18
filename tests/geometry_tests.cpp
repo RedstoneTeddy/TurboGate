@@ -588,7 +588,7 @@ namespace {
 
         for (int i = 0; i < static_cast<int>(ComponentType::COUNT); i++) {
             const ComponentType type = static_cast<ComponentType>(i);
-            const bool stays = type == ComponentType::SWITCH || type == ComponentType::BUTTON || type == ComponentType::LAMP
+            const bool stays = type == ComponentType::SWITCH || type == ComponentType::BUTTON || type == ComponentType::KEYPAD || type == ComponentType::LAMP
                 || type == ComponentType::NUMBER_DISPLAY || type == ComponentType::SCREEN || dCircuit::Is_module_pin(type);
             Check("What can be moved: " + std::string(dCircuit::component_type_names[static_cast<std::size_t>(i)]), editor::Can_extract(type) == !stays);
         }

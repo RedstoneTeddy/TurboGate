@@ -194,6 +194,15 @@ namespace sim {
         return this->Finish_node(node, 1, inputs);
     }
 
+    Signal CircuitBuilder::Add_keypad(int code_bits, const std::vector<Signal>& inputs) {
+        if (code_bits < 1 || code_bits >= dSim::MAX_BIT_WIDTH) {
+            throw std::invalid_argument("Invalid number of code bits for a keypad: " + std::to_string(code_bits));
+        }
+        const dSim::NodeIndex node = this->Add_node(dSim::NodeKind::KEYPAD, false, code_bits + 1, 0);
+        this->circuit.keypads.push_back(dSim::Keypad{node, code_bits});
+        return this->Finish_node(node, code_bits + 1, inputs);
+    }
+
     Signal CircuitBuilder::Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words) {
         if (address_bits < 1 || address_bits > dSim::MAX_ADDRESS_BITS) {
             throw std::invalid_argument("Invalid number of address bits: " + std::to_string(address_bits));
@@ -234,7 +243,7 @@ namespace sim {
         const dSim::NodeIndex node = output.parts.at(0).node;
         const dSim::NodeKind kind = this->circuit.nodes[node].kind;
         if (output.parts.size() != 1 || kind == dSim::NodeKind::SOURCE) {
-            throw std::invalid_argument("Connect: this is not the output of a gate, delay, meter, screen or memory");
+            throw std::invalid_argument("Connect: this is not the output of a gate, delay, meter, screen, keypad or memory");
         }
 
         // Which width does every input need?
@@ -250,6 +259,8 @@ namespace sim {
         } else if (kind == dSim::NodeKind::SCREEN) {
             const auto screen = std::find_if(this->circuit.screens.begin(), this->circuit.screens.end(), [node](const dSim::Screen& other) { return other.node == node; });
             widths = {screen->x_bits, screen->y_bits, screen->color_bits, 1, 1};
+        } else if (kind == dSim::NodeKind::KEYPAD) {
+            widths = {1}; // read
         } else if (kind == dSim::NodeKind::DELAY || kind == dSim::NodeKind::METER) {
             widths = {output.Get_width()};
         }
@@ -290,6 +301,9 @@ namespace sim {
                         readers.push_back(dSim::Reader{read_bits, static_cast<dSim::NodeIndex>(i)});
                     }
                 }
+            }
+            if (node.kind == dSim::NodeKind::KEYPAD) { // It reads itself: after every change, it is evaluated again in the next tick
+                node_readers[i].push_back(dSim::Reader{node.output_mask, static_cast<dSim::NodeIndex>(i)});
             }
             const std::size_t input_count = result.inputs.size() - node.first_input;
             if (input_count > std::numeric_limits<std::uint16_t>::max()) {

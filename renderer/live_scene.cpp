@@ -59,6 +59,10 @@ namespace {
                 Add_circle(scene, middle, is_on ? 0.5f : 0.6f, is_on ? HIGH_COLOR : OFF_KNOB_COLOR); // Smaller = pressed
                 break;
             case ComponentType::LAMP:
+                if (const auto* lamp = std::get_if<dCircuit::InteractionSettings>(&live.component->settings); lamp != nullptr && lamp->is_color) {
+                    add_background(render::Get_lamp_color(live.value), small_side * 0.5f - SPACE);
+                    break;
+                }
                 add_background(is_on ? LAMP_ON_COLOR : LAMP_OFF_COLOR, small_side * 0.5f - SPACE);
                 if (is_bus) {
                     add_text(number, render::TEXT_COLOR);
@@ -95,6 +99,11 @@ namespace render {
         return has_blue_low ? BUS_COLOR : WIRE_COLOR; // The same as without the simulation
     }
 
+    Color Get_lamp_color(std::uint64_t value) {
+        const auto channel = [value](int shift) { return static_cast<std::uint8_t>(((value >> shift) & 0xF) * 17); }; // 0xF -> 255
+        return Color{channel(8), channel(4), channel(0)};
+    }
+
     bool Is_live(ComponentType type) {
         switch (type) {
             case ComponentType::SWITCH:
@@ -106,6 +115,12 @@ namespace render {
             case ComponentType::MODULE_OUTPUT: return true;
             default: return false;
         }
+    }
+
+    void Add_pressed_key(CanvasScene& scene, const glm::vec2& pos, const glm::vec2& size) {
+        Color color = HIGH_COLOR;
+        color.a = 110; // The label of the key stays visible
+        scene.shapes.push_back(ShapeInstance{pos + 0.15f, size - 0.3f, 0.3f, 0.0f, color, color});
     }
 
     CanvasScene Build_live_scene(const std::vector<LiveComponent>& components, const Font& font) {

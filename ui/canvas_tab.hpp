@@ -27,6 +27,7 @@ namespace ui {
         // Use this one instead of Draw to cover everything below the menu
         void Draw_full_window(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid);
         void Show_instance(const sim::Simulation& simulation, sim::InstanceIndex instance) { this->live_view.Show_instance(simulation, instance); }
+        void Show_pressed_keys(const std::vector<PressedKey>& keys) { this->live_view.Show_pressed_keys(keys); }
         void Fit_to_view() { this->keep_fitted = true; }                  // Show the whole circuit
         void Focus() { this->focus_next_frame = true; }                   // Bring this tab to the front
         void Show_selection() { this->show_selection_next_frame = true; } // Move the camera to what is selected

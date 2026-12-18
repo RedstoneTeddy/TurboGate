@@ -11,6 +11,7 @@
 #include "../renderer/canvas_renderer.hpp"
 #include "../simulation/simulation.hpp"
 #include "canvas_tab.hpp"
+#include "keyboard_capture.hpp"
 #include "memory_files.hpp"
 #include "memory_panel.hpp"
 #include "meters_panel.hpp"
@@ -60,6 +61,8 @@ namespace ui {
         void Draw_tabs();
         void Draw_settings_window();
         void Draw_popups();
+        void Draw_breakpoint_popup(); // When a lamp with "pause when on" has paused the simulation
+        void Show_lamp(const sim::Breakpoint& breakpoint);
         void Show_file_dialogs();
 
         CanvasTab* Get_current_tab();                // The last one that was used, or nullptr
@@ -92,6 +95,7 @@ namespace ui {
         MemoryPanel memories;
         MetersPanel meters;
         SearchPopup search_popup;
+        KeyboardCapture keyboard;
 
         std::vector<std::unique_ptr<CanvasTab>> tabs;
         dCircuit::ModuleId current_module = 0;
@@ -101,5 +105,7 @@ namespace ui {
 
         std::string library_search;
         bool show_settings = false;
+        std::uint64_t seen_breakpoint_hits = 0;
+        bool open_breakpoint_popup = false;
     };
 }

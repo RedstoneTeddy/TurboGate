@@ -10,6 +10,7 @@
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h" // To select the text of a new comment
 
+#include "../circuit/keypad.hpp"
 #include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
 #include "../editor/actions.hpp"
@@ -26,6 +27,11 @@ namespace {
     // This needs (!) to line up with dCircuit::ScreenColor
     constexpr std::array<const char*, std::to_underlying(dCircuit::ScreenColor::COUNT)> screen_color_texts = {
         "Black and white (1 bit)", "Grayscale (8 bits)", "Simple color (12 bits)", "True color (24 bits)"
+    };
+
+    // This needs (!) to line up with dCircuit::KeyCodes
+    constexpr std::array<const char*, std::to_underlying(dCircuit::KeyCodes::COUNT)> key_codes_texts = {
+        "Position", "ASCII", "Own values"
     };
 
     const char* const EQUAL_PARTS_POPUP = "equal_parts";
@@ -198,7 +204,10 @@ namespace ui {
         } else if (auto* memory = std::get_if<dCircuit::MemorySettings>(&this->component.settings)) {
             has_changed |= this->Draw_memory(*memory, document.Get_folder());
         } else if (auto* interaction = std::get_if<dCircuit::InteractionSettings>(&this->component.settings)) {
-            if (this->component.type != ComponentType::BUTTON) { // A button is always only on or off
+            if (this->component.type == ComponentType::LAMP) {
+                has_changed |= Draw_lamp(*interaction);
+            }
+            if (this->component.type != ComponentType::BUTTON && !interaction->is_color) { // A button is always only on or off
                 has_changed |= Number_row("Bit width", interaction->bit_width);
                 if (this->component.type == ComponentType::SWITCH) {
                     ImGui::SetItemTooltip("1 = a normal switch, on or off.\nMore = a number for a wide cable. Click on it in the simulation to type the number.");
@@ -206,6 +215,8 @@ namespace ui {
             }
         } else if (auto* screen = std::get_if<dCircuit::ScreenSettings>(&this->component.settings)) {
             has_changed |= this->Draw_screen(*screen);
+        } else if (auto* keypad = std::get_if<dCircuit::KeypadSettings>(&this->component.settings)) {
+            has_changed |= this->Draw_keypad(*keypad);
         } else if (auto* port = std::get_if<dCircuit::PortSettings>(&this->component.settings)) {
             has_changed |= Number_row("Bit width", port->bit_width);
         } else if (auto* group = std::get_if<dCircuit::GroupSettings>(&this->component.settings)) {
@@ -222,6 +233,29 @@ namespace ui {
             const auto module = document.Get_project().modules.find(settings->module_id);
             Text_row("Module", module == document.Get_project().modules.end() ? "does not exist anymore" : module->second.name);
         }
+        return has_changed;
+    }
+
+    // LAMP: on or off, or a color. And maybe a breakpoint
+    bool PropertiesPanel::Draw_lamp(dCircuit::InteractionSettings& lamp) {
+        bool has_changed = false;
+        Begin_row("Shows");
+        const std::array<const char*, 2> kinds = {"On or off", "Color 0xRGB"};
+        if (ImGui::BeginCombo("##kind", kinds[lamp.is_color ? 1 : 0])) {
+            for (std::size_t i = 0; i < kinds.size(); i++) {
+                if (ImGui::Selectable(kinds[i], (i == 1) == lamp.is_color)) {
+                    lamp.is_color = i == 1;
+                    lamp.bit_width = lamp.is_color ? dCircuit::COLOR_LAMP_BITS : 1;
+                    has_changed = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("On or off: yellow when the value is not 0.\nColor: 12 bits 0xRGB, 4 bits each for red, green and blue. 0xF00 = red, 0xFFF = white");
+        Begin_row("Breakpoint");
+        has_changed |= ImGui::Checkbox("Pause when on", &lamp.pauses);
+        ImGui::SetItemTooltip("The simulation pauses in the tick in which this lamp turns on (its value is no longer 0).\n"
+                              "Run again to continue. This works in every module, also inside other modules.");
         return has_changed;
     }
 
@@ -316,6 +350,78 @@ namespace ui {
         ImGui::SetItemTooltip("Black and white: 0 = black, 1 = white\nGrayscale: 0 = black, 255 = white\nSimple color: 0xRGB\nTrue color: 0xRRGGBB");
         has_changed |= Number_row("Size", screen.size);
         ImGui::SetItemTooltip("How big the picture is on the canvas: the length of its longer side, in small squares of the grid");
+        return has_changed;
+    }
+
+    bool PropertiesPanel::Draw_keypad(dCircuit::KeypadSettings& keypad) const {
+        bool has_changed = false;
+        // A combo instead of buttons, so it also fits into a narrow panel
+        Begin_row("Preset");
+        if (ImGui::BeginCombo("##preset", "Load a preset")) {
+            for (const circuit::KeypadPreset& preset : circuit::KEYPAD_PRESETS) {
+                if (ImGui::Selectable(preset.name)) {
+                    keypad.keys = preset.keys;
+                    circuit::Change_key_codes(keypad, preset.codes);
+                    has_changed = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Replaces the keys and their codes");
+
+        Begin_row("Keys");
+        Input_text_lines("##keys", keypad.keys, ImVec2(-1.0f, ImGui::GetTextLineHeight() * 5.0f + ImGui::GetStyle().FramePadding.y * 2.0f));
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            circuit::Fit_key_values(keypad);
+            has_changed = true;
+        }
+        ImGui::SetItemTooltip("One line for every row of keys. The keys are separated by spaces, for example: 7 8 9 /");
+
+        Begin_row("Codes");
+        if (ImGui::BeginCombo("##codes", key_codes_texts[std::to_underlying(keypad.codes)])) {
+            for (std::size_t i = 0; i < key_codes_texts.size(); i++) {
+                if (ImGui::Selectable(key_codes_texts[i], i == std::to_underlying(keypad.codes))) {
+                    circuit::Change_key_codes(keypad, static_cast<dCircuit::KeyCodes>(i));
+                    has_changed = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("What a key sends:\nPosition: 0, 1, 2... row by row from the top left\nASCII: the code of its letter, 7 = 55, A = 65. Also Space, Enter, Back, Tab, Esc and Del.\nShift, Up, Down, Left and Right get 128 and up\nOwn values: a number for every key");
+        has_changed |= Number_row("Key size", keypad.key_size);
+        Begin_row("Keyboard");
+        has_changed |= ImGui::Checkbox("Use the keyboard", &keypad.use_keyboard);
+        ImGui::SetItemTooltip("While the simulation runs and the canvas has the focus, the real keyboard presses these keys:\n"
+                              "letters, numbers and signs, and Space, Enter, Back, Tab, Esc, Del, Shift, Up, Down, Left and Right.\n"
+                              "Keys like \"Start\" can only be clicked. This works in every module, also inside other modules.");
+
+        const bool is_valid = circuit::Check_settings(this->component).empty(); // Not while the user is typing nonsense
+        Text_row("Outputs", is_valid ? std::format("code: {}, valid: 1 bit", Format_count(static_cast<std::size_t>(circuit::Get_code_bits(keypad)), "bit")) : "-");
+        if (is_valid) {
+            has_changed |= this->Draw_key_codes(keypad);
+        }
+        return has_changed;
+    }
+
+    // Own values can be changed, the other ones are only shown
+    bool PropertiesPanel::Draw_key_codes(dCircuit::KeypadSettings& keypad) const {
+        Begin_row("");
+        if (!ImGui::TreeNode("Code of every key")) {
+            return false;
+        }
+        bool has_changed = false;
+        const std::vector<std::string> labels = circuit::Get_key_labels(keypad);
+        const std::vector<std::optional<std::uint64_t>> codes = circuit::Get_key_codes(keypad);
+        for (std::size_t i = 0; i < labels.size(); i++) {
+            ImGui::PushID(static_cast<int>(i)); // Two keys can have the same label
+            if (keypad.codes == dCircuit::KeyCodes::OWN) {
+                has_changed |= Number_row(labels[i].c_str(), keypad.values[i]);
+            } else {
+                Text_row(labels[i].c_str(), std::to_string(codes[i].value_or(0)));
+            }
+            ImGui::PopID();
+        }
+        ImGui::TreePop();
         return has_changed;
     }
 

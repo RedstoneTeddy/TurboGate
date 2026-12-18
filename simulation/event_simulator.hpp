@@ -20,6 +20,7 @@ namespace sim {
         void Load(dSim::CompiledCircuit new_circuit) override;
         void Run_ticks(std::uint64_t count) override;
         void Set_source(dSim::NodeIndex node, std::uint64_t value) override;
+        void Press_key(dSim::NodeIndex node, std::uint64_t code) override;
 
         std::span<const std::uint64_t> Get_values() const override { return this->values; }
         const dSim::MemoryBlock& Get_memory(dSim::NodeIndex node) const override;
@@ -48,16 +49,19 @@ namespace sim {
         void Run_one_tick();
         void Handle_events(); // Clocks and delays whose time has come
         void Flip_clocks();
-        std::uint64_t Evaluate_special(dSim::NodeIndex node); // MEMORY, DELAY, METER and SCREEN
+        std::uint64_t Evaluate_special(dSim::NodeIndex node); // MEMORY, DELAY, METER, SCREEN and KEYPAD
         std::uint64_t Evaluate_memory(dSim::NodeIndex node, bool allow_write);
         void Draw_on_screen(dSim::NodeIndex node);
+        std::uint64_t Read_keypad(dSim::NodeIndex node);
+        void Make_dirty(dSim::NodeIndex node); // Evaluates it in the next tick
         void Set_value(dSim::NodeIndex node, std::uint64_t value); // Also puts the readers in the dirty list
 
         dSim::CompiledCircuit circuit;
         std::vector<std::uint64_t> values;       // One per node
-        std::vector<std::uint32_t> special_index; // One per node. MEMORY: index in circuit.memories, DELAY: index in circuit.delays, METER: index in meters, SCREEN: index in screens
+        std::vector<std::uint32_t> special_index; // One per node. MEMORY: index in circuit.memories, DELAY: index in circuit.delays, METER: index in meters, SCREEN: index in screens, KEYPAD: index in keypad_buffers
         std::vector<MeterRecording> meters;
         std::vector<dSim::ScreenImage> screens;
+        std::vector<std::uint64_t> keypad_buffers; // The key that was pressed and not read yet, in the same form as the output. 0 = none
 
         // The dirty list: nodes which have to be evaluated in the next tick
         std::vector<dSim::NodeIndex> dirty_nodes; // Always has space for all nodes

@@ -7,6 +7,7 @@
 #include "imgui/imgui.h"
 
 #include "../circuit/instances.hpp"
+#include "../circuit/keypad.hpp"
 #include "../editor/geometry.hpp"
 #include "widgets.hpp"
 
@@ -150,6 +151,9 @@ namespace ui {
         if (this->held_button && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             this->Release_button(simulation);
         }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            this->held_key.reset();
+        }
         if (!this->instance || !is_hovered) {
             return;
         }
@@ -171,6 +175,8 @@ namespace ui {
             if (is_active && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                 this->double_clicked_memory = id;
             }
+        } else if (const auto node = simulation.Get_keypad_node(*this->instance, component)) {
+            this->Handle_keypad(simulation, component, *node, mouse, is_active);
         } else if (const auto node = simulation.Get_source(*this->instance, component)) {
             this->can_click = true;
             if (!is_active || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
@@ -190,6 +196,25 @@ namespace ui {
                 this->value_error.clear();
             }
         }
+    }
+
+    // A click puts the code of the key into the buffer. The keypad does not care how long the key is held.
+    void LiveView::Handle_keypad(sim::Simulation& simulation, const dCircuit::Component& keypad, dSim::NodeIndex node, const dEditor::Point& mouse, bool is_active) {
+        const glm::vec2 point(mouse.x, mouse.y);
+        const std::vector<render::CanvasArea> keys = render::Get_key_areas(keypad);
+        const auto key = std::find_if(keys.begin(), keys.end(), [&point](const render::CanvasArea& area) { return area.Contains(point); });
+        if (key == keys.end()) {
+            return; // Between the keys
+        }
+        this->can_click = true;
+        if (!is_active || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            return;
+        }
+        const auto codes = circuit::Get_key_codes(std::get<dCircuit::KeypadSettings>(keypad.settings));
+        if (const auto code = codes.at(static_cast<std::size_t>(key - keys.begin()))) { // Always there, otherwise the simulation would not run
+            simulation.Press_key(node, *code);
+        }
+        this->held_key = *key;
     }
 
     void LiveView::Release_button(sim::Simulation& simulation) {
@@ -263,7 +288,7 @@ namespace ui {
                     const render::LiveComponent live = {&component, render::To_vec2(shape.min), render::To_vec2(shape.max - shape.min), 0, pin->bit_width};
                     this->items.push_back(LiveItem{live, simulation.Get_signal(*this->instance, *pin)});
                 } else if (const auto* screen = std::get_if<dCircuit::ScreenSettings>(&component.settings)) {
-                    const render::ScreenArea area = render::Get_screen_area(project, component);
+                    const render::CanvasArea area = render::Get_screen_area(project, component);
                     this->screens.push_back(LiveScreen{&component, area, std::make_unique<render::ScreenTexture>(area, component.rotation, screen->color)});
                 }
             }
@@ -297,7 +322,24 @@ namespace ui {
                 visible_components.push_back(component);
             }
         }
-        this->items_mesh.Upload(render::Build_live_scene(visible_components, renderer.Get_font()));
+        render::CanvasScene live_scene = render::Build_live_scene(visible_components, renderer.Get_font());
+        if (this->held_key) {
+            render::Add_pressed_key(live_scene, this->held_key->pos, this->held_key->size);
+        }
+        for (const PressedKey& pressed : this->keyboard_keys) {
+            if (pressed.instance != this->instance || this->module == nullptr) {
+                continue; // In another instance, or in another module
+            }
+            const auto keypad = this->module->components.find(pressed.keypad);
+            if (keypad == this->module->components.end()) {
+                continue;
+            }
+            const std::vector<render::CanvasArea> keys = render::Get_key_areas(keypad->second);
+            if (pressed.key < keys.size() && is_visible(keys[pressed.key].pos, keys[pressed.key].size)) {
+                render::Add_pressed_key(live_scene, keys[pressed.key].pos, keys[pressed.key].size);
+            }
+        }
+        this->items_mesh.Upload(live_scene);
         renderer.Draw_mesh(this->items_mesh, camera, target);
 
         for (const LiveScreen& screen : this->screens) {

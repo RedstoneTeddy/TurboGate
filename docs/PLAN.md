@@ -122,6 +122,7 @@ namespace dCircuit {
         // Things to interact with
         SWITCH,
         BUTTON,
+        KEYPAD, // Many keys. A click puts the code of the key into a buffer, which the circuit reads
         LAMP,
         NUMBER_DISPLAY,
         METER, // Records when its input changes, to look at it later
@@ -187,6 +188,16 @@ A component has common fields plus settings that depend on its type. The setting
 
     struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY
         int bit_width = 1;
+        bool is_color = false; // Only LAMP: shows 0xRGB, then it has 12 bits
+        bool pauses = false;   // Only LAMP: a breakpoint
+    };
+
+    struct KeypadSettings {
+        std::string keys = "0 1 2 3\n4 5 6 7\n8 9 A B\nC D E F"; // One line per row, the keys are separated by spaces
+        KeyCodes codes = KeyCodes::POSITION; // POSITION, ASCII or OWN
+        std::vector<std::uint64_t> values;   // Only for OWN: one per key
+        int key_size = 2;                    // Grid units
+        bool use_keyboard = false;           // The real keyboard presses the keys
     };
 
     struct ScreenSettings {
@@ -431,6 +442,25 @@ x[x_bits]  y[y_bits]  color[color_bits]  set  fill
 - At the start of the simulation all pixels are 0 (black).
 - The window gets a copy of the picture, but only if it is different from the last one. `renderer/screen_texture` puts it into a texture, and it is drawn like a sprite.
 
+A **Keypad** is many buttons in one component, for a num pad or a keyboard:
+
+```
+read   ->   code[code_bits]  valid
+```
+
+- **Keys:** the user writes them as text, one line per row and separated by spaces (`7 8 9 /`). Short rows are in the middle. At most 256 keys.
+- **Codes:** what a key sends. *Position* = 0, 1, 2... row by row from the top left. *ASCII* = the code of its letter (`7` = 55, `A` = 65), and the names `Space`, `Enter`, `Back`, `Tab`, `Esc` and `Del`. ASCII has no codes for `Left`, `Up`, `Right`, `Down` and `Shift`, so they get 128 to 132. *Own* = a number for every key. ASCII has at least 7 bits (8 with Shift or an arrow), the others as many as the biggest code needs.
+- **Presets:** Num Pad (ASCII), Hex Keypad (position = its value) and Keyboard (ASCII, with Shift and the arrows, so 8 bits). Its rows have 11 and 13 keys, because short rows are centered: then the columns stay in line and `Up` is above `Down`.
+- **Buffer:** a click on a key puts its code into a buffer for one key. A newer key replaces an older one that was not read yet.
+- **Reading:** like `write_enable` of the RAM, it happens in every tick in which `read` is 1. Then the buffer goes to the outputs and is emptied, so a key is on the outputs for exactly one tick. `valid` = 1 means there was a key, `valid` = 0 and `code` = 0 means the buffer was empty. When `read` is 0, both outputs are 0.
+- **In the simulator** it is a node with the bits `code` and `valid` above them. It reads its own output, so it is evaluated again in the tick after every change, and the outputs go back to 0.
+- **The real keyboard** (`ui/keyboard_capture`): with "Use the keyboard", the keyboard presses the keys while the simulation is active and the canvas (or the full window) has the focus. The status bar then shows "Keyboard: keypads".
+  - Letters, numbers and signs come from the typed text, so they follow the layout of the keyboard (`$` on a German keyboard too). `a` also presses a key `A`, if there is no key `a`.
+  - Space, Enter, Back, Tab, Esc, Del, Shift and the arrows come from the keys themselves. They repeat while held down. With Ctrl or Alt they are shortcuts, not keys.
+  - It works for every keypad with the option, in every instance of its module, also when another module is visible. If several keypads have the key, all of them get it. The key looks pressed for a moment.
+  - A key without a real one ("Start", "Exit") is only clicked with the mouse.
+  - A keypad with the key `F` or `Esc` takes it away from the shortcuts "show everything" and "leave the full window" (F11 still works).
+
 ### 5.5 Start state
 
 If everything starts at 0, a latch made of two NOR gates blinks forever, because both gates switch at exactly the same time. So before tick 0 there is a **settle phase**: gates are evaluated one after the other, and each result is visible immediately. One NOR gate is then first, like in real hardware, and the latch settles.
@@ -517,6 +547,13 @@ A Meter is connected to a cable and records every change of the signal with its 
 - **Memory:** every meter keeps its newest 1 000 000 changes (16 MB), and all together not more than 16 000 000.
 - **Window:** it only asks for the visible rows and ticks. Changes that are closer together than one pixel are sent as one block.
 - After stopping, the recordings stay until the next start. They are not saved in the project.
+
+### 5.11 Lamps: colors and breakpoints
+
+- **Color lamp:** "Shows: Color 0xRGB" gives the lamp 12 bits, 4 per color (`0xF00` = red, `0xFFF` = white, `0` = black). Each channel is multiplied by 17, so `0xF` = 255. In the editor it says "RGB".
+- **Breakpoint:** "Pause when on" (a red dot on the lamp). The simulation thread pauses itself right after the tick in which the value of the lamp changes from 0 to something else. That is exact, also in the middle of a batch or a long step. A lamp that stays on does not pause again: only the next time it turns on.
+- **How:** at the start, `sim::Simulation` collects the signals of all breakpoint lamps in every instance and gives them to the `SimulationThread`. Without breakpoints it runs the ticks in batches as before. With breakpoints it runs tick by tick and checks them, which is a bit slower.
+- **Window:** the snapshot counts the hits. When the number grows, the state becomes PAUSED and a popup says which lamp in which module and in which tick. "Show the lamp" opens that instance and moves the camera to it. Run (F5) continues.
 
 
 ## 6. Threads
@@ -727,7 +764,7 @@ MyComputer/
         program.bin       content of ROM and RAM
 ```
 
-- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 6 added screens, version 5 comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
+- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 7 added keypads, version 6 screens, version 5 comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
 - **Settings** of the program (V-Sync, frame limit, grid, saving automatically) are in `settings.json` next to the program, because they do not belong to a project.
 - **File dialogs** (`engine/file_dialog`): the normal one of Windows, and `zenity` or `kdialog` on Linux. If none of them is installed, you type the path.
 - **Saving is safe:** a new file is written first and then replaces the old one, so a crash never destroys your project.
@@ -746,7 +783,7 @@ Every milestone ends with something you can try out.
 | **4** (done) | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** (done) | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
 | **6** (done) | **Modules in the editor.** Module from selection, deleting modules, sorting pins. | You can build a 16-bit ALU from your own modules. |
-| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups, comments, search, screens. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
+| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups, comments, search, screens, keypads. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
 
 
 ## 11. Tests
@@ -761,6 +798,8 @@ Every milestone ends with something you can try out.
 | `file_tests` | Random projects survive saving and loading, broken files give a message and never a crash, file names for Windows, the examples |
 | `geometry_tests` | Finding, moving, rotating and copying without a mouse, free ways for wires |
 | `editor_tests`, `module_editor_tests` | Building circuits with the mouse, undo, cancelling, selection |
+| `lamp_tests` | Color lamps and breakpoints: rules, colors, saving, pausing exactly in the right tick, also in a long step |
+| `keypad_tests` | Keypads: keys and their codes, layout, problems, saving, the one tick of reading, keypads inside modules, which ones use the keyboard |
 | `own_module_tests` | Making, deleting and changing modules, and a 16-bit ALU out of them. Also the search |
 | `document_tests` | Opening and saving, changes in several modules, random actions of a user |
 | `simulation_tests` | The simulation thread: run, pause, steps, speed, signal meters, tests of modules |

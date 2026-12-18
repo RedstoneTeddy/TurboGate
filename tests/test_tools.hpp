@@ -26,6 +26,8 @@ std::vector<Test> Get_module_editor_tests(); // See module_editor_tests.cpp
 std::vector<Test> Get_document_tests();      // See document_tests.cpp
 std::vector<Test> Get_simulation_tests();    // See simulation_tests.cpp
 std::vector<Test> Get_scene_tests();         // See scene_tests.cpp
+std::vector<Test> Get_keypad_tests();        // See keypad_tests.cpp
+std::vector<Test> Get_lamp_tests();          // See lamp_tests.cpp
 
 inline void Check(const std::string& what, bool is_true) {
     if (!is_true) {

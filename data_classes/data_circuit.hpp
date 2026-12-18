@@ -28,6 +28,10 @@ namespace dCircuit {
     const int MAX_GROUP_SIZE = 100000;
     const int MAX_SCREEN_BITS = 10; // For each direction, so up to 1024 x 1024 pixels
     const int MIN_SCREEN_SIZE = 2;  // Grid units
+    const int MAX_KEYS = 256;       // Of one keypad
+    const int MIN_KEY_SIZE = 2;     // Grid units
+    const int MAX_KEY_SIZE = 10;
+    const int COLOR_LAMP_BITS = 12; // 0xRGB, 4 bits per color
     const int MAX_SCREEN_SIZE = 1000;
 
     enum class ComponentType : std::uint8_t {
@@ -52,6 +56,7 @@ namespace dCircuit {
         // Things to interact with
         SWITCH,
         BUTTON,
+        KEYPAD, // Many keys. A click puts the code of the key into a buffer, which the circuit reads
         LAMP,
         NUMBER_DISPLAY,
         METER, // Records when its input changes, to look at it later
@@ -72,7 +77,7 @@ namespace dCircuit {
         "SPLITTER", "MERGER",
         "CONSTANT", "CLOCK",
         "RAM", "ROM",
-        "SWITCH", "BUTTON", "LAMP", "NUMBER_DISPLAY", "METER", "SCREEN",
+        "SWITCH", "BUTTON", "KEYPAD", "LAMP", "NUMBER_DISPLAY", "METER", "SCREEN",
         "MODULE_INPUT", "MODULE_OUTPUT", "MODULE",
         "GROUP", "COMMENT"
     };
@@ -105,6 +110,19 @@ namespace dCircuit {
         "black and white", "grayscale", "simple color", "true color"
     };
     constexpr std::array<int, std::to_underlying(ScreenColor::COUNT)> screen_color_bits = {1, 8, 12, 24};
+
+    // What a key of a keypad sends
+    enum class KeyCodes : std::uint8_t {
+        POSITION, // 0, 1, 2... row by row from the top left
+        ASCII,    // The code of its letter: "7" = 55, "A" = 65
+        OWN,      // A number for every key, chosen by the user
+        COUNT
+    };
+
+    // This needs (!) to line up with KeyCodes. The names are also used in the save files.
+    constexpr std::array<std::string_view, std::to_underlying(KeyCodes::COUNT)> key_codes_names = {
+        "position", "ascii", "own"
+    };
 
     enum class PinDirection : std::uint8_t {
         INPUT,
@@ -167,6 +185,8 @@ namespace dCircuit {
 
     struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY, METER
         int bit_width = 1; // Always 1 for a BUTTON. A SWITCH with more bits is a number that the user can type.
+        bool is_color = false; // Only for a LAMP: it shows the color 0xRGB, then it has COLOR_LAMP_BITS
+        bool pauses = false;   // Only for a LAMP: a breakpoint. The simulation pauses when it turns on
         bool operator==(const InteractionSettings& other) const = default;
     };
 
@@ -179,6 +199,15 @@ namespace dCircuit {
         int Get_height() const { return 1 << this->y_bits; }
         int Get_color_bits() const { return screen_color_bits[std::to_underlying(this->color)]; }
         bool operator==(const ScreenSettings& other) const = default;
+    };
+
+    struct KeypadSettings {
+        std::string keys = "0 1 2 3\n4 5 6 7\n8 9 A B\nC D E F"; // One line per row, the keys are separated by spaces
+        KeyCodes codes = KeyCodes::POSITION;
+        std::vector<std::uint64_t> values; // Only for KeyCodes::OWN: one per key, in the same order as the keys
+        int key_size = 2; // Grid units
+        bool use_keyboard = false; // The real keyboard presses the keys while the simulation is active
+        bool operator==(const KeypadSettings& other) const = default;
     };
 
     struct PortSettings { // MODULE_INPUT and MODULE_OUTPUT, the name is the label of the component
@@ -205,7 +234,7 @@ namespace dCircuit {
 
     using ComponentSettings = std::variant<
         GateSettings, CableSettings, ConstantSettings, ClockSettings,
-        MemorySettings, InteractionSettings, ScreenSettings, PortSettings, ModuleSettings, GroupSettings, CommentSettings
+        MemorySettings, InteractionSettings, ScreenSettings, KeypadSettings, PortSettings, ModuleSettings, GroupSettings, CommentSettings
     >;
 
     struct Component {

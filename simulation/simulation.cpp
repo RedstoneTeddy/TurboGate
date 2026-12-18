@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "../circuit/keypad.hpp"
+#include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
 
 using dCircuit::ComponentType;
@@ -82,7 +84,24 @@ namespace sim {
             this->meters = Find_meters(this->compiler.Get_project(), this->compiler.Get_instances());
         }
         this->Report_unsettled(finished->simulator->Get_unsettled_nodes());
-        this->thread = std::make_unique<SimulationThread>(std::move(finished->simulator));
+
+        // Lamps with "pause when on", in every instance
+        this->breakpoints.clear();
+        this->breakpoint_hits = 0;
+        this->last_breakpoint.reset();
+        std::vector<Signal> breakpoint_signals;
+        const dCircuit::Project& project = this->compiler.Get_project();
+        for (InstanceIndex instance = 0; instance < this->compiler.Get_instances().size(); instance++) {
+            const dCircuit::Module& module = project.modules.at(this->compiler.Get_instances()[instance].module_id);
+            for (const auto& [id, component] : module.components) {
+                const auto* lamp = std::get_if<dCircuit::InteractionSettings>(&component.settings);
+                if (component.type == ComponentType::LAMP && lamp != nullptr && lamp->pauses) {
+                    this->breakpoints.push_back({instance, id, 0});
+                    breakpoint_signals.push_back(this->compiler.Get_signal(instance, circuit::Get_pins(project, component).at(0)));
+                }
+            }
+        }
+        this->thread = std::make_unique<SimulationThread>(std::move(finished->simulator), std::move(breakpoint_signals));
         this->state = RunState::PAUSED;
         this->start_count++;
         this->values_revision++;
@@ -170,6 +189,14 @@ namespace sim {
         if (this->thread == nullptr || !this->thread->Take_snapshot(this->snapshot)) {
             return false;
         }
+        if (this->snapshot.breakpoint_hits != this->breakpoint_hits) { // The thread has paused by itself
+            this->breakpoint_hits = this->snapshot.breakpoint_hits;
+            this->last_breakpoint = this->breakpoints.at(this->snapshot.last_breakpoint);
+            this->last_breakpoint->tick = this->snapshot.tick;
+            if (this->state == RunState::RUNNING) {
+                this->state = RunState::PAUSED;
+            }
+        }
         this->values_revision++;
         return true;
     }
@@ -196,6 +223,38 @@ namespace sim {
     void Simulation::Set_source(dSim::NodeIndex node, std::uint64_t value, bool wait_for_tick) {
         this->source_values[node] = value;
         this->Send(dSim::CommandSetSource{node, value, wait_for_tick});
+    }
+
+
+
+    // Keypads
+    std::optional<dSim::NodeIndex> Simulation::Get_keypad_node(InstanceIndex instance, const dCircuit::Component& component) const {
+        return component.type == ComponentType::KEYPAD ? this->compiler.Get_node(instance, component.id) : std::nullopt;
+    }
+
+    void Simulation::Press_key(dSim::NodeIndex node, std::uint64_t code) {
+        this->Send(dSim::CommandPressKey{node, code});
+    }
+
+    std::vector<KeyboardKeypad> Simulation::Find_keyboard_keypads(const dCircuit::Project& project) const {
+        std::vector<KeyboardKeypad> found;
+        if (!this->Is_active()) {
+            return found;
+        }
+        for (const auto& [module_id, module] : project.modules) {
+            for (const auto& [component_id, component] : module.components) {
+                const auto* settings = std::get_if<dCircuit::KeypadSettings>(&component.settings);
+                if (settings == nullptr || !settings->use_keyboard) {
+                    continue;
+                }
+                for (const InstanceIndex instance : this->Find_instances(module_id)) {
+                    if (const auto node = this->Get_keypad_node(instance, component)) {
+                        found.push_back({instance, component_id, *node, circuit::Get_key_labels(*settings), circuit::Get_key_codes(*settings)});
+                    }
+                }
+            }
+        }
+        return found;
     }
 
 

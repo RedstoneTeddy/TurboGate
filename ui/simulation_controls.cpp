@@ -145,14 +145,14 @@ namespace ui {
         };
     }
 
-    bool SimulationControls::Handle_shortcuts() {
+    bool SimulationControls::Handle_shortcuts(bool can_use_escape) {
         if (ImGui::IsKeyPressed(ImGuiKey_F10, this->step_size == 1)) { // Keep it pressed to do many single steps
             this->Step();
         } else if (ImGui::IsKeyChordPressed(ImGuiKey_F5)) {
             this->Toggle_run();
         } else if (ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_F5)) {
             this->Stop();
-        } else if (ImGui::IsKeyChordPressed(ImGuiKey_F11) || (this->is_full_window && ImGui::IsKeyChordPressed(ImGuiKey_Escape))) {
+        } else if (ImGui::IsKeyChordPressed(ImGuiKey_F11) || (this->is_full_window && can_use_escape && ImGui::IsKeyChordPressed(ImGuiKey_Escape))) {
             this->Toggle_full_window();
         } else {
             return false;

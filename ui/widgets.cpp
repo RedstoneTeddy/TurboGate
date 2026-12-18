@@ -16,7 +16,7 @@ namespace {
         "Splitter", "Merger",
         "Constant", "Clock",
         "RAM", "ROM",
-        "Switch", "Button", "Lamp", "Number Display", "Meter", "Screen",
+        "Switch", "Button", "Keypad", "Lamp", "Number Display", "Meter", "Screen",
         "Module Input", "Module Output", "Module",
         "Group", "Comment"
     };

@@ -74,6 +74,10 @@ namespace dSim {
         std::uint64_t value = 0;
         bool wait_for_tick = false; // Keep the old value for at least one tick, so even the shortest click on a button is seen
     };
+    struct CommandPressKey { // Puts the code into the buffer of a keypad
+        NodeIndex node = ZERO_NODE;
+        std::uint64_t code = 0;
+    };
     struct CommandWatchMemories { std::vector<MemoryRange> ranges; }; // From now on, every snapshot contains these
     struct CommandWatchMeters { MeterRequest request; };
     struct CommandCopyMemory { // The whole memory, at one moment
@@ -81,7 +85,7 @@ namespace dSim {
         std::shared_ptr<std::promise<MemoryBlock>> result; // shared_ptr, because commands are copied
     };
 
-    using Command = std::variant<CommandRun, CommandPause, CommandStep, CommandSetSpeed, CommandSetSource, CommandWatchMemories, CommandWatchMeters, CommandCopyMemory>;
+    using Command = std::variant<CommandRun, CommandPause, CommandStep, CommandSetSpeed, CommandSetSource, CommandPressKey, CommandWatchMemories, CommandWatchMeters, CommandCopyMemory>;
 
     // Simulation -> window
     struct Snapshot {
@@ -91,5 +95,7 @@ namespace dSim {
         std::vector<ScreenImage> screens;  // All of them
         std::uint64_t tick = 0;
         double ticks_per_second = 0.0; // Measured, not the setting
+        std::uint64_t breakpoint_hits = 0; // How often a breakpoint has paused the simulation. It only grows
+        std::size_t last_breakpoint = 0;   // Which one did it the last time, in the list that SimulationThread got
     };
 }

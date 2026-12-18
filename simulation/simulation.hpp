@@ -20,6 +20,22 @@
 
 namespace sim {
 
+    // A keypad that the real keyboard presses, see Simulation::Find_keyboard_keypads
+    struct KeyboardKeypad {
+        InstanceIndex instance = MAIN_INSTANCE;
+        dCircuit::ComponentId component = 0;
+        dSim::NodeIndex node = dSim::ZERO_NODE;
+        std::vector<std::string> labels;
+        std::vector<std::optional<std::uint64_t>> codes; // One per label
+    };
+
+    // A lamp with "pause when on" in one instance
+    struct Breakpoint {
+        InstanceIndex instance = MAIN_INSTANCE;
+        dCircuit::ComponentId lamp = 0;
+        std::uint64_t tick = 0; // When it paused the simulation, see Simulation::Get_last_breakpoint
+    };
+
     /**
      * @brief The simulation of the open project, how the window uses it: start, stop, flip switches, read values.
      */
@@ -58,6 +74,12 @@ namespace sim {
         std::uint64_t Get_source_value(dSim::NodeIndex node) const; // What the user wants. The simulation may need a moment to see it.
         void Set_source(dSim::NodeIndex node, std::uint64_t value, bool wait_for_tick = false);
 
+        // Keypads. The code comes from circuit::Get_key_codes
+        std::optional<dSim::NodeIndex> Get_keypad_node(InstanceIndex instance, const dCircuit::Component& component) const; // Nothing for everything else
+        void Press_key(dSim::NodeIndex node, std::uint64_t code);
+        // The keypads with "use the keyboard", in every instance of their module. The project must be the one that was started.
+        std::vector<KeyboardKeypad> Find_keyboard_keypads(const dCircuit::Project& project) const;
+
         // RAM and ROM
         std::optional<dSim::NodeIndex> Get_memory_node(InstanceIndex instance, const dCircuit::Component& component) const; // Nothing for everything else
         void Watch_memories(const std::vector<dSim::MemoryRange>& ranges); // Call it as often as you want. It takes a moment until the new words are there
@@ -73,6 +95,11 @@ namespace sim {
         void Watch_meters(const dSim::MeterRequest& request); // Like Watch_memories
         const dSim::MeterView* Get_meter_view(dSim::NodeIndex node) const; // nullptr = not watched, or not there yet
         void Forget_meters(); // For another project
+
+        // Breakpoints: lamps with "pause when on". Then the simulation pauses by itself.
+        std::size_t Get_breakpoint_count() const { return this->breakpoints.size(); } // In all instances
+        std::uint64_t Get_breakpoint_hits() const { return this->breakpoint_hits; } // Grows each time one pauses the simulation
+        std::optional<Breakpoint> Get_last_breakpoint() const { return this->last_breakpoint; }
 
         // Instances
         const ModuleInstance& Get_instance(InstanceIndex instance) const { return this->compiler.Get_instances().at(instance); }
@@ -123,5 +150,8 @@ namespace sim {
         std::uint64_t recorded_ticks = 0;
         std::unordered_map<dSim::NodeIndex, std::uint64_t> source_values; // Only the ones the user has changed
         std::vector<dCircuit::Problem> problems;
+        std::vector<Breakpoint> breakpoints; // In the same order as the thread has them
+        std::uint64_t breakpoint_hits = 0;
+        std::optional<Breakpoint> last_breakpoint;
     };
 }

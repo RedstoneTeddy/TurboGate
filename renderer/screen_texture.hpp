@@ -18,7 +18,7 @@ namespace render {
      */
     class ScreenTexture {
     public:
-        ScreenTexture(const ScreenArea& area, dCircuit::Rotation rotation, dCircuit::ScreenColor new_color);
+        ScreenTexture(const CanvasArea& area, dCircuit::Rotation rotation, dCircuit::ScreenColor new_color);
         ~ScreenTexture();
         ScreenTexture(const ScreenTexture&) = delete;
         ScreenTexture& operator=(const ScreenTexture&) = delete;

@@ -12,6 +12,7 @@
 #include "../renderer/live_scene.hpp"
 #include "../renderer/screen_texture.hpp"
 #include "../simulation/simulation.hpp"
+#include "keyboard_capture.hpp"
 
 namespace ui {
 
@@ -36,9 +37,10 @@ namespace ui {
 
         std::optional<sim::InstanceIndex> Get_instance() const { return this->instance; }
         void Release_button(sim::Simulation& simulation);
+        void Show_pressed_keys(const std::vector<PressedKey>& keys) { this->keyboard_keys = keys; } // From the real keyboard, in all instances
         std::optional<sim::InstanceIndex> Get_double_clicked_instance() const { return this->double_clicked_instance; }
         std::optional<dCircuit::ComponentId> Get_double_clicked_memory() const { return this->double_clicked_memory; } // A RAM or ROM in the visible instance
-        bool Can_click() const { return this->can_click; } // The mouse is on a switch, button, memory or module
+        bool Can_click() const { return this->can_click; } // The mouse is on a switch, button, key, memory or module
 
     private:
         struct LiveSignal {
@@ -52,10 +54,11 @@ namespace ui {
 
         struct LiveScreen {
             const dCircuit::Component* component = nullptr;
-            render::ScreenArea area;
+            render::CanvasArea area;
             std::unique_ptr<render::ScreenTexture> texture;
         };
 
+        void Handle_keypad(sim::Simulation& simulation, const dCircuit::Component& keypad, dSim::NodeIndex node, const dEditor::Point& mouse, bool is_active);
         void Draw_tooltip(sim::Simulation& simulation, const dEditor::Geometry& geometry, const dEditor::Point& mouse, double reach);
 
         struct PathPart {
@@ -84,6 +87,8 @@ namespace ui {
         std::optional<sim::InstanceIndex> double_clicked_instance;
         std::optional<dCircuit::ComponentId> double_clicked_memory;
         std::optional<dSim::NodeIndex> held_button;
+        std::optional<render::CanvasArea> held_key; // Only to show it pressed
+        std::vector<PressedKey> keyboard_keys;
         bool can_click = false;
 
         // The popup

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../data_classes/data_sim_control.hpp"
+#include "circuit_builder.hpp"
 #include "simulator.hpp"
 
 namespace sim {
@@ -17,10 +18,11 @@ namespace sim {
      * @brief Runs a simulator in its own thread, so a slow circuit never blocks the window.
      *
      * It starts paused. The destructor stops the thread.
+     * Breakpoints are signals: when one of them changes from 0 to something else, the thread pauses itself right after that tick.
      */
     class SimulationThread {
     public:
-        explicit SimulationThread(std::unique_ptr<Simulator> new_simulator); // With a loaded circuit
+        explicit SimulationThread(std::unique_ptr<Simulator> new_simulator, std::vector<Signal> new_breakpoints = {}); // With a loaded circuit
         ~SimulationThread();
         SimulationThread(const SimulationThread&) = delete;
         SimulationThread& operator=(const SimulationThread&) = delete;
@@ -44,6 +46,8 @@ namespace sim {
         void Update_snapshot(); // Only if the window wants one and there is something new
         std::uint64_t Get_due_ticks(Clock::time_point now); // How many ticks have to be done right now
         void Run_ticks(std::uint64_t count);
+        void Run_checked_ticks(std::uint64_t count); // Tick by tick if there are breakpoints
+        bool Check_breakpoints();                    // After a tick. Returns true if it has paused
         void Copy_watched_memories(std::vector<dSim::MemoryView>& views) const;
         void Copy_screens(std::vector<dSim::ScreenImage>& images) const;
         void Measure_speed(Clock::time_point now);
@@ -55,6 +59,10 @@ namespace sim {
         std::uint64_t steps_left = 0;
         bool has_new_values = false; // Since the last snapshot
         std::vector<dSim::CommandSetSource> waiting_sources; // They change after the next tick
+        std::vector<Signal> breakpoints;
+        std::vector<bool> breakpoint_was_on;                 // One per breakpoint, after the last tick
+        std::uint64_t breakpoint_hits = 0;
+        std::size_t last_breakpoint = 0;
         std::vector<dSim::MemoryRange> watched_memories;
         dSim::MeterRequest watched_meters;
         std::uint64_t batch_size = 1;                        // The most ticks until we look at the commands again

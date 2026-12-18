@@ -138,6 +138,7 @@ namespace ui {
         if (ImGui::IsWindowAppearing()) { // Later, a click on it must not hide the windows of the memories
             ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
         }
+        this->is_focused = ImGui::IsWindowFocused(); // Not when a window of a memory is in front
         this->Draw_canvas(document, simulation, renderer, show_grid, true);
         ImGui::End();
     }

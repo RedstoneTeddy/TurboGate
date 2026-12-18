@@ -24,6 +24,7 @@ namespace dSim {
         DELAY,  // Output = input, but more than 1 tick later
         METER,  // Records every change of its input. Its value is the last one it has recorded
         SCREEN, // Its value is always 0, the pixels are in a ScreenImage
+        KEYPAD, // Its value is the key that was read in the last tick, see dSim::Keypad
         SOURCE, // Constant, clock, switch, button: never evaluated, only set from outside
         COUNT
     };
@@ -83,6 +84,11 @@ namespace dSim {
         int color_bits = 1;
     };
 
+    struct Keypad { // Input pin: read. Output: the code, and "valid" in the bit above it
+        NodeIndex node = ZERO_NODE;
+        int code_bits = 4;
+    };
+
     struct ScreenImage { // What a screen shows right now
         NodeIndex node = ZERO_NODE;
         int width = 0;
@@ -101,6 +107,7 @@ namespace dSim {
         std::vector<Delay> delays;
         std::vector<NodeIndex> meters;
         std::vector<Screen> screens;
+        std::vector<Keypad> keypads;
         std::vector<NodeIndex> settle_order; // Which node is the first one in the settle phase. Empty = like in "nodes"
     };
 

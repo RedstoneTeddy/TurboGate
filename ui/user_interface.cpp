@@ -102,11 +102,13 @@ namespace ui {
         if (this->controls.Update(this->Get_current_tab() != nullptr)) {
             this->problems.Refresh();
         }
+        const CanvasTab* current_tab = this->Get_current_tab();
+        this->keyboard.Update(this->simulation, this->document.Get_project(), current_tab != nullptr && current_tab->Is_focused() && !Is_any_popup_open());
         this->Handle_shortcuts();
         this->Draw_menu();
         if (!this->controls.Is_full_window()) {
             // Before the dock space, because it takes some space away from it
-            Draw_status_bar(this->Get_current_tab(), this->Get_current_editor(), this->simulation, this->controls, this->message);
+            Draw_status_bar(this->Get_current_tab(), this->Get_current_editor(), this->simulation, this->controls, this->message, this->keyboard.Is_capturing());
         }
         this->Draw_dock_space();
 
@@ -239,6 +241,7 @@ namespace ui {
         std::optional<sim::InstanceIndex> last_instance; // Where the user comes from
         bool wants_to_make_module = false;
         for (const auto& tab : this->tabs) {
+            tab->Show_pressed_keys(this->keyboard.Get_pressed_keys());
             if (!this->controls.Is_full_window()) {
                 tab->Draw(this->document, this->simulation, this->renderer, this->settings.show_grid, this->canvas_dock_id);
                 if (tab->Is_focused()) {
@@ -343,7 +346,7 @@ namespace ui {
 
     // Keyboard
     void UserInterface::Handle_shortcuts() {
-        if (Is_any_popup_open() || this->controls.Handle_shortcuts()) {
+        if (Is_any_popup_open() || this->controls.Handle_shortcuts(!this->keyboard.Catches("Esc"))) {
             return;
         }
         const auto is_pressed = [](ImGuiKeyChord keys) { return ImGui::IsKeyChordPressed(keys); };
@@ -370,7 +373,7 @@ namespace ui {
         if (tab == nullptr || ImGui::GetIO().WantTextInput) {
             return; // In a text field, these keys change the text
         }
-        if (is_pressed(ImGuiKey_F)) {
+        if (is_pressed(ImGuiKey_F) && !this->keyboard.Catches("F")) { // A keypad can have the key F
             tab->Fit_to_view();
         }
         if (!this->simulation.Can_edit()) {
@@ -588,6 +591,48 @@ namespace ui {
         if (const auto result = this->search_popup.Draw(this->document, this->current_module)) {
             this->Show_items(result->module_id, result->items);
         }
+        this->Draw_breakpoint_popup();
+    }
+
+    void UserInterface::Draw_breakpoint_popup() {
+        if (std::exchange(this->seen_breakpoint_hits, this->simulation.Get_breakpoint_hits()) != this->seen_breakpoint_hits && this->seen_breakpoint_hits != 0) {
+            this->open_breakpoint_popup = true; // 0 = a new start
+        }
+        if (!Begin_popup("Breakpoint", this->open_breakpoint_popup)) {
+            return;
+        }
+        const std::optional<sim::Breakpoint> breakpoint = this->simulation.Get_last_breakpoint();
+        if (!breakpoint || !this->simulation.Is_active()) { // Stopped in the meantime
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            return;
+        }
+        const dCircuit::Module& module = this->document.Get_project().modules.at(this->simulation.Get_instance(breakpoint->instance).module_id);
+        const auto lamp = module.components.find(breakpoint->lamp);
+        const std::string name = lamp == module.components.end() || lamp->second.label.empty() ? "A lamp" : "The lamp \"" + lamp->second.label + "\"";
+        ImGui::Text("The simulation is paused in tick %s.", Format_number(breakpoint->tick).c_str());
+        ImGui::Text("%s in \"%s\" has turned on.", name.c_str(), module.name.c_str());
+        ImGui::TextDisabled("Run (F5) continues. It pauses again the next time a breakpoint lamp turns on.");
+        ImGui::Spacing();
+
+        if (ImGui::Button("Show the lamp")) {
+            ImGui::CloseCurrentPopup();
+            this->Show_lamp(*breakpoint);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("OK") || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    // Opens the instance where the lamp is, and moves the camera to it
+    void UserInterface::Show_lamp(const sim::Breakpoint& breakpoint) {
+        this->Open_instance(breakpoint.instance, std::nullopt);
+        dEditor::Selection selection;
+        selection.components.insert(breakpoint.lamp);
+        this->Get_current_editor()->Select(selection);
+        this->Get_current_tab()->Show_selection();
     }
 
     void UserInterface::Draw_settings_window() {

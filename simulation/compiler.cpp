@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "../circuit/editing.hpp"
+#include "../circuit/keypad.hpp"
 #include "../circuit/sorting.hpp"
 #include "../circuit/validation.hpp"
 #include "../utilities/file_handler.hpp"
@@ -188,6 +189,9 @@ namespace sim {
             case ComponentType::BUTTON:
                 output = this->builder.Add_source(std::get<dCircuit::InteractionSettings>(component.settings).bit_width);
                 break;
+            case ComponentType::KEYPAD:
+                output = this->builder.Add_keypad(circuit::Get_code_bits(std::get<dCircuit::KeypadSettings>(component.settings)));
+                break;
             case ComponentType::METER:
                 output = this->builder.Add_meter(std::get<dCircuit::InteractionSettings>(component.settings).bit_width);
                 break;
@@ -234,6 +238,9 @@ namespace sim {
                 input_widths = {output_width};
             } else if (const auto* screen = std::get_if<dCircuit::ScreenSettings>(&component.settings)) {
                 input_widths = {screen->x_bits, screen->y_bits, screen->Get_color_bits(), 1, 1};
+            } else if (const auto* keypad = std::get_if<dCircuit::KeypadSettings>(&component.settings)) {
+                input_widths = {1};
+                output_width = circuit::Get_code_bits(*keypad) + 1;
             } else {
                 continue;
             }
@@ -265,7 +272,9 @@ namespace sim {
         const ModuleInstance& current = this->instances[output.instance];
         const auto node = current.nodes.find(output.component);
         if (node != current.nodes.end()) {
-            signal.parts.push_back(SignalPart{node->second, output.first_bit, output.bit_width});
+            // Only a keypad has a second output on its node: "valid" is the bit above the code
+            const int offset = output.pin == 0 ? 0 : circuit::Get_code_bits(std::get<dCircuit::KeypadSettings>(this->Get_component(output.instance, output.component).settings));
+            signal.parts.push_back(SignalPart{node->second, offset + output.first_bit, output.bit_width});
             return;
         }
 

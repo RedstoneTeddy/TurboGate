@@ -178,6 +178,7 @@ namespace editor {
         switch (type) {
             case ComponentType::SWITCH:
             case ComponentType::BUTTON:
+            case ComponentType::KEYPAD:
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
             case ComponentType::SCREEN:

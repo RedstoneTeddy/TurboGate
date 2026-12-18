@@ -7,6 +7,8 @@
 #include <tuple>
 #include <utility>
 
+#include "keypad.hpp"
+
 using dCircuit::ComponentType;
 using dCircuit::GridPos;
 using dCircuit::PinDirection;
@@ -103,6 +105,11 @@ namespace {
             case ComponentType::SWITCH:
             case ComponentType::BUTTON:
                 add_output(std::get<dCircuit::InteractionSettings>(component.settings).bit_width, "");
+                break;
+            case ComponentType::KEYPAD:
+                add_input(1, "read");
+                add_output(circuit::Get_code_bits(std::get<dCircuit::KeypadSettings>(component.settings)), "code");
+                add_output(1, "valid");
                 break;
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
@@ -202,6 +209,9 @@ namespace {
         }
         if (const auto* screen = std::get_if<dCircuit::ScreenSettings>(&component.settings)) {
             return Get_screen_size(*screen);
+        }
+        if (const auto* keypad = std::get_if<dCircuit::KeypadSettings>(&component.settings)) {
+            return circuit::Get_keypad_size(*keypad);
         }
         int width = SMALL_BLOCK_WIDTH;
         if (std::holds_alternative<dCircuit::CableSettings>(component.settings)) {

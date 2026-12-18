@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../circuit/instances.hpp"
+#include "../circuit/keypad.hpp"
 #include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
 #include "colors.hpp"
@@ -27,6 +28,7 @@ namespace {
     const render::Color PORT_COLOR = {228, 244, 228};
     const render::Color MEMORY_COLOR = {250, 239, 218};
     const render::Color LAMP_COLOR = {255, 250, 205};
+    const render::Color BREAKPOINT_COLOR = {225, 45, 45};
 
     const render::Color CABLE_BODY_COLOR = {74, 78, 96}; // Splitter and Merger
     const render::Color CABLE_TEXT_COLOR = {255, 255, 255};
@@ -36,6 +38,9 @@ namespace {
 
     const render::Color DARK_SCREEN_COLOR = {24, 25, 30};
     const render::Color SCREEN_TEXT_COLOR = {125, 128, 140};
+
+    const render::Color KEY_COLOR = {255, 255, 255};
+    const float KEY_SPACE = 0.15f; // Between two keys, and to the edge of the keypad
 
     const float PIN_SIZE = 0.5f;
     const float TEXT_SIZE = 1.1f;
@@ -62,17 +67,39 @@ namespace {
         }
         return corner + pos;
     }
+
+    bool Is_color_lamp(const Component& component) {
+        const auto* lamp = std::get_if<dCircuit::InteractionSettings>(&component.settings);
+        return component.type == ComponentType::LAMP && lamp != nullptr && lamp->is_color;
+    }
+
+    bool Is_breakpoint(const Component& component) { // A lamp with "pause when on"
+        const auto* lamp = std::get_if<dCircuit::InteractionSettings>(&component.settings);
+        return component.type == ComponentType::LAMP && lamp != nullptr && lamp->pauses;
+    }
 }
 
 
 namespace render {
 
-    ScreenArea Get_screen_area(const dCircuit::Project& project, const Component& screen) {
+    CanvasArea Get_screen_area(const dCircuit::Project& project, const Component& screen) {
         const circuit::ScreenPicture picture = circuit::Get_screen_picture(std::get<dCircuit::ScreenSettings>(screen.settings));
         const glm::vec2 size = To_vec2(circuit::Get_size(project, screen));
         const glm::vec2 corner = To_canvas(screen, size, {picture.x, picture.y});
         const glm::vec2 other_corner = To_canvas(screen, size, {picture.x + picture.width, picture.y + picture.height});
-        return ScreenArea{glm::min(corner, other_corner), glm::abs(corner - other_corner)};
+        return CanvasArea{glm::min(corner, other_corner), glm::abs(corner - other_corner)};
+    }
+
+    std::vector<CanvasArea> Get_key_areas(const Component& keypad) {
+        const auto& settings = std::get<dCircuit::KeypadSettings>(keypad.settings);
+        const glm::vec2 size = To_vec2(circuit::Get_keypad_size(settings));
+        std::vector<CanvasArea> areas;
+        for (const circuit::KeyArea& key : circuit::Get_key_areas(settings)) {
+            const glm::vec2 corner = To_canvas(keypad, size, {key.x, key.y});
+            const glm::vec2 other_corner = To_canvas(keypad, size, {key.x + key.size, key.y + key.size});
+            areas.push_back(CanvasArea{glm::min(corner, other_corner), glm::abs(corner - other_corner)});
+        }
+        return areas;
     }
 
     void ComponentPainter::Add_component(const Component& component, const std::vector<PinInfo>& pins, int instance_number) {
@@ -223,7 +250,7 @@ namespace render {
             case ComponentType::SWITCH: text = "Switch"; break;
             case ComponentType::BUTTON: text = "Button"; break;
             case ComponentType::LAMP:
-                text = "Lamp";
+                text = Is_color_lamp(component) ? "RGB" : "Lamp";
                 color = LAMP_COLOR;
                 radius = std::min(size.x, size.y) * 0.5f;
                 break;
@@ -255,9 +282,15 @@ namespace render {
         if (!text.empty()) {
             this->Add_text(text, corner + size * 0.5f, TEXT_SIZE * 0.9f, TextAlignment::CENTER, TEXT_COLOR, width - 1.0f, component.rotation);
         }
+        if (Is_breakpoint(component)) {
+            // A red dot in the top right corner, like a breakpoint in a code editor
+            this->scene.shapes.push_back(Make_circle(corner + glm::vec2(size.x - 0.3f, 0.3f), 0.7f, 0.12f, BREAKPOINT_COLOR, DARK));
+        }
 
         if (component.type == ComponentType::SCREEN) {
             this->Add_screen_picture(component);
+        } else if (component.type == ComponentType::KEYPAD) {
+            this->Add_keys(component);
         }
         this->Add_pin_names(component, corner, width * 0.5f - 0.8f, pins);
         return title;
@@ -265,13 +298,24 @@ namespace render {
 
     void ComponentPainter::Add_screen_picture(const Component& screen) {
         const auto& settings = std::get<dCircuit::ScreenSettings>(screen.settings);
-        const ScreenArea area = Get_screen_area(this->project, screen);
+        const CanvasArea area = Get_screen_area(this->project, screen);
         this->scene.shapes.push_back(ShapeInstance{area.pos, area.size, 0.0f, 0.0f, DARK_SCREEN_COLOR, DARK_SCREEN_COLOR});
         const bool is_turned = dCircuit::Is_turned(screen.rotation); // The text too
         const float width = is_turned ? area.size.y : area.size.x;
         const float height = is_turned ? area.size.x : area.size.y;
         const std::string text = std::to_string(settings.Get_width()) + " x " + std::to_string(settings.Get_height());
         this->Add_text(text, area.pos + area.size * 0.5f, std::min(TEXT_SIZE, height * 0.8f), TextAlignment::CENTER, SCREEN_TEXT_COLOR, width * 0.8f, screen.rotation);
+    }
+
+    void ComponentPainter::Add_keys(const Component& keypad) {
+        const std::vector<std::string> labels = circuit::Get_key_labels(std::get<dCircuit::KeypadSettings>(keypad.settings));
+        const std::vector<CanvasArea> areas = Get_key_areas(keypad);
+        for (std::size_t i = 0; i < areas.size(); i++) {
+            const CanvasArea& key = areas[i];
+            this->scene.shapes.push_back(ShapeInstance{key.pos + KEY_SPACE, key.size - 2.0f * KEY_SPACE, 0.3f, 0.1f, KEY_COLOR, DARK});
+            const float side = key.size.x; // Keys are squares
+            this->Add_text(labels[i], key.pos + key.size * 0.5f, std::min(TEXT_SIZE, side * 0.45f), TextAlignment::CENTER, TEXT_COLOR, side - 0.6f, keypad.rotation);
+        }
     }
 
     // Inside of the box, next to the pin

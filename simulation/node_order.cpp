@@ -97,6 +97,10 @@ namespace sim {
         for (dSim::Screen& screen : result.screens) {
             screen.node = new_numbers[screen.node];
         }
+        result.keypads = std::move(circuit.keypads);
+        for (dSim::Keypad& keypad : result.keypads) {
+            keypad.node = new_numbers[keypad.node];
+        }
         result.settle_order = std::move(circuit.settle_order);
         if (result.settle_order.empty()) { // It was the order of the old numbers
             result.settle_order = new_numbers;

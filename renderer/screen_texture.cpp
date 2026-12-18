@@ -7,7 +7,7 @@
 
 namespace render {
 
-    ScreenTexture::ScreenTexture(const ScreenArea& area, dCircuit::Rotation rotation, dCircuit::ScreenColor new_color)
+    ScreenTexture::ScreenTexture(const CanvasArea& area, dCircuit::Rotation rotation, dCircuit::ScreenColor new_color)
         : quad(sizeof(SpriteInstance)), color(new_color) {
         Describe_sprites(this->quad);
         this->quad.Upload(std::vector<SpriteInstance>{{area.pos, area.size, 0, std::to_underlying(rotation)}});

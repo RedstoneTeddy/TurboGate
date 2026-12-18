@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
     std::vector<Test> tests;
     for (const std::vector<Test>& more_tests : {
         Get_simulator_tests(), Get_utility_tests(), Get_circuit_tests(), Get_component_tests(), Get_file_tests(), Get_geometry_tests(),
-        Get_editor_tests(), Get_own_module_tests(), Get_module_editor_tests(), Get_document_tests(), Get_scene_tests(), Get_simulation_tests()
+        Get_editor_tests(), Get_own_module_tests(), Get_module_editor_tests(), Get_document_tests(), Get_scene_tests(), Get_simulation_tests(), Get_keypad_tests(), Get_lamp_tests()
     }) {
         tests.insert(tests.end(), more_tests.begin(), more_tests.end());
     }

@@ -89,9 +89,17 @@ namespace {
 
     void Save_settings(Json& json, const dCircuit::InteractionSettings& settings) {
         json["bit_width"] = settings.bit_width;
+        if (settings.is_color) { // Only lamps have these, so the others stay short
+            json["is_color"] = true;
+        }
+        if (settings.pauses) {
+            json["pauses"] = true;
+        }
     }
     void Load_settings(const Json& json, dCircuit::InteractionSettings& settings) {
         json.at("bit_width").get_to(settings.bit_width);
+        settings.is_color = json.value("is_color", false);
+        settings.pauses = json.value("pauses", false);
     }
 
     void Save_settings(Json& json, const dCircuit::ScreenSettings& settings) {
@@ -105,6 +113,26 @@ namespace {
         json.at("y_bits").get_to(settings.y_bits);
         settings.color = Text_to_enum<dCircuit::ScreenColor>(json.at("color").get<std::string>(), dCircuit::screen_color_names);
         json.at("size").get_to(settings.size);
+    }
+
+    void Save_settings(Json& json, const dCircuit::KeypadSettings& settings) {
+        json["keys"] = settings.keys;
+        json["codes"] = dCircuit::key_codes_names[std::to_underlying(settings.codes)];
+        if (settings.codes == dCircuit::KeyCodes::OWN) {
+            json["values"] = settings.values;
+        }
+        json["key_size"] = settings.key_size;
+        json["use_keyboard"] = settings.use_keyboard;
+    }
+    void Load_settings(const Json& json, dCircuit::KeypadSettings& settings) {
+        json.at("keys").get_to(settings.keys);
+        settings.codes = Text_to_enum<dCircuit::KeyCodes>(json.at("codes").get<std::string>(), dCircuit::key_codes_names);
+        settings.values.clear();
+        if (json.contains("values")) {
+            json.at("values").get_to(settings.values);
+        }
+        json.at("key_size").get_to(settings.key_size);
+        settings.use_keyboard = json.value("use_keyboard", false); // Missing in the first files with keypads
     }
 
     void Save_settings(Json& json, const dCircuit::PortSettings& settings) {

@@ -25,6 +25,11 @@ namespace {
         return pin;
     }
 
+    // Sources are never evaluated. Screens only draw and keypads only read in real ticks, so they start with nothing.
+    inline bool Takes_part_in_settling(dSim::NodeKind kind) {
+        return kind != dSim::NodeKind::SOURCE && kind != dSim::NodeKind::SCREEN && kind != dSim::NodeKind::KEYPAD;
+    }
+
     // Calculates the output of an AND, OR or XOR node (also the inverted ones)
     inline std::uint64_t Evaluate_gate(const dSim::Node& node, const dSim::InputPart* inputs, const std::uint64_t* values) {
         const dSim::InputPart* part = inputs + node.first_input;
@@ -80,6 +85,11 @@ namespace sim {
             this->screens.push_back(dSim::ScreenImage{screen.node, 1 << screen.x_bits, 1 << screen.y_bits, 1, std::vector<std::uint32_t>(pixel_count, 0)});
         }
 
+        this->keypad_buffers.assign(this->circuit.keypads.size(), 0);
+        for (std::size_t i = 0; i < this->circuit.keypads.size(); i++) {
+            this->special_index[this->circuit.keypads[i].node] = static_cast<std::uint32_t>(i);
+        }
+
         this->tick = 0;
         this->evaluation_count = 0;
         this->next_clock_flip = NEVER;
@@ -113,8 +123,7 @@ namespace sim {
         std::size_t queue_size = 0;
         for (std::size_t i = 0; i < node_count; i++) {
             const dSim::NodeIndex index = this->circuit.settle_order.empty() ? static_cast<dSim::NodeIndex>(i) : this->circuit.settle_order[i];
-            const dSim::NodeKind kind = this->circuit.nodes[index].kind;
-            if (kind != dSim::NodeKind::SOURCE && kind != dSim::NodeKind::SCREEN) { // Screens only draw in real ticks, see below
+            if (Takes_part_in_settling(this->circuit.nodes[index].kind)) {
                 queue[queue_size++] = index;
                 this->is_dirty[index] = 1;
             }
@@ -141,8 +150,7 @@ namespace sim {
             }
             for (std::uint32_t i = 0; i < node.reader_count; i++) {
                 const dSim::Reader& reader = this->circuit.readers[node.first_reader + i];
-                const bool is_screen = this->circuit.nodes[reader.node].kind == dSim::NodeKind::SCREEN;
-                if ((changed_bits & reader.mask) != 0 && !this->is_dirty[reader.node] && !is_screen) {
+                if ((changed_bits & reader.mask) != 0 && !this->is_dirty[reader.node] && Takes_part_in_settling(this->circuit.nodes[reader.node].kind)) {
                     this->is_dirty[reader.node] = 1;
                     queue[(queue_start + queue_size) % node_count] = reader.node;
                     queue_size++;
@@ -279,6 +287,9 @@ namespace sim {
             this->Draw_on_screen(node);
             return 0;
         }
+        if (this->circuit.nodes[node].kind == dSim::NodeKind::KEYPAD) {
+            return this->Read_keypad(node);
+        }
         // DELAY: remember the new input for later. The output stays the same for now.
         const std::uint64_t change_tick = this->tick + this->circuit.delays[this->special_index[node]].ticks;
         this->delayed_changes.push(DelayedChange{change_tick, Read_pin(part, this->values.data()), node});
@@ -327,6 +338,15 @@ namespace sim {
         }
     }
 
+    // Gives out the key in every tick in which "read" is 1, and forgets it
+    std::uint64_t EventSimulator::Read_keypad(dSim::NodeIndex node) {
+        const dSim::InputPart* part = this->circuit.inputs.data() + this->circuit.nodes[node].first_input;
+        if (Read_pin(part, this->values.data()) == 0) {
+            return 0;
+        }
+        return std::exchange(this->keypad_buffers[this->special_index[node]], 0);
+    }
+
     void EventSimulator::Set_value(dSim::NodeIndex node, std::uint64_t value) {
         const std::uint64_t changed_bits = value ^ this->values[node];
         this->values[node] = value;
@@ -334,10 +354,16 @@ namespace sim {
         const dSim::Node& changed_node = this->circuit.nodes[node];
         for (std::uint32_t i = 0; i < changed_node.reader_count; i++) {
             const dSim::Reader& reader = this->circuit.readers[changed_node.first_reader + i];
-            if ((changed_bits & reader.mask) != 0 && !this->is_dirty[reader.node]) {
-                this->is_dirty[reader.node] = 1;
-                this->dirty_nodes[this->dirty_count++] = reader.node;
+            if ((changed_bits & reader.mask) != 0) {
+                this->Make_dirty(reader.node);
             }
+        }
+    }
+
+    void EventSimulator::Make_dirty(dSim::NodeIndex node) {
+        if (!this->is_dirty[node]) {
+            this->is_dirty[node] = 1;
+            this->dirty_nodes[this->dirty_count++] = node;
         }
     }
 
@@ -346,6 +372,15 @@ namespace sim {
             throw std::invalid_argument("Set_source: node " + std::to_string(node) + " is not a source");
         }
         this->Set_value(node, value & this->circuit.nodes[node].output_mask);
+    }
+
+    void EventSimulator::Press_key(dSim::NodeIndex node, std::uint64_t code) {
+        if (node >= this->values.size() || this->circuit.nodes[node].kind != dSim::NodeKind::KEYPAD) {
+            throw std::invalid_argument("Press_key: node " + std::to_string(node) + " is not a keypad");
+        }
+        const int code_bits = this->circuit.keypads[this->special_index[node]].code_bits;
+        this->keypad_buffers[this->special_index[node]] = (code & dSim::Get_bit_mask(code_bits)) | (std::uint64_t{1} << code_bits); // With "valid"
+        this->Make_dirty(node); // If "read" is already 1, the key is read in the next tick
     }
 
     const dSim::MemoryBlock& EventSimulator::Get_memory(dSim::NodeIndex node) const {
