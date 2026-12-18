@@ -5,6 +5,7 @@
 #include "canvas_mesh.hpp"
 #include "canvas_types.hpp"
 #include "font.hpp"
+#include "image.hpp"
 #include "screen_texture.hpp"
 #include "shader.hpp"
 #include "sprites.hpp"
@@ -23,6 +24,7 @@ namespace render {
 
         void Set_size(int new_width, int new_height); // In pixels, does nothing if it already has this size
         void Bind() const;                            // Everything is drawn into this texture now
+        Image Read_pixels() const;                    // What was drawn last, row by row from the top
         GLuint Get_texture() const { return this->texture; }
         int Get_width() const { return this->width; }
         int Get_height() const { return this->height; }

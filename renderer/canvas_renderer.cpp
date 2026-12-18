@@ -47,6 +47,26 @@ namespace render {
         }
     }
 
+    Image Framebuffer::Read_pixels() const {
+        Image image;
+        image.width = this->width;
+        image.height = this->height;
+        const std::size_t row_size = static_cast<std::size_t>(this->width) * 4;
+        std::vector<unsigned char> upside_down(row_size * static_cast<std::size_t>(this->height));
+        if (upside_down.empty()) {
+            return image;
+        }
+        glBindTexture(GL_TEXTURE_2D, this->texture);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, upside_down.data());
+        image.pixels.resize(upside_down.size());
+        for (std::size_t y = 0; y < static_cast<std::size_t>(this->height); y++) { // OpenGL starts at the bottom
+            const auto row = upside_down.begin() + static_cast<std::ptrdiff_t>((static_cast<std::size_t>(this->height) - 1 - y) * row_size);
+            std::copy(row, row + static_cast<std::ptrdiff_t>(row_size), image.pixels.begin() + static_cast<std::ptrdiff_t>(y * row_size));
+        }
+        return image;
+    }
+
     void Framebuffer::Bind() const {
         glBindFramebuffer(GL_FRAMEBUFFER, this->framebuffer);
         glViewport(0, 0, this->width, this->height);

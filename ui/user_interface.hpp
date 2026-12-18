@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -62,6 +63,8 @@ namespace ui {
         void Draw_settings_window();
         void Draw_popups();
         void Draw_breakpoint_popup(); // When a lamp with "pause when on" has paused the simulation
+        void Save_picture();          // Of the visible canvas, as a PNG
+        void Write_picture(const std::filesystem::path& path, const render::Image& picture);
         void Show_lamp(const sim::Breakpoint& breakpoint);
         void Show_file_dialogs();
 
@@ -107,5 +110,6 @@ namespace ui {
         bool show_settings = false;
         std::uint64_t seen_breakpoint_hits = 0;
         bool open_breakpoint_popup = false;
+        std::function<void()> picture_dialog; // Waits for the end of the frame, like the other file dialogs
     };
 }

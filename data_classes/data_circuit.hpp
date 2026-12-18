@@ -168,6 +168,7 @@ namespace dCircuit {
     struct ConstantSettings {
         int bit_width = 1;
         std::uint64_t value = 0;
+        bool is_hex = false; // Shows the value as 0x...
         bool operator==(const ConstantSettings& other) const = default;
     };
 
@@ -187,6 +188,7 @@ namespace dCircuit {
         int bit_width = 1; // Always 1 for a BUTTON. A SWITCH with more bits is a number that the user can type.
         bool is_color = false; // Only for a LAMP: it shows the color 0xRGB, then it has COLOR_LAMP_BITS
         bool pauses = false;   // Only for a LAMP: a breakpoint. The simulation pauses when it turns on
+        bool is_hex = false;   // Only for a NUMBER_DISPLAY: shows the value as 0x...
         bool operator==(const InteractionSettings& other) const = default;
     };
 

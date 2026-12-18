@@ -44,6 +44,7 @@ namespace ui {
         bool Is_focused() const { return this->is_focused; }
         bool Is_hovered() const { return this->is_hovered; } // The mouse is on the canvas
         const render::Camera& Get_camera() const { return this->camera; }
+        render::Image Get_picture() const { return this->framebuffer.Read_pixels(); } // What the canvas showed in the last frame
 
     private:
         void Start_frame();

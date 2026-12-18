@@ -45,7 +45,6 @@ namespace ui {
     std::string Format_number(std::uint64_t number); // 1234567 -> "1 234 567"
     std::string Format_count(std::size_t count, const std::string& name); // "1 input" or "3 inputs"
     std::string Format_word(std::uint64_t word, int bit_width, NumberFormat format); // All words with the same width have the same length
-    std::string Format_value(std::uint64_t value, int bit_width); // Decimal, hexadecimal and binary in 3 lines
 
     // Understands 12, 0xC and 0b1100. If it is not a number or does not fit, it returns nothing and "error" says why.
     std::optional<std::uint64_t> Text_to_value(std::string text, int bit_width, std::string& error);

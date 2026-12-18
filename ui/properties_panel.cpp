@@ -198,6 +198,9 @@ namespace ui {
                 ImGui::SetItemTooltip("You can also type it as 0xABC or 0b101");
             }
             Text_row("Hex", std::format("0x{:X}", constant->value));
+            Begin_row("Shows");
+            has_changed |= ImGui::Checkbox("Hex", &constant->is_hex);
+            ImGui::SetItemTooltip("Shows the value as 0x..., with one digit per 4 bits");
         } else if (auto* clock = std::get_if<dCircuit::ClockSettings>(&this->component.settings)) {
             has_changed |= Number_row("Half period", clock->half_period);
             ImGui::SetItemTooltip("Ticks between two flips. Every gate needs 1 tick.");
@@ -212,6 +215,11 @@ namespace ui {
                 if (this->component.type == ComponentType::SWITCH) {
                     ImGui::SetItemTooltip("1 = a normal switch, on or off.\nMore = a number for a wide cable. Click on it in the simulation to type the number.");
                 }
+            }
+            if (this->component.type == ComponentType::NUMBER_DISPLAY) {
+                Begin_row("Shows");
+                has_changed |= ImGui::Checkbox("Hex", &interaction->is_hex);
+                ImGui::SetItemTooltip("Shows the value as 0x..., with one digit per 4 bits");
             }
         } else if (auto* screen = std::get_if<dCircuit::ScreenSettings>(&this->component.settings)) {
             has_changed |= this->Draw_screen(*screen);

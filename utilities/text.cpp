@@ -1,6 +1,8 @@
 #include "text.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <format>
 
 namespace util {
 
@@ -20,5 +22,25 @@ namespace util {
 
     bool Contains_ignoring_case(const std::string& text, const std::string& part) {
         return To_lower(text).contains(To_lower(part));
+    }
+
+    std::string Format_hex(std::uint64_t value, int bit_width) {
+        return std::format("0x{:0{}X}", value, std::clamp((bit_width + 3) / 4, 1, 16));
+    }
+
+    std::string Format_value(std::uint64_t value, int bit_width) {
+        if (bit_width <= 1) {
+            return std::to_string(value);
+        }
+        std::string binary = std::format("{:0{}b}", value, bit_width);
+        for (int i = bit_width - 4; i > 0; i -= 4) { // Groups of 4 bits from the right, like the hex digits
+            binary.insert(static_cast<std::size_t>(i), " ");
+        }
+        std::string decimal = std::to_string(value);
+        if (bit_width <= 64 && ((value >> (bit_width - 1)) & 1) != 0) { // The highest bit is set: it could also be a negative number
+            const std::uint64_t extended = bit_width == 64 ? value : value | (~std::uint64_t{0} << bit_width);
+            decimal += std::format(" (signed: {})", static_cast<std::int64_t>(extended));
+        }
+        return std::format("{}\n0x{:0{}X}\n0b{}", decimal, value, (bit_width + 3) / 4, binary);
     }
 }

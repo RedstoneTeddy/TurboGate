@@ -63,10 +63,14 @@ namespace {
     void Save_settings(Json& json, const dCircuit::ConstantSettings& settings) {
         json["bit_width"] = settings.bit_width;
         json["value"] = settings.value;
+        if (settings.is_hex) {
+            json["is_hex"] = true;
+        }
     }
     void Load_settings(const Json& json, dCircuit::ConstantSettings& settings) {
         json.at("bit_width").get_to(settings.bit_width);
         json.at("value").get_to(settings.value);
+        settings.is_hex = json.value("is_hex", false);
     }
 
     void Save_settings(Json& json, const dCircuit::ClockSettings& settings) {
@@ -95,11 +99,15 @@ namespace {
         if (settings.pauses) {
             json["pauses"] = true;
         }
+        if (settings.is_hex) {
+            json["is_hex"] = true;
+        }
     }
     void Load_settings(const Json& json, dCircuit::InteractionSettings& settings) {
         json.at("bit_width").get_to(settings.bit_width);
         settings.is_color = json.value("is_color", false);
         settings.pauses = json.value("pauses", false);
+        settings.is_hex = json.value("is_hex", false);
     }
 
     void Save_settings(Json& json, const dCircuit::ScreenSettings& settings) {

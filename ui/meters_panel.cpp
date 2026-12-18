@@ -4,6 +4,8 @@
 #include <cmath>
 #include <string>
 
+#include "../utilities/text.hpp"
+
 // "Library-private" functions
 namespace {
     const double MIN_TICKS_PER_PIXEL = 1.0 / 64.0;
@@ -243,7 +245,7 @@ namespace ui {
         draw_list->AddText(ImVec2(value_left, text_top), meter.bit_width > 1 ? BUS_COLOR : HIGH_COLOR, value.c_str());
         draw_list->PopClipRect();
         if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(area.left, area.top), ImVec2(right, area.bottom))) {
-            const std::string details = has_value ? "\n" + Format_value(segment->value, meter.bit_width) : "";
+            const std::string details = has_value ? "\n" + util::Format_value(segment->value, meter.bit_width) : "";
             ImGui::SetTooltip("%s%s", name.c_str(), details.c_str());
         }
     }

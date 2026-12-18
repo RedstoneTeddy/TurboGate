@@ -43,7 +43,7 @@ engine/             Window (GLFW and OpenGL)
 renderer/           Shader, sprites, text, canvas, and the code that turns a module into shapes
 editor/             Mouse logic, selection, undo, clipboard, free ways for wires, the open project
 ui/                 ImGui panels, the canvas tabs, the toolbar of the simulation, open and save
-utilities/          Log, files
+utilities/          Log, files, texts of numbers, PNG pictures
 benchmark/          Own program: measures simulation speed (make benchmark)
 tests/              Own program: checks that circuits behave correctly (make tests)
 test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
@@ -174,6 +174,7 @@ A component has common fields plus settings that depend on its type. The setting
     struct ConstantSettings {
         int bit_width = 1;
         std::uint64_t value = 0;
+        bool is_hex = false; // Shows 0x..., one digit per 4 bits
     };
 
     struct ClockSettings {
@@ -190,6 +191,7 @@ A component has common fields plus settings that depend on its type. The setting
         int bit_width = 1;
         bool is_color = false; // Only LAMP: shows 0xRGB, then it has 12 bits
         bool pauses = false;   // Only LAMP: a breakpoint
+        bool is_hex = false;   // Only NUMBER_DISPLAY: shows 0x..., one digit per 4 bits
     };
 
     struct KeypadSettings {
@@ -735,6 +737,8 @@ How it works:
 - **Dragging in huge modules** only calculates the parts that move, and their cables. With 100 000 gates in one module, a step takes as long as a normal frame (30 ms on the laptop, before it was 440 ms). Only the start and the end of a drag are slow (0.4 and 0.8 seconds), because everything is built again there.
 - **Cables** can have a label and one of 16 colors. All wires from the same output are one cable and look the same. The stripes are your color and the state: gray = off, green = on.
 - **Labels of cables** look for a free place (`renderer/cable_labels`): next to the 8 longest straight pieces of the cable, on both sides, starting in the middle. If nothing is free, the label goes where it covers the least. While you drag something, the moving part does not know the rest, so labels can cover something until you let go.
+- **Values on hover:** while the simulation is active, a pin or a cable under the mouse shows its value in decimal, hex and binary (in groups of 4 bits). The name is the label of the cable, or the name of the pin. If the highest bit is set, it also shows the value as a signed number: `200 (signed: -56)`.
+- **Picture of the canvas:** File > Save Picture of the Canvas saves exactly what the canvas shows (with the colors of the simulation, if it is active) as a PNG. `utilities/png_file` writes it without a library: RGB, and a simple compression that only looks one pixel to the left and one row up, which is enough for flat colors. Without a file dialog, it goes next to the project.
 - **Search:** `Ctrl` + `F` finds components (by name or type), labels of cables and modules, and `Enter` goes there. It also works while the simulation runs. Results in the open module come first, and there are at most 500. The search field in the library filters the library, and `Enter` takes the first result.
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
@@ -804,7 +808,7 @@ Every milestone ends with something you can try out.
 | `document_tests` | Opening and saving, changes in several modules, random actions of a user |
 | `simulation_tests` | The simulation thread: run, pause, steps, speed, signal meters, tests of modules |
 | `scene_tests` | Which lines, boxes and texts are drawn. The font is replaced with one that only writes down the text |
-| `utility_tests` | Files, log, memory files, errors while building a circuit |
+| `utility_tests` | Files, log, memory files, errors while building a circuit, PNG pictures (read again with stb_image), texts of numbers |
 
 A test is a function that throws an exception if something is wrong. To add one, write the function with `Check(...)` and `Check_equal(...)` from `test_tools.hpp`, and add it to the list at the end of the file.
 

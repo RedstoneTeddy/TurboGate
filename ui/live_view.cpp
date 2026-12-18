@@ -6,6 +6,7 @@
 
 #include "imgui/imgui.h"
 
+#include "../utilities/text.hpp"
 #include "../circuit/instances.hpp"
 #include "../circuit/keypad.hpp"
 #include "../editor/geometry.hpp"
@@ -226,17 +227,22 @@ namespace ui {
 
     void LiveView::Draw_tooltip(sim::Simulation& simulation, const dEditor::Geometry& geometry, const dEditor::Point& mouse, double reach) {
         std::optional<dCircuit::PinInfo> pin = editor::Find_pin_at(geometry, mouse, 0.5);
+        std::string title = pin ? pin->name : "";
         if (!pin && !editor::Find_component_at(geometry, mouse)) {
             if (const auto wire = editor::Find_wire_at(geometry, mouse, reach)) {
+                title = this->module->wires.at(wire->id).label; // The name of the cable, if it has one
                 const dCircuit::PinRef source = this->module->wires.at(wire->id).from;
                 const auto found = std::find_if(geometry.pins.begin(), geometry.pins.end(), [&source](const dCircuit::PinInfo& other) { return other.ref == source; });
                 pin = found == geometry.pins.end() ? std::nullopt : std::optional(*found);
+                if (pin && title.empty()) {
+                    title = pin->name;
+                }
             }
         }
         if (pin) {
-            const std::string value = Format_value(simulation.Read(simulation.Get_signal(*this->instance, *pin)), pin->bit_width);
+            const std::string value = util::Format_value(simulation.Read(simulation.Get_signal(*this->instance, *pin)), pin->bit_width);
             const std::string bits = Format_count(static_cast<std::size_t>(pin->bit_width), "bit");
-            ImGui::SetTooltip("%s%s%s\n%s", pin->name.c_str(), pin->name.empty() ? "" : ": ", bits.c_str(), value.c_str());
+            ImGui::SetTooltip("%s%s%s\n%s", title.c_str(), title.empty() ? "" : ": ", bits.c_str(), value.c_str());
         }
     }
 

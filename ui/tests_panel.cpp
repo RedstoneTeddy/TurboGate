@@ -8,6 +8,7 @@
 
 #include "imgui/imgui.h"
 
+#include "../utilities/text.hpp"
 #include "../circuit/pins.hpp"
 #include "../circuit/sorting.hpp"
 #include "../data_classes/data_simulation.hpp"
@@ -359,7 +360,7 @@ namespace ui {
         Input_text("##value", text, ImGuiInputTextFlags_AutoSelectAll);
         const bool is_finished = ImGui::IsItemDeactivatedAfterEdit();
         if (result != nullptr && result->outputs.contains(port.id)) {
-            ImGui::SetItemTooltip("It was:\n%s", Format_value(result->outputs.at(port.id), port.bit_width).c_str());
+            ImGui::SetItemTooltip("It was:\n%s", util::Format_value(result->outputs.at(port.id), port.bit_width).c_str());
         }
         ImGui::PopID();
         if (has_result) {

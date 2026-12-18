@@ -154,13 +154,6 @@ namespace ui {
         return std::format("{:>{}}", word, std::to_string(dSim::Get_bit_mask(bit_width)).size());
     }
 
-    std::string Format_value(std::uint64_t value, int bit_width) {
-        if (bit_width == 1) {
-            return std::to_string(value);
-        }
-        return std::format("{}\n0x{:0{}X}\n0b{:0{}b}", value, value, (bit_width + 3) / 4, value, bit_width);
-    }
-
     std::optional<std::uint64_t> Text_to_value(std::string text, int bit_width, std::string& error) {
         std::erase(text, ' ');
         int base = 10;

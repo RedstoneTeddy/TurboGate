@@ -46,6 +46,8 @@ namespace {
         Check("A color lamp needs 12 bits", Check_component(ComponentType::LAMP, {8, true, false}).contains("12 bits"));
         Check("A breakpoint lamp", Check_component(ComponentType::LAMP, {1, false, true}).empty() && Check_component(ComponentType::LAMP, {12, true, true}).empty());
         Check("Only lamps show colors", Check_component(ComponentType::SWITCH, {12, true, false}).contains("Only a Lamp"));
+        Check("Only number displays show hex", Check_component(ComponentType::NUMBER_DISPLAY, {8, false, false, true}).empty()
+              && Check_component(ComponentType::LAMP, {8, false, false, true}).contains("Only a Number Display"));
         Check("Only lamps pause", Check_component(ComponentType::NUMBER_DISPLAY, {1, false, true}).contains("Only a Lamp"));
         dCircuit::Component lamp;
         lamp.type = ComponentType::LAMP;

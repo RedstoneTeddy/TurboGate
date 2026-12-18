@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string>
 
+#include "../utilities/text.hpp"
 #include "colors.hpp"
 
 using dCircuit::ComponentType;
@@ -68,10 +69,12 @@ namespace {
                     add_text(number, render::TEXT_COLOR);
                 }
                 break;
-            case ComponentType::NUMBER_DISPLAY:
+            case ComponentType::NUMBER_DISPLAY: {
+                const auto* display = std::get_if<dCircuit::InteractionSettings>(&live.component->settings);
                 add_background(SCREEN_COLOR, 0.1f);
-                add_text(number, DIGIT_COLOR);
+                add_text(display != nullptr && display->is_hex ? util::Format_hex(live.value, live.bit_width) : number, DIGIT_COLOR);
                 break;
+            }
             case ComponentType::CLOCK:
                 add_background(is_on ? ON_COLOR : OFF_COLOR, 0.1f);
                 add_text("Clock", render::TEXT_COLOR);

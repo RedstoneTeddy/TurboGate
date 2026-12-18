@@ -1,6 +1,7 @@
 #include "test_tools.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <set>
 #include <sstream>
@@ -14,6 +15,9 @@
 #include "../simulation/meter_recording.hpp"
 #include "../utilities/file_handler.hpp"
 #include "../utilities/log_handler.hpp"
+#include "../utilities/png_file.hpp"
+#include "../utilities/text.hpp"
+#include "stb_image.h"
 
 // Tests for utilities/ and for the small parts of simulation/ that work alone
 
@@ -272,6 +276,54 @@ namespace {
         Check("Now it works", Get_error([&] { builder.Build(); }).empty());
         Check_equal("Only gates and buffers are counted", static_cast<std::uint64_t>(builder.Get_gate_count()), 2);
     }
+
+    // Every picture is read again with stb_image, the same library that loads the icons
+    void Test_png() {
+        const auto check_picture = [](const std::string& what, int width, int height, const std::function<std::array<unsigned char, 3>(int, int)>& color) {
+            std::vector<unsigned char> rgba;
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    const auto [r, g, b] = color(x, y);
+                    rgba.insert(rgba.end(), {r, g, b, static_cast<unsigned char>(x % 7)}); // The alpha is not saved
+                }
+            }
+            const std::string png = util::Encode_png(width, height, rgba);
+            int read_width = 0;
+            int read_height = 0;
+            int channels = 0;
+            unsigned char* pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(png.data()), static_cast<int>(png.size()), &read_width, &read_height, &channels, 3);
+            Check(what + ": it can be read", pixels != nullptr && read_width == width && read_height == height && channels == 3);
+            bool is_same = pixels != nullptr;
+            for (std::size_t i = 0; is_same && i < static_cast<std::size_t>(width * height); i++) {
+                is_same = std::equal(pixels + i * 3, pixels + i * 3 + 3, rgba.begin() + static_cast<std::ptrdiff_t>(i * 4));
+            }
+            stbi_image_free(pixels);
+            Check(what + ": the same pixels", is_same);
+            return png.size();
+        };
+        const std::size_t flat_size = check_picture("One color", 800, 600, [](int, int) { return std::array<unsigned char, 3>{240, 241, 245}; });
+        Check("One color is small", flat_size < 20'000);
+        check_picture("One pixel", 1, 1, [](int, int) { return std::array<unsigned char, 3>{1, 2, 3}; });
+        check_picture("Stripes", 123, 45, [](int x, int y) { return std::array<unsigned char, 3>{static_cast<unsigned char>(x * 3), static_cast<unsigned char>(y * 5), static_cast<unsigned char>((x / 10) * 40)}; });
+        std::mt19937 random(7);
+        check_picture("Noise", 97, 61, [&random](int, int) {
+            return std::array<unsigned char, 3>{static_cast<unsigned char>(random()), static_cast<unsigned char>(random()), static_cast<unsigned char>(random())};
+        });
+        check_picture("Wider than the window of DEFLATE", 12'000, 3, [](int x, int y) { return std::array<unsigned char, 3>{static_cast<unsigned char>(x / 100), static_cast<unsigned char>(y), 0}; });
+        check_picture("Long same rows", 300, 300, [](int x, int) { return std::array<unsigned char, 3>{static_cast<unsigned char>(x % 5 == 0 ? 255 : 0), 0, 0}; });
+        Check_error("A wrong size", "wrong size", [] { util::Encode_png(2, 2, std::vector<unsigned char>(3)); });
+    }
+
+    void Test_number_texts() {
+        Check_text("Hex with leading zeros", util::Format_hex(0xF8, 12), "0x0F8");
+        Check_text("Hex of 1 bit", util::Format_hex(1, 1), "0x1");
+        Check_text("Hex of 64 bits", util::Format_hex(~std::uint64_t{0}, 64), "0xFFFFFFFFFFFFFFFF");
+        Check_text("1 bit", util::Format_value(1, 1), "1");
+        Check_text("A small number", util::Format_value(5, 8), "5\n0x05\n0b0000 0101");
+        Check_text("Negative if signed", util::Format_value(0xFE, 8), "254 (signed: -2)\n0xFE\n0b1111 1110");
+        Check_text("Odd width", util::Format_value(0b10011, 5), "19 (signed: -13)\n0x13\n0b1 0011");
+        Check_text("64 bits", util::Format_value(~std::uint64_t{0}, 64).substr(0, 35), "18446744073709551615 (signed: -1)\n0");
+    }
 }
 
 
@@ -286,6 +338,8 @@ std::vector<Test> Get_utility_tests() {
         {"Bit masks and limits", Test_bit_masks},
         {"Memory files", Test_memory_files},
         {"View of a signal meter", Test_meter_views},
-        {"Errors while building a circuit", Test_builder_errors}
+        {"Errors while building a circuit", Test_builder_errors},
+        {"PNG pictures", Test_png},
+        {"Numbers as text", Test_number_texts}
     };
 }

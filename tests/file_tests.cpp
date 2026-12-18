@@ -69,7 +69,7 @@ namespace {
                 } else if (auto* cable = std::get_if<dCircuit::CableSettings>(&settings)) {
                     cable->part_widths.assign(static_cast<std::size_t>(random_int(1, 10)), random_int(1, 6));
                 } else if (auto* constant = std::get_if<dCircuit::ConstantSettings>(&settings)) {
-                    *constant = {64, random()};
+                    *constant = {64, random(), random() % 2 == 0};
                 } else if (auto* clock = std::get_if<dCircuit::ClockSettings>(&settings)) {
                     clock->half_period = random();
                 } else if (auto* memory = std::get_if<dCircuit::MemorySettings>(&settings)) {
@@ -78,6 +78,7 @@ namespace {
                     interaction->bit_width = random_int(1, 64);
                     interaction->is_color = random() % 4 == 0; // Saving does not care if it is a lamp
                     interaction->pauses = random() % 4 == 0;
+                    interaction->is_hex = random() % 4 == 0;
                 } else if (auto* screen = std::get_if<dCircuit::ScreenSettings>(&settings)) {
                     const auto color = static_cast<dCircuit::ScreenColor>(random() % std::to_underlying(dCircuit::ScreenColor::COUNT));
                     *screen = {random_int(1, 10), random_int(1, 10), color, random_int(2, 1000)};

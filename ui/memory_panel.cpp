@@ -8,6 +8,7 @@
 #include "../circuit/editing.hpp"
 #include "../circuit/instances.hpp"
 #include "../simulation/memory_file.hpp"
+#include "../utilities/text.hpp"
 #include "widgets.hpp"
 
 // "Library-private" functions
@@ -177,7 +178,7 @@ namespace ui {
         }
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Address %llu (0x%s):\n%s", static_cast<unsigned long long>(address), Format_address(address, settings.address_bits).c_str(),
-                              Format_value(word, settings.data_bits).c_str());
+                              util::Format_value(word, settings.data_bits).c_str());
         }
     }
 

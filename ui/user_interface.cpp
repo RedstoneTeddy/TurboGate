@@ -1,6 +1,7 @@
 #include "user_interface.hpp"
 
 #include <algorithm>
+#include <format>
 #include <utility>
 
 #include "imgui/imgui.h"
@@ -10,8 +11,10 @@
 
 #include "../circuit/instances.hpp"
 #include "../editor/actions.hpp"
+#include "../engine/file_dialog.hpp"
 #include "../utilities/file_handler.hpp"
 #include "../utilities/log_handler.hpp"
+#include "../utilities/png_file.hpp"
 #include "library_panel.hpp"
 #include "status_bar.hpp"
 #include "widgets.hpp"
@@ -202,12 +205,15 @@ namespace ui {
 
     // The program stands still while one of them is open
     void UserInterface::Show_file_dialogs() {
-        if (!this->project_files.Wants_file_dialog() && !this->memory_files.Wants_file_dialog()) {
+        if (!this->project_files.Wants_file_dialog() && !this->memory_files.Wants_file_dialog() && this->picture_dialog == nullptr) {
             return;
         }
         try {
             this->project_files.Show_file_dialog();
             this->memory_files.Show_file_dialog();
+            if (const std::function<void()> action = std::exchange(this->picture_dialog, nullptr)) {
+                action();
+            }
         } catch (const std::exception& e) {
             util::Log_error("ui/user_interface.cpp", e.what());
             this->message.Show(e.what(), true);
@@ -474,6 +480,9 @@ namespace ui {
         if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) {
             this->project_files.Choose_save_folder();
         }
+        if (ImGui::MenuItem("Save Picture of the Canvas...", nullptr, false, this->Get_current_tab() != nullptr)) {
+            this->Save_picture();
+        }
         ImGui::Separator();
         if (ImGui::MenuItem("Settings...", "Ctrl+,")) {
             this->show_settings = true;
@@ -624,6 +633,52 @@ namespace ui {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
+    }
+
+    // Exactly what the canvas shows right now, with the colors of the simulation if it is active
+    void UserInterface::Save_picture() {
+        const CanvasTab* tab = this->Get_current_tab();
+        const auto module = this->document.Get_project().modules.find(this->current_module);
+        if (tab == nullptr || module == this->document.Get_project().modules.end()) {
+            return;
+        }
+        render::Image picture = tab->Get_picture();
+        if (picture.pixels.empty()) {
+            return;
+        }
+        std::string name = module->second.name;
+        std::replace_if(name.begin(), name.end(), [](char c) { return std::string_view("/\\:*?\"<>|").contains(c); }, '_'); // Not allowed in a file name
+        name += ".png";
+        const std::filesystem::path project_folder = this->document.Get_folder();
+
+        if (!engine::Can_show_file_dialog()) { // Then it goes next to the project, with a number if the name is taken
+            std::filesystem::path path = (project_folder.empty() ? util::Get_home_folder() : project_folder) / util::Text_to_path(name);
+            std::error_code ignored;
+            for (int number = 2; std::filesystem::exists(path, ignored); number++) {
+                path.replace_filename(util::Text_to_path(std::format("{} {}.png", name.substr(0, name.size() - 4), number)));
+            }
+            this->Write_picture(path, picture);
+            return;
+        }
+        const std::filesystem::path start_folder = engine::Get_start_folder(project_folder);
+        this->picture_dialog = [this, picture = std::move(picture), start_folder, name] {
+            if (auto path = engine::Ask_for_new_name(this->window, "Save Picture of the Canvas", start_folder, name)) {
+                if (path->extension() != ".png" && path->extension() != ".PNG") {
+                    *path += ".png";
+                }
+                this->Write_picture(*path, picture);
+            }
+        };
+    }
+
+    void UserInterface::Write_picture(const std::filesystem::path& path, const render::Image& picture) {
+        try {
+            util::Save_png(path, picture.width, picture.height, picture.pixels);
+            this->message.Show("Saved the picture " + util::Path_to_text(path.filename()), false);
+        } catch (const std::exception& e) {
+            util::Log_error("ui/user_interface.cpp", e.what());
+            this->message.Show(std::string("The picture was not saved: ") + e.what(), true);
+        }
     }
 
     // Opens the instance where the lamp is, and moves the camera to it

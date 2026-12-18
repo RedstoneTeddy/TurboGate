@@ -8,6 +8,7 @@
 #include "../circuit/keypad.hpp"
 #include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
+#include "../utilities/text.hpp"
 #include "colors.hpp"
 #include "sprites.hpp"
 
@@ -243,9 +244,11 @@ namespace render {
         float radius = 0.3f;
 
         switch (component.type) {
-            case ComponentType::CONSTANT:
-                text = std::to_string(std::get<dCircuit::ConstantSettings>(component.settings).value);
+            case ComponentType::CONSTANT: {
+                const auto& constant = std::get<dCircuit::ConstantSettings>(component.settings);
+                text = constant.is_hex ? util::Format_hex(constant.value, constant.bit_width) : std::to_string(constant.value);
                 break;
+            }
             case ComponentType::CLOCK: text = "Clock"; break;
             case ComponentType::SWITCH: text = "Switch"; break;
             case ComponentType::BUTTON: text = "Button"; break;

@@ -93,6 +93,9 @@ namespace {
         if (type != ComponentType::LAMP && (interaction.is_color || interaction.pauses)) {
             return "Only a Lamp can show a color or pause the simulation";
         }
+        if (type != ComponentType::NUMBER_DISPLAY && interaction.is_hex) {
+            return "Only a Number Display can show hex";
+        }
         if (interaction.is_color && interaction.bit_width != dCircuit::COLOR_LAMP_BITS) {
             return "A color lamp has 12 bits: 0xRGB, 4 bits each for red, green and blue";
         }
