@@ -63,7 +63,7 @@ namespace ui {
         void Draw_settings_window();
         void Draw_popups();
         void Draw_breakpoint_popup(); // When a lamp with "pause when on" has paused the simulation
-        void Save_picture();          // Of the visible canvas, as a PNG
+        void Save_picture(bool whole_module); // As a PNG: what the canvas shows, or the whole module
         void Write_picture(const std::filesystem::path& path, const render::Image& picture);
         void Show_lamp(const sim::Breakpoint& breakpoint);
         void Show_file_dialogs();

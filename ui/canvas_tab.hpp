@@ -45,6 +45,8 @@ namespace ui {
         bool Is_hovered() const { return this->is_hovered; } // The mouse is on the canvas
         const render::Camera& Get_camera() const { return this->camera; }
         render::Image Get_picture() const { return this->framebuffer.Read_pixels(); } // What the canvas showed in the last frame
+        // The whole module at a fixed zoom, without the selection. Empty if the module is empty.
+        render::Image Draw_whole_picture(const sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid);
 
     private:
         void Start_frame();

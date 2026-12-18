@@ -480,8 +480,16 @@ namespace ui {
         if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) {
             this->project_files.Choose_save_folder();
         }
-        if (ImGui::MenuItem("Save Picture of the Canvas...", nullptr, false, this->Get_current_tab() != nullptr)) {
-            this->Save_picture();
+        if (ImGui::BeginMenu("Save Picture", this->Get_current_tab() != nullptr)) {
+            if (ImGui::MenuItem("Whole Module...")) {
+                this->Save_picture(true);
+            }
+            ImGui::SetItemTooltip("Everything in this module, sharp and without the selection");
+            if (ImGui::MenuItem("Visible Part...")) {
+                this->Save_picture(false);
+            }
+            ImGui::SetItemTooltip("Exactly what the canvas shows right now");
+            ImGui::EndMenu();
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Settings...", "Ctrl+,")) {
@@ -635,15 +643,16 @@ namespace ui {
         ImGui::EndPopup();
     }
 
-    // Exactly what the canvas shows right now, with the colors of the simulation if it is active
-    void UserInterface::Save_picture() {
-        const CanvasTab* tab = this->Get_current_tab();
+    // With the colors of the simulation if it is active
+    void UserInterface::Save_picture(bool whole_module) {
+        CanvasTab* tab = this->Get_current_tab();
         const auto module = this->document.Get_project().modules.find(this->current_module);
         if (tab == nullptr || module == this->document.Get_project().modules.end()) {
             return;
         }
-        render::Image picture = tab->Get_picture();
+        render::Image picture = whole_module ? tab->Draw_whole_picture(this->simulation, this->renderer, this->settings.show_grid) : tab->Get_picture();
         if (picture.pixels.empty()) {
+            this->message.Show("There is nothing to save in this module", true);
             return;
         }
         std::string name = module->second.name;
@@ -662,7 +671,7 @@ namespace ui {
         }
         const std::filesystem::path start_folder = engine::Get_start_folder(project_folder);
         this->picture_dialog = [this, picture = std::move(picture), start_folder, name] {
-            if (auto path = engine::Ask_for_new_name(this->window, "Save Picture of the Canvas", start_folder, name)) {
+            if (auto path = engine::Ask_for_new_name(this->window, "Save Picture", start_folder, name)) {
                 if (path->extension() != ".png" && path->extension() != ".PNG") {
                     *path += ".png";
                 }

@@ -24,6 +24,9 @@ namespace {
     const render::Color SELECTED_WIRE_COLOR = {45, 125, 245, 120};
     const render::Color BOX_FILL = {45, 125, 245, 25};
     const float PIN_TOOLTIP_DELAY = 0.5f; // Seconds
+    const double WHOLE_PICTURE_ZOOM = 40.0;           // Pixels per grid unit: twice the normal zoom, so the texts are sharp
+    const int MAX_PICTURE_SIDE = 16384;
+    const double MAX_PICTURE_PIXELS = 30'000'000.0; // About 120 MB while it is made
 
     void Add_path(render::CanvasScene& scene, const std::vector<GridPos>& path, float thickness, const render::Color& color) {
         for (std::size_t i = 0; i + 1 < path.size(); i++) {
@@ -239,6 +242,32 @@ namespace ui {
             const std::string bits = Format_count(static_cast<std::size_t>(pin->bit_width), "bit");
             ImGui::SetTooltip("%s%s%s", pin->name.c_str(), pin->name.empty() ? "" : ": ", bits.c_str());
         }
+    }
+
+    render::Image CanvasTab::Draw_whole_picture(const sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid) {
+        if (this->scene_min == this->scene_max) {
+            return {};
+        }
+        const glm::dvec2 scene_size = this->scene_max - this->scene_min + 4.0; // With some space around it
+        int max_side = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_side);
+        max_side = std::min(max_side, MAX_PICTURE_SIDE);
+        // As sharp as the normal zoom, but smaller for huge modules: the side of a texture and the memory are limited
+        const double zoom = std::min({WHOLE_PICTURE_ZOOM, max_side / scene_size.x, max_side / scene_size.y,
+                                      std::sqrt(MAX_PICTURE_PIXELS / (scene_size.x * scene_size.y))});
+        render::Framebuffer target;
+        target.Set_size(std::max(static_cast<int>(scene_size.x * zoom), 1), std::max(static_cast<int>(scene_size.y * zoom), 1));
+        const render::Camera camera{(this->scene_min + this->scene_max) * 0.5, zoom};
+
+        renderer.Begin(camera, target, show_grid);
+        renderer.Draw_groups(this->circuit_mesh, camera, target);
+        if (simulation.Is_active() && this->live_view.Get_instance()) {
+            this->live_view.Draw(simulation, renderer, this->circuit_mesh, camera, target);
+        } else {
+            renderer.Draw_mesh(this->circuit_mesh, camera, target);
+        }
+        renderer.End();
+        return target.Read_pixels();
     }
 
     // Into the framebuffer. What comes later is in front of everything before it
