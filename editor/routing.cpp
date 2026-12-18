@@ -15,6 +15,7 @@ using dCircuit::PinInfo;
 namespace {
     const int SEARCH_DISTANCE = 12;          // How far the search goes, in grid units
     const std::size_t MAX_WIRES = 200;       // Moving more wires than this at once would take too long
+    const std::size_t MAX_NEW_WAYS = 5000;   // If the user asks for it, waiting a little is fine
     const int CONFLICT_COST = 1000;          // Looks like a connection that does not exist
     const int THROUGH_COMPONENT_COST = 100;  // Only ugly
 
@@ -72,6 +73,24 @@ namespace {
             }
         }
         return ways;
+    }
+
+    // One after the other, so every wire sees the new ways of the wires before it. "ids" have to be sorted.
+    void Route_wires(const dCircuit::Project& project, dCircuit::Module& module, const std::vector<dCircuit::WireId>& ids) {
+        dEditor::Geometry geometry = editor::Build_geometry(project, module);
+        for (const dCircuit::WireId id : ids) {
+            dCircuit::Wire& wire = module.wires.at(id);
+            const auto pins = circuit::Find_wire_pins(project, module, wire);
+            if (!pins) {
+                continue;
+            }
+            wire.bend_points = editor::Find_free_way(geometry, module, pins->from, pins->to);
+            for (dEditor::WireShape& shape : geometry.wires) {
+                if (shape.id == id) {
+                    shape.path = circuit::Get_wire_path(pins->from.pos, pins->to.pos, wire.bend_points);
+                }
+            }
+        }
     }
 
     int Get_length(const std::vector<Line>& lines) {
@@ -156,20 +175,23 @@ namespace editor {
             return;
         }
         std::sort(wire_ids.begin(), wire_ids.end()); // So the result does not depend on the order in the map
+        Route_wires(project, module, wire_ids);
+    }
 
-        dEditor::Geometry geometry = Build_geometry(project, module);
-        for (const dCircuit::WireId id : wire_ids) {
-            dCircuit::Wire& wire = module.wires.at(id);
-            const auto pins = circuit::Find_wire_pins(project, module, wire);
-            if (!pins) {
-                continue;
-            }
-            wire.bend_points = Find_free_way(geometry, module, pins->from, pins->to);
-            for (dEditor::WireShape& shape : geometry.wires) {
-                if (shape.id == id) {
-                    shape.path = circuit::Get_wire_path(pins->from.pos, pins->to.pos, wire.bend_points); // The next wires have to see the new way
-                }
+    void Find_new_ways(const dCircuit::Project& project, dCircuit::Module& module, const std::unordered_set<dCircuit::WireId>& ids) {
+        std::vector<dCircuit::WireId> wire_ids;
+        for (const dCircuit::WireId id : ids) {
+            if (module.wires.contains(id)) {
+                wire_ids.push_back(id);
             }
         }
+        if (wire_ids.size() > MAX_NEW_WAYS) {
+            return;
+        }
+        std::sort(wire_ids.begin(), wire_ids.end());
+        for (const dCircuit::WireId id : wire_ids) {
+            module.wires.at(id).bend_points.clear(); // The old corners must not be in the way of the new ones
+        }
+        Route_wires(project, module, wire_ids);
     }
 }

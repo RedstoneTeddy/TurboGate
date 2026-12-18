@@ -162,7 +162,7 @@ namespace {
         Check("The ALU has wide pins", std::get<dCircuit::PortSettings>(alu_module.components.at(Find_port(alu_module, "Operation")).settings).bit_width == 4);
 
         // Save it, load it, and calculate
-        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}()));
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("turbogate_test_" + std::to_string(std::random_device{}()));
         document.Save_as(folder);
         const dCircuit::Project loaded = circuit::Load_project(folder);
         std::filesystem::remove_all(folder);
@@ -220,7 +220,7 @@ namespace {
         }
         Check("The main module can not be deleted", has_failed);
 
-        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}()));
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("turbogate_test_" + std::to_string(std::random_device{}()));
         document.Save_as(folder);
         document.Delete_module(inner);
         document.Update();

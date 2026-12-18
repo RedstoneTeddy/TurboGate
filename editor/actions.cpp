@@ -138,6 +138,24 @@ namespace {
             Clean_bend_points(wire, pins->from.pos, pins->to.pos);
         }
     }
+
+    // Types that have the same pins, or nearly. A component can only change to a type of its own family.
+    const std::vector<std::vector<dCircuit::ComponentType>> TYPE_FAMILIES = {
+        {dCircuit::ComponentType::AND, dCircuit::ComponentType::OR, dCircuit::ComponentType::XOR, dCircuit::ComponentType::NAND,
+         dCircuit::ComponentType::NOR, dCircuit::ComponentType::XNOR, dCircuit::ComponentType::NOT, dCircuit::ComponentType::BUFFER},
+        {dCircuit::ComponentType::SWITCH, dCircuit::ComponentType::BUTTON},
+        {dCircuit::ComponentType::LAMP, dCircuit::ComponentType::NUMBER_DISPLAY, dCircuit::ComponentType::METER},
+        {dCircuit::ComponentType::RAM, dCircuit::ComponentType::ROM},
+    };
+
+    const std::vector<dCircuit::ComponentType>* Find_family(dCircuit::ComponentType type) {
+        for (const std::vector<dCircuit::ComponentType>& family : TYPE_FAMILIES) {
+            if (std::find(family.begin(), family.end(), type) != family.end()) {
+                return &family;
+            }
+        }
+        return nullptr;
+    }
 }
 
 
@@ -292,6 +310,58 @@ namespace editor {
         for (const dCircuit::WireId id : Find_cables(module, ids)) {
             change(module.wires.at(id));
         }
+    }
+
+    std::vector<dCircuit::ComponentType> Get_type_changes(const Module& module, const std::unordered_set<ComponentId>& ids) {
+        std::vector<const Component*> components;
+        for (const ComponentId id : ids) {
+            if (const auto component = module.components.find(id); component != module.components.end()) {
+                components.push_back(&component->second);
+            }
+        }
+        if (components.empty() || components.size() != ids.size()) {
+            return {};
+        }
+        const std::vector<dCircuit::ComponentType>* family = Find_family(components.front()->type);
+        const auto is_in_family = [family](const Component* component) { return Find_family(component->type) == family; };
+        if (family == nullptr || !std::all_of(components.begin(), components.end(), is_in_family)) {
+            return {};
+        }
+        std::vector<dCircuit::ComponentType> types;
+        for (const dCircuit::ComponentType type : *family) {
+            const auto fits = [type](const Component* component) {
+                return circuit::Check_settings(*component).empty() && circuit::Check_settings(Convert_component(*component, type)).empty();
+            };
+            const auto has_type = [type](const Component* component) { return component->type == type; };
+            const bool is_new = !std::all_of(components.begin(), components.end(), has_type);
+            if (is_new && std::all_of(components.begin(), components.end(), fits)) {
+                types.push_back(type);
+            }
+        }
+        std::sort(types.begin(), types.end());
+        return types;
+    }
+
+    Component Convert_component(Component component, dCircuit::ComponentType type) {
+        if (Find_family(component.type) != Find_family(type) || Find_family(type) == nullptr) {
+            component.type = type;
+            component.settings = circuit::Get_default_settings(type);
+            return component;
+        }
+        component.type = type;
+        if (auto* gate = std::get_if<dCircuit::GateSettings>(&component.settings)) {
+            const bool has_one_input = type == dCircuit::ComponentType::NOT || type == dCircuit::ComponentType::BUFFER;
+            gate->input_count = has_one_input ? 1 : std::max(gate->input_count, 2);
+            gate->delay = type == dCircuit::ComponentType::BUFFER ? gate->delay : 1;
+        }
+        if (auto* interaction = std::get_if<dCircuit::InteractionSettings>(&component.settings)) {
+            if (type != dCircuit::ComponentType::LAMP) {
+                interaction->is_color = false;
+                interaction->pauses = false;
+            }
+            interaction->is_hex = type == dCircuit::ComponentType::NUMBER_DISPLAY && interaction->is_hex;
+        }
+        return component;
     }
 
     dEditor::Fragment Create_fragment(const Module& module, dCircuit::ComponentType type) {

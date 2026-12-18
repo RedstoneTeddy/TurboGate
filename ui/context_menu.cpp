@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <unordered_set>
+#include <vector>
 
 #include "imgui/imgui.h"
 
+#include "../editor/actions.hpp"
 #include "widgets.hpp"
 
 using dCircuit::Component;
@@ -37,10 +39,25 @@ namespace {
         }
     }
 
+    // For example an AND becomes an OR, and keeps its wires
+    void Draw_type_changes(editor::ModuleEditor& module_editor) {
+        const std::vector<dCircuit::ComponentType> types = editor::Get_type_changes(module_editor.Get_module(), module_editor.Get_selection().components);
+        if (types.empty() || !ImGui::BeginMenu("Change to")) {
+            return;
+        }
+        for (const dCircuit::ComponentType type : types) {
+            if (ImGui::MenuItem(ui::Get_type_name(type))) {
+                module_editor.Change_type(type);
+            }
+        }
+        ImGui::EndMenu();
+    }
+
     void Draw_components(editor::Document& document, editor::ModuleEditor& module_editor, ContextMenuAction& action) {
         if (ImGui::MenuItem("Rotate", "R")) {
             module_editor.Rotate();
         }
+        Draw_type_changes(module_editor);
         if (ImGui::MenuItem("Duplicate", "Ctrl+D")) {
             module_editor.Start_floating(module_editor.Copy_selected());
         }
@@ -120,6 +137,10 @@ namespace ui {
         if (const auto color = Color_palette(wire.color)) {
             module_editor.Set_cable_color(*color);
             ImGui::CloseCurrentPopup();
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem(wires.size() == 1 ? "Find a New Way" : "Find New Ways")) { // Forgets the old corners
+            module_editor.Find_new_ways();
         }
         ImGui::Separator();
     }

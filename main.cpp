@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
         util::Open_log(util::Get_program_folder() / "log.txt");
         util::Log_info("main.cpp", "Program started");
 
-        engine::Window window("Logic Gate Simulator");
+        engine::Window window("TurboGate");
         ui::UserInterface user_interface(window);
         const std::vector<std::string> arguments = util::Get_arguments(argc, argv);
         if (arguments.empty() || !user_interface.Open_project(std::filesystem::absolute(util::Text_to_path(arguments[0])))) {

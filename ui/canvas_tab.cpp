@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <unordered_set>
 #include <utility>
 
 #include "imgui/imgui.h"
@@ -23,6 +24,9 @@ namespace {
     const render::Color SELECTION_FILL = {45, 125, 245, 45};
     const render::Color SELECTED_WIRE_COLOR = {45, 125, 245, 120};
     const render::Color BOX_FILL = {45, 125, 245, 25};
+    const render::Color CABLE_HIGHLIGHT = {255, 165, 0, 110}; // The whole cable below the mouse
+    const render::Color CABLE_PIN_COLOR = {235, 135, 0};
+    const double PIN_REACH = 0.6; // Like in the editor
     const float PIN_TOOLTIP_DELAY = 0.5f; // Seconds
     const double WHOLE_PICTURE_ZOOM = 40.0;           // Pixels per grid unit: twice the normal zoom, so the texts are sharp
     const int MAX_PICTURE_SIDE = 16384;
@@ -72,6 +76,54 @@ namespace {
             const glm::vec2 other_corner(module_editor.Get_mouse().x, module_editor.Get_mouse().y);
             const float border = static_cast<float>(1.5 / zoom); // Always the same size on the screen
             scene.shapes.push_back(render::ShapeInstance{glm::min(corner, other_corner), glm::abs(corner - other_corner), 0.0f, border, BOX_FILL, SELECTION_COLOR});
+        }
+        return scene;
+    }
+
+    // The cable below the mouse, as the output where it starts. On an input, it is the cable that goes into it.
+    std::optional<dCircuit::PinRef> Find_cable_at(const dCircuit::Module& module, const dEditor::Geometry& geometry, const dEditor::Point& mouse, double wire_reach) {
+        if (const auto pin = editor::Find_pin_at(geometry, mouse, PIN_REACH)) {
+            if (pin->ref.direction == dCircuit::PinDirection::OUTPUT) {
+                return pin->ref;
+            }
+            for (const auto& [id, wire] : module.wires) {
+                if (wire.to == pin->ref) {
+                    return wire.from;
+                }
+            }
+            return std::nullopt;
+        }
+        if (const auto hit = editor::Find_wire_at(geometry, mouse, wire_reach)) {
+            return module.wires.at(hit->id).from;
+        }
+        return std::nullopt;
+    }
+
+    // All wires from this output, and rings around the pins at their ends
+    render::CanvasScene Build_cable_scene(const dCircuit::Module& module, const dEditor::Geometry& geometry, const dCircuit::PinRef& output) {
+        render::CanvasScene scene;
+        std::unordered_set<dCircuit::WireId> wires;
+        std::vector<dCircuit::PinRef> ends = {output};
+        std::unordered_set<dCircuit::ComponentId> end_components = {output.component}; // To check the pins quickly
+        for (const auto& [id, wire] : module.wires) {
+            if (wire.from == output) {
+                wires.insert(id);
+                ends.push_back(wire.to);
+                end_components.insert(wire.to.component);
+            }
+        }
+        if (wires.empty()) {
+            return scene; // Only a pin, and the editor already shows that one
+        }
+        for (const dEditor::WireShape& shape : geometry.wires) {
+            if (wires.contains(shape.id)) {
+                Add_path(scene, shape.path, 0.55f, CABLE_HIGHLIGHT);
+            }
+        }
+        for (const dCircuit::PinInfo& pin : geometry.pins) {
+            if (end_components.contains(pin.ref.component) && std::find(ends.begin(), ends.end(), pin.ref) != ends.end()) {
+                scene.shapes.push_back(render::Make_circle(To_vec2(pin.pos), 0.8f, 0.15f, render::NO_COLOR, CABLE_PIN_COLOR));
+            }
         }
         return scene;
     }
@@ -180,6 +232,11 @@ namespace ui {
         ImGui::InvisibleButton("canvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
         // Also true while something is dragged here from the library
         this->is_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        this->is_using_minimap = this->show_minimap && this->minimap.Handle_mouse(this->camera, pixel_ratio, this->is_hovered);
+        if (this->is_using_minimap) {
+            this->is_hovered = false;
+            this->keep_fitted = false;
+        }
         if (ImGui::IsMousePosValid()) {
             const dEditor::Point mouse = this->Handle_camera({pos.x, pos.y}, {size.x, size.y}, pixel_ratio, !can_edit);
             const double wire_reach = std::max(0.3, 5.0 * pixel_ratio / this->camera.zoom); // At least 5 pixels, also if zoomed far out
@@ -198,6 +255,7 @@ namespace ui {
                     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                 }
             }
+            this->Update_cable_highlight(module_editor, mouse, wire_reach);
         }
         if (can_edit) {
             const ContextMenuAction action = this->context_menu.Draw(document, module_editor);
@@ -221,11 +279,35 @@ namespace ui {
             static_cast<ImTextureID>(this->framebuffer.Get_texture()), pos, ImVec2(pos.x + size.x, pos.y + size.y),
             ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f) // In OpenGL the first row of a texture is at the bottom
         );
+        if (this->show_minimap) {
+            this->minimap.Draw(renderer, this->circuit_mesh, this->circuit_revision, this->scene_min, this->scene_max, this->camera, {pos.x, pos.y}, {size.x, size.y}, pixel_ratio);
+        } else {
+            this->minimap.Hide();
+        }
         if (this->is_hovered && module_editor.Get_mode() == Mode::WIRE && !module_editor.Get_wire_draft().error.empty()) {
             ImGui::SetTooltip("%s", module_editor.Get_wire_draft().error.c_str());
         } else if (can_edit) { // While simulating, the live view shows the value of the pin
             this->Draw_pin_tooltip(module_editor);
         }
+    }
+
+    void CanvasTab::Update_cable_highlight(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach) {
+        const bool is_moved = mouse.x != this->highlight_mouse.x || mouse.y != this->highlight_mouse.y;
+        const bool is_changed = this->highlight_revision != module_editor.Get_revision();
+        if (!this->is_hovered || module_editor.Get_mode() != Mode::IDLE || this->is_mouse_down) {
+            this->highlighted_cable.reset();
+            return;
+        }
+        if (!is_moved && !is_changed) {
+            return; // Searching the wires is not free in huge modules
+        }
+        this->highlight_mouse = mouse;
+        const auto cable = Find_cable_at(module_editor.Get_module(), module_editor.Get_geometry(), mouse, wire_reach);
+        if (cable && (cable != this->highlighted_cable || is_changed)) {
+            this->highlight_mesh.Upload(Build_cable_scene(module_editor.Get_module(), module_editor.Get_geometry(), *cable));
+        }
+        this->highlighted_cable = cable;
+        this->highlight_revision = module_editor.Get_revision();
     }
 
     // How many bits a pin has, if the mouse stays on it for a moment
@@ -286,6 +368,9 @@ namespace ui {
             }
         }
         renderer.Draw_mesh(this->selection_mesh, this->camera, this->framebuffer);
+        if (this->highlighted_cable) {
+            renderer.Draw_mesh(this->highlight_mesh, this->camera, this->framebuffer);
+        }
         if (module_editor.Get_mode() == Mode::FLOATING && this->is_hovered) {
             const GridPos offset = module_editor.Get_floating_offset();
             render::Camera floating_camera = this->camera; // Moving the camera is much cheaper than moving all the shapes
@@ -309,7 +394,7 @@ namespace ui {
 
         // Move the camera: drag with the right or the middle mouse button. While simulating, the left one is free too.
         const bool is_left_dragging = is_simulating && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
-        const bool is_moving_camera = ImGui::IsItemActive() && (is_left_dragging || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle));
+        const bool is_moving_camera = !this->is_using_minimap && ImGui::IsItemActive() && (is_left_dragging || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle));
         if (is_moving_camera && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
             this->keep_fitted = false;
             this->camera.center -= glm::dvec2(io.MouseDelta.x, io.MouseDelta.y) * pixel_ratio / this->camera.zoom;

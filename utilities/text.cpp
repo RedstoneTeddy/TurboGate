@@ -24,6 +24,20 @@ namespace util {
         return To_lower(text).contains(To_lower(part));
     }
 
+    std::optional<int> Get_match_rank(const std::string& name, const std::string& search) {
+        const std::string lower_name = To_lower(name);
+        const std::string lower_search = To_lower(search);
+        const std::size_t pos = lower_name.find(lower_search);
+        if (lower_search.empty() || (pos != 0 && pos != std::string::npos)) {
+            const bool starts_a_word = !lower_search.empty() && lower_name.contains(" " + lower_search);
+            return starts_a_word ? 2 : (pos == std::string::npos ? std::nullopt : std::optional<int>(3));
+        }
+        if (pos == std::string::npos) {
+            return std::nullopt;
+        }
+        return lower_name == lower_search ? 0 : 1;
+    }
+
     std::string Format_hex(std::uint64_t value, int bit_width) {
         return std::format("0x{:0{}X}", value, std::clamp((bit_width + 3) / 4, 1, 16));
     }

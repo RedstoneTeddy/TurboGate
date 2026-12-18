@@ -498,7 +498,7 @@ namespace {
             {"", 0, {}}
         };
 
-        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}()));
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("turbogate_test_" + std::to_string(std::random_device{}()));
         circuit::Save_project(project, folder);
         const dCircuit::Project loaded = circuit::Load_project(folder);
         std::filesystem::remove_all(folder);

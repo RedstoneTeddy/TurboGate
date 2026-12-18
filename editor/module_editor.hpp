@@ -45,6 +45,8 @@ namespace editor {
         void Start_floating(const dEditor::Fragment& fragment); // Hangs it on the mouse. The next click places it.
         void Place_floating(bool keep);
         bool Change_component(dCircuit::Component component); // Same id, new settings. Returns false if they are not allowed.
+        void Change_type(dCircuit::ComponentType type);       // Of all selected components, see Get_type_changes. The wires stay.
+        void Find_new_ways();                                 // For the selected wires
         void Remove_cable_part(dCircuit::ComponentId id, std::size_t part); // Of a Splitter or Merger
         void Set_cable_label(const std::string& label);       // Of all selected cables
         void Set_cable_color(dCircuit::CableColor color);

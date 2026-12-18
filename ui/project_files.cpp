@@ -39,6 +39,19 @@ namespace {
 
 namespace ui {
 
+    std::vector<std::filesystem::path> Get_examples() {
+        std::vector<std::filesystem::path> examples;
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator(util::Get_asset_path("examples"), error)) {
+            std::error_code ignored;
+            if (std::filesystem::exists(entry.path() / "project.json", ignored)) {
+                examples.push_back(entry.path());
+            }
+        }
+        std::sort(examples.begin(), examples.end());
+        return examples;
+    }
+
     ProjectFiles::ProjectFiles(engine::Window& window, editor::Document& document, StatusMessage& message, const std::function<void()>& project_changed)
         : window(window), document(document), message(message), project_changed(project_changed), modified_since(glfwGetTime()) {
         this->Load_recent_projects();
@@ -97,8 +110,12 @@ namespace ui {
         this->Ask_to_save([this] { this->New_project(); });
     }
 
-    void ProjectFiles::Ask_for_example() {
-        this->Ask_to_save([this] { this->Open_project(Get_example_path(), true); });
+    void ProjectFiles::Ask_for_example(const std::filesystem::path& example_folder) {
+        this->Ask_to_save([this, example_folder] { this->Open_project(example_folder, true); });
+    }
+
+    void ProjectFiles::Ask_to_open(const std::filesystem::path& project_folder) {
+        this->Ask_to_save([this, project_folder] { this->show_open_popup = !this->Open_project(project_folder); }); // The popup shows the error
     }
 
     void ProjectFiles::Ask_for_project() {
@@ -112,7 +129,7 @@ namespace ui {
         }
         this->file_dialog = [this] {
             const std::filesystem::path folder = this->recent_projects.empty() ? std::filesystem::path() : this->recent_projects.front().parent_path();
-            const auto path = engine::Ask_for_file(this->window, "Open Project: select its project.json", engine::Get_start_folder(folder), {"Logic Gate Projects", "project.json"});
+            const auto path = engine::Ask_for_file(this->window, "Open Project: select its project.json", engine::Get_start_folder(folder), {"TurboGate Projects", "project.json"});
             if (path && !this->Open_project(Get_project_folder(*path))) {
                 this->show_open_popup = true; // Shows the error
             }
@@ -156,7 +173,7 @@ namespace ui {
         const std::vector<std::filesystem::path> folders = this->recent_projects; // A copy, because opening one changes the list
         for (const std::filesystem::path& folder : folders) {
             if (ImGui::MenuItem(util::Path_to_text(folder).c_str())) {
-                this->Ask_to_save([this, folder] { this->show_open_popup = !this->Open_project(folder); }); // The popup shows the error
+                this->Ask_to_open(folder);
             }
         }
     }
@@ -321,7 +338,7 @@ namespace ui {
     void ProjectFiles::Draw_save_popup() {
         if (this->show_save_popup && this->path_text.empty()) {
             const std::filesystem::path folder = this->document.Get_folder();
-            const std::filesystem::path parent = folder.empty() ? util::Get_home_folder() / "Logic Gate Projects" : folder.parent_path();
+            const std::filesystem::path parent = folder.empty() ? util::Get_home_folder() / "TurboGate Projects" : folder.parent_path();
             const std::string name = this->document.Get_project().name;
             this->path_text = util::Path_to_text(parent / util::Text_to_path(folder.empty() ? name : name + " Copy"));
         }

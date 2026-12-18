@@ -384,7 +384,7 @@ namespace {
         Check_equal("Written in the first tick", Read(early_simulator, early_output), 9);
 
         // Save the content and load it again
-        const std::string file_path = (std::filesystem::temp_directory_path() / "logic_gate_simulator_test.bin").string();
+        const std::string file_path = (std::filesystem::temp_directory_path() / "turbogate_test.bin").string();
         const dSim::MemoryBlock& memory = simulator.Get_memory(data_out.parts[0].node);
         sim::Save_memory_file(file_path, memory);
         Check_equal("File size", std::filesystem::file_size(file_path), 32);

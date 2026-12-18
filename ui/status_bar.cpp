@@ -29,7 +29,7 @@ namespace {
         if (!selection.Is_empty()) {
             return "Drag: move    R: rotate    Del: delete    Ctrl+C, Ctrl+V: copy";
         }
-        return "Drag from a pin or a wire: new wire    Right mouse button: move    Mouse wheel: zoom    F: show everything";
+        return "Drag from a pin or a wire: new wire    Space: place something    Right mouse button: move    Mouse wheel: zoom    F1: all shortcuts";
     }
 
     void Draw_simulation_status(const sim::Simulation& simulation, const ui::SimulationControls& controls, bool is_keyboard_captured) {

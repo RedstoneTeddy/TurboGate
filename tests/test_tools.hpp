@@ -67,7 +67,7 @@ inline void Check_error(const std::string& what, const std::string& expected_tex
 
 // An empty folder which is deleted at the end of the test
 struct TemporaryFolder {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}()));
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("turbogate_test_" + std::to_string(std::random_device{}()));
     TemporaryFolder() { std::filesystem::create_directories(this->path); }
     ~TemporaryFolder() {
         std::error_code ignored;

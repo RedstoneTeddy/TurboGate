@@ -1,4 +1,4 @@
-# Logic Gate Simulator: Plan
+# TurboGate: Plan
 
 This plan covers the architecture, the data structures and the build order. The code blocks are the intended headers. Details may change once we build them.
 
@@ -50,7 +50,7 @@ test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
 assets/             Sprites, shaders, fonts, example project
 ```
 
-In `ui/`, `user_interface` only puts everything together. The work is done by parts with one job each: `simulation_controls` (toolbar, shortcuts, full window), `project_files` (open, save, recent projects, saving automatically), `memory_files` (files of RAMs and ROMs), `module_popups` (making and deleting modules), `search_popup` (`Ctrl` + `F`), one file per panel, `canvas_tab` with its `context_menu`, and `status_bar`. The properties also use `port_list` (the order of the pins) and `property_rows`. Small widgets that more than one panel needs are in `widgets`.
+In `ui/`, `user_interface` only puts everything together. The work is done by parts with one job each: `simulation_controls` (toolbar, shortcuts, full window), `project_files` (open, save, recent projects, saving automatically), `memory_files` (files of RAMs and ROMs), `module_popups` (making and deleting modules), `search_popup` (`Ctrl` + `F`), `quick_place` (`Space`), `shortcuts_window` (`F1`), `start_page`, one file per panel, `canvas_tab` with its `context_menu` and `minimap`, and `status_bar`. The properties also use `port_list` (the order of the pins) and `property_rows`. Small widgets that more than one panel needs are in `widgets`.
 
 Some big parts are split into two files: `circuit/project_file` handles the files of a project, and `circuit/module_json` what is inside of one. `editor/module_editor_mouse.cpp` is the part of `module_editor` that reacts to the mouse.
 
@@ -594,7 +594,8 @@ Details:
 | `F11` | Full-window mode: only the circuit, without the panels. `Esc` goes back |
 | Click on a switch or an input of the main module | Flips it. With more than 1 bit, you type the value (`12`, `0xC` or `0b1100`) |
 | Hold a button | Pressed until you release it |
-| Mouse on a wire or pin | Shows the value and the number of bits |
+| Mouse on a wire or pin | Shows the value and the number of bits. The whole cable lights up |
+| `Alt` + `Left`, `Alt` + `Right` | Back and forward, like in the editor |
 | Double-click on a RAM or ROM | Shows its content, and can save it to a file |
 | Double-click on a module | Looks inside this instance. The path above the canvas leads back |
 
@@ -705,7 +706,7 @@ The editor is split in two. `editor/` does the work and knows nothing about the 
 | `editor/actions` | Bigger changes: move, rotate, delete, copy, insert |
 | `editor/module_extraction` | Turns the selected parts into a new module |
 | `editor/geometry` | Where is everything? Finds what is below the mouse |
-| `editor/routing` | Finds a free way for new wires |
+| `editor/routing` | Finds a free way for new wires, or a new way for old ones |
 | `editor/search` | Finds components, cables and modules by their name |
 | `data_classes/data_editor.hpp` | Selection, clipboard, the wire that is being drawn... |
 
@@ -714,6 +715,7 @@ How it works:
 | Input | Does |
 |---|---|
 | Drag or click in the library | New component hangs on the mouse. Shift places more than one |
+| `Space` on the canvas | Type a name (`xor`, or the name of a module), `Enter`: it hangs on the mouse |
 | Drag from pin to pin, or click both | New wire. Clicks in between add corners |
 | Drag from a wire | New wire with the same signal |
 | Drag a selected wire | Moves this piece of it |
@@ -724,13 +726,16 @@ How it works:
 | Double-click on a module | Opens it |
 | Double-click on a comment | Changes its text |
 | Keep the mouse on a pin | Shows its name and how many bits it has |
-| Click with the right mouse button | Menu: open, rotate, duplicate, copy, cut, delete, paste |
+| Mouse on a wire or pin | The whole cable lights up, with the pins at its ends |
+| Click with the right mouse button | Menu: open, rotate, change to another type, duplicate, copy, cut, delete, paste. On a wire: label, color, find a new way |
 | `R`, `Del`, `Esc`, `F` | Rotate, delete, cancel, show everything |
 | `Ctrl` + `Z` `Y` `C` `X` `V` `D` `A` | Undo, redo, copy, cut, paste, duplicate, select all |
 | `Ctrl` + `G` | Make a module from the selection |
 | `Ctrl` + `Shift` + `G` | Make a group around the selection |
 | `Ctrl` + `N` `O` `S` | New, open, save |
 | `Ctrl` + `F` | Find something in the whole project |
+| `Alt` + `Left`, `Alt` + `Right` | Back and forward: to the module and the place where you were before. The side buttons of the mouse do the same |
+| `F1` | A window with all keys and mouse actions |
 
 - **Undo** stores a copy of the module before every edit. That sounds wasteful, but one module usually has a few hundred components, because big things are built from smaller modules. In return we need no "undo" code for every single action. The history is limited to 100 steps, and to fewer for huge modules.
 - **Wires do not lie on top of each other:** when you connect or move something, the editor looks for a free way (`editor/routing`). If you add corners yourself, it does not change them. It does not know rotated components yet, so add corners there.
@@ -740,6 +745,13 @@ How it works:
 - **Values on hover:** while the simulation is active, a pin or a cable under the mouse shows its value in decimal, hex and binary (in groups of 4 bits). The name is the label of the cable, or the name of the pin. If the highest bit is set, it also shows the value as a signed number: `200 (signed: -56)`.
 - **Pictures:** File > Save Picture saves a PNG, with the colors of the simulation if it is active. *Whole Module* draws everything once more into its own framebuffer, at 40 pixels per grid unit (less for huge modules: at most 16384 pixels per side and 30 million pixels), without the selection, and with the grid only if it is switched on. *Visible Part* is exactly what the canvas shows. `utilities/png_file` writes it without a library: RGB, and a simple compression that only looks one pixel to the left and one row up, which is enough for flat colors. Without a file dialog, it goes next to the project.
 - **Search:** `Ctrl` + `F` finds components (by name or type), labels of cables and modules, and `Enter` goes there. It also works while the simulation runs. Results in the open module come first, and there are at most 500. The search field in the library filters the library, and `Enter` takes the first result.
+- **Quick place:** `Space` opens a small list at the mouse with all types of components and all modules that can be placed here (not the module itself, and not one that contains it). The best fit comes first: the same name, then names that start with the text, then names with a word that starts with it, then the rest (`util::Get_match_rank`).
+- **Change to another type** keeps the id, the name and the wires. Only types with nearly the same pins are offered: gates among each other, Switch and Button, Lamp, Number Display and Meter, RAM and ROM (`editor::Get_type_changes`). Settings that only the old type had are reset, for example the delay of a Buffer. If the new type has fewer inputs, the wires of the missing ones are removed. It is one undo step, also for many selected components.
+- **Find a new way** forgets the corners of the selected wires and lets `editor/routing` search again, one wire after the other, so later wires see the new ways of the earlier ones.
+- **Back and forward** remember the module and the camera, before you open another module (double-click, library, tabs), before a search result or a problem moves the camera, and before the start page. At most 50 places. Opening another project forgets them.
+- **Minimap:** if the module does not fit into the view, a small picture of it is in the bottom right corner, with a rectangle for the visible part. A click or a drag on it moves the camera there. It is drawn into its own framebuffer, only when the module changes. It can be switched off in the View menu.
+- **Start page:** when no module is open, the canvas shows big buttons: continue with the open project, new project, open project, the examples and the recent projects. At the start of the program it is shown instead of the last project, unless it is switched off in the settings. Help > Start Page closes all tabs to get there.
+- **Size of the user interface:** 75 % to 200 % in the settings, on top of the scale of the operating system. Changing it builds the style again from the normal sizes, between two frames.
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
 - **Make a module from a selection:** the selected parts move into a new module, and an instance of it takes their place. Every signal that crosses the border of the selection becomes one pin, named after the cable label or what it was connected to. Switches, buttons, lamps, displays and module pins stay outside. Undo brings the old parts back, but the new module stays in the library.
@@ -769,7 +781,7 @@ MyComputer/
 ```
 
 - **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 7 added keypads, version 6 screens, version 5 comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
-- **Settings** of the program (V-Sync, frame limit, grid, saving automatically) are in `settings.json` next to the program, because they do not belong to a project.
+- **Settings** of the program (V-Sync, frame limit, grid, minimap, size of the user interface, start page, saving automatically) are in `settings.json` next to the program, because they do not belong to a project.
 - **File dialogs** (`engine/file_dialog`): the normal one of Windows, and `zenity` or `kdialog` on Linux. If none of them is installed, you type the path.
 - **Saving is safe:** a new file is written first and then replaces the old one, so a crash never destroys your project.
 - **Memory files** are raw bytes. Every entry uses as many full bytes as it needs (12 bits = 2 bytes), lowest byte first. This is easy to create from your own assembler later.
@@ -787,7 +799,7 @@ Every milestone ends with something you can try out.
 | **4** (done) | **Editor.** Place, move, delete, wire, select, undo, copy-paste, properties. | You can build a full adder with the mouse and save it. |
 | **5** (done) | **Simulation in the editor.** Thread, run/pause/step, speed, live colors, switches and lamps, looking inside instances, full-window mode. | You flip a switch and see the signal travel through the circuit. |
 | **6** (done) | **Modules in the editor.** Module from selection, deleting modules, sorting pins. | You can build a 16-bit ALU from your own modules. |
-| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups, comments, search, screens, keypads. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
+| **7** (started) | **Comfort and speed.** Done: tests per module, memory viewer, saving a RAM to a file, faster dragging in huge modules, better memory layout, buffers with a longer delay, signal meters, groups, comments, search, screens, keypads, quick place, changing the type, back and forward, minimap, start page. Open: the bit-parallel simulator from 5.6. | You build your computer, and we improve what is actually slow. |
 
 
 ## 11. Tests
@@ -800,15 +812,15 @@ Every milestone ends with something you can try out.
 | `component_tests` | Every type of component: limits of its settings, pins, and what it does. Also the list of problems, the tips and the compiler |
 | `circuit_tests` | Pins, connection rules, project files, paths of the wires |
 | `file_tests` | Random projects survive saving and loading, broken files give a message and never a crash, file names for Windows, the examples |
-| `geometry_tests` | Finding, moving, rotating and copying without a mouse, free ways for wires |
-| `editor_tests`, `module_editor_tests` | Building circuits with the mouse, undo, cancelling, selection |
+| `geometry_tests` | Finding, moving, rotating and copying without a mouse, free ways and new ways for wires |
+| `editor_tests`, `module_editor_tests` | Building circuits with the mouse, undo, cancelling, selection, changing the type of components |
 | `lamp_tests` | Color lamps and breakpoints: rules, colors, saving, pausing exactly in the right tick, also in a long step |
 | `keypad_tests` | Keypads: keys and their codes, layout, problems, saving, the one tick of reading, keypads inside modules, which ones use the keyboard |
 | `own_module_tests` | Making, deleting and changing modules, and a 16-bit ALU out of them. Also the search |
 | `document_tests` | Opening and saving, changes in several modules, random actions of a user |
 | `simulation_tests` | The simulation thread: run, pause, steps, speed, signal meters, tests of modules |
 | `scene_tests` | Which lines, boxes and texts are drawn. The font is replaced with one that only writes down the text |
-| `utility_tests` | Files, log, memory files, errors while building a circuit, PNG pictures (read again with stb_image), texts of numbers |
+| `utility_tests` | Files, log, memory files, errors while building a circuit, PNG pictures (read again with stb_image), texts of numbers, the order of search results |
 
 A test is a function that throws an exception if something is wrong. To add one, write the function with `Check(...)` and `Check_equal(...)` from `test_tools.hpp`, and add it to the list at the end of the file.
 

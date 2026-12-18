@@ -324,6 +324,16 @@ namespace {
         Check_text("Odd width", util::Format_value(0b10011, 5), "19 (signed: -13)\n0x13\n0b1 0011");
         Check_text("64 bits", util::Format_value(~std::uint64_t{0}, 64).substr(0, 35), "18446744073709551615 (signed: -1)\n0");
     }
+
+    void Test_match_rank() {
+        Check("The same name", util::Get_match_rank("XOR", "xor") == 0);
+        Check("The start of the name", util::Get_match_rank("XNOR", "xn") == 1);
+        Check("The start of a word", util::Get_match_rank("Number Display", "disp") == 2);
+        Check("Somewhere inside", util::Get_match_rank("NAND", "and") == 3);
+        Check("Not at all", !util::Get_match_rank("Lamp", "xor").has_value());
+        Check("An empty search fits everything", util::Get_match_rank("Lamp", "") == 3);
+        Check("Umlauts", util::Get_match_rank("Zähler", "ZÄH") == 1);
+    }
 }
 
 
@@ -340,6 +350,7 @@ std::vector<Test> Get_utility_tests() {
         {"View of a signal meter", Test_meter_views},
         {"Errors while building a circuit", Test_builder_errors},
         {"PNG pictures", Test_png},
-        {"Numbers as text", Test_number_texts}
+        {"Numbers as text", Test_number_texts},
+        {"Ranking of search results", Test_match_rank}
     };
 }

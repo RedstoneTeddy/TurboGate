@@ -12,6 +12,7 @@
 #include "../simulation/simulation.hpp"
 #include "context_menu.hpp"
 #include "live_view.hpp"
+#include "minimap.hpp"
 
 namespace ui {
 
@@ -28,6 +29,8 @@ namespace ui {
         void Draw_full_window(editor::Document& document, sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid);
         void Show_instance(const sim::Simulation& simulation, sim::InstanceIndex instance) { this->live_view.Show_instance(simulation, instance); }
         void Show_pressed_keys(const std::vector<PressedKey>& keys) { this->live_view.Show_pressed_keys(keys); }
+        void Show_minimap(bool show) { this->show_minimap = show; } // If the module does not fit into the view
+        void Set_camera(const render::Camera& new_camera) { this->camera = new_camera; this->keep_fitted = false; }
         void Fit_to_view() { this->keep_fitted = true; }                  // Show the whole circuit
         void Focus() { this->focus_next_frame = true; }                   // Bring this tab to the front
         void Show_selection() { this->show_selection_next_frame = true; } // Move the camera to what is selected
@@ -58,6 +61,7 @@ namespace ui {
         void Draw_pin_tooltip(const editor::ModuleEditor& module_editor);
         void Update_meshes(editor::Document& document, editor::ModuleEditor& module_editor, const render::Font& font);
         void Update_camera(editor::ModuleEditor& module_editor);
+        void Update_cable_highlight(editor::ModuleEditor& module_editor, const dEditor::Point& mouse, double wire_reach);
         void Draw_meshes(const editor::ModuleEditor& module_editor, const sim::Simulation& simulation, render::CanvasRenderer& renderer, bool show_grid, bool is_live);
 
         dCircuit::ModuleId module_id;
@@ -72,6 +76,7 @@ namespace ui {
         render::CanvasMesh floating_mesh; // What hangs on the mouse
         render::CanvasMesh mouse_mesh;    // New wire, selection box and the pin below the mouse. This one changes every frame.
         render::CanvasMesh moving_mesh;   // What the user is dragging. Then it is not in the circuit_mesh
+        render::CanvasMesh highlight_mesh; // The whole cable below the mouse
         std::uint64_t circuit_revision = 0;
         std::uint64_t moving_revision = 0;
         std::uint64_t drag_number = 0;    // The circuit_mesh belongs to this drag
@@ -84,9 +89,14 @@ namespace ui {
         std::optional<sim::InstanceIndex> requested_instance;
         std::optional<dCircuit::ComponentId> requested_memory;
 
+        std::optional<dCircuit::PinRef> highlighted_cable; // Its output
+        dEditor::Point highlight_mouse;
+        std::uint64_t highlight_revision = 0;
+
         std::optional<dCircuit::PinRef> tooltip_pin; // The mouse is on this pin...
         float tooltip_time = 0.0f;                   // ...for this many seconds
 
+        Minimap minimap;
         ContextMenu context_menu;
         dCircuit::ModuleId double_clicked_module = 0;
         bool wants_to_make_module = false;
@@ -95,6 +105,8 @@ namespace ui {
         bool is_focused = false;
         bool is_hovered = false;
         bool is_mouse_down = false; // The left button was pressed on this canvas
+        bool is_using_minimap = false; // Then the mouse is not for the canvas
+        bool show_minimap = true;
         bool keep_fitted = true;    // Until the user moves, zooms or edits. So it also fits after changing the size of the window.
         bool focus_next_frame = true;
         bool show_selection_next_frame = false;

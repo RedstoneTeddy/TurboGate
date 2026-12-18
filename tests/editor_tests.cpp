@@ -47,7 +47,7 @@ namespace {
 
     // The goal of milestone 4: build a full adder with the mouse, save it, load it, and it calculates correctly
     void Test_build_full_adder() {
-        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}())) / "Full Adder";
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("turbogate_test_" + std::to_string(std::random_device{}())) / "Full Adder";
         Document document;
         ModuleEditor& editor = document.Get_editor(document.Get_project().main_module);
 
@@ -371,7 +371,7 @@ namespace {
         Check("Undo repairs it", !has_error());
 
         // "Save as" also takes the memory files with it
-        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}()));
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("turbogate_test_" + std::to_string(std::random_device{}()));
         {
             Document with_memory;
             ModuleEditor& memory_editor = with_memory.Get_editor(with_memory.Get_project().main_module);
@@ -549,7 +549,7 @@ namespace {
         changed.label = "ALU";
         std::get<dCircuit::GroupSettings>(changed.settings).color = dCircuit::CableColor::TEAL;
         editor.Change_component(changed);
-        const std::filesystem::path folder = std::filesystem::temp_directory_path() / "logic_gate_simulator_group_test";
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / "turbogate_group_test";
         circuit::Save_project(document.Get_project(), folder);
         Check("Loading gives the same circuit", circuit::Load_project(folder).modules.at(main).components == editor.Get_module().components);
         std::filesystem::remove_all(folder);
@@ -576,7 +576,7 @@ namespace {
             std::mt19937 random(seed);
             Document document;
             circuits::CounterProject counter = circuits::Create_counter_project();
-            const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("logic_gate_simulator_test_" + std::to_string(std::random_device{}()));
+            const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("turbogate_test_" + std::to_string(std::random_device{}()));
             circuit::Save_project(counter.project, folder);
             document.Open(folder);
             std::filesystem::remove_all(folder);

@@ -11,4 +11,7 @@ namespace editor {
 
     // Does this for all wires of these components which have no bend points yet
     void Find_free_ways(const dCircuit::Project& project, dCircuit::Module& module, const std::unordered_set<dCircuit::ComponentId>& ids);
+
+    // Forgets the corners of these wires and finds new ways for them, for example after a lot of moving
+    void Find_new_ways(const dCircuit::Project& project, dCircuit::Module& module, const std::unordered_set<dCircuit::WireId>& ids);
 }

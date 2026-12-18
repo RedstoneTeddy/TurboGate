@@ -11,6 +11,12 @@
 
 using Json = nlohmann::ordered_json;
 
+// "Library-private" functions
+namespace {
+    const int UI_SCALES[] = {75, 90, 100, 110, 125, 150, 175, 200}; // Percent
+}
+
+
 namespace ui {
 
     Settings Load_settings(const std::filesystem::path& path) {
@@ -30,6 +36,9 @@ namespace ui {
             settings.show_errors = json.value("show_errors", settings.show_errors);
             settings.show_warnings = json.value("show_warnings", settings.show_warnings);
             settings.show_infos = json.value("show_infos", settings.show_infos);
+            settings.ui_scale = std::clamp(json.value("ui_scale", settings.ui_scale), MIN_UI_SCALE, MAX_UI_SCALE);
+            settings.show_minimap = json.value("show_minimap", settings.show_minimap);
+            settings.show_start_page = json.value("show_start_page", settings.show_start_page);
             return settings;
         } catch (const std::exception& e) {
             util::Log_warning("ui/settings.cpp", std::string("The settings are broken, using the default ones: ") + e.what());
@@ -48,6 +57,9 @@ namespace ui {
         json["show_errors"] = settings.show_errors;
         json["show_warnings"] = settings.show_warnings;
         json["show_infos"] = settings.show_infos;
+        json["ui_scale"] = settings.ui_scale;
+        json["show_minimap"] = settings.show_minimap;
+        json["show_start_page"] = settings.show_start_page;
         try {
             util::Write_file(path, json.dump(4) + "\n");
         } catch (const std::exception& e) {
@@ -68,6 +80,19 @@ namespace ui {
         ImGui::EndDisabled();
         ImGui::SetItemTooltip("Ctrl+Click to type a number");
         ImGui::Checkbox("Show the grid", &settings.show_grid);
+        ImGui::Checkbox("Show a minimap in big modules", &settings.show_minimap);
+        ImGui::SetItemTooltip("A small picture of the whole module in the corner. Click on it to go there");
+        ImGui::SetNextItemWidth(number_width);
+        const std::string scale_text = std::to_string(settings.ui_scale) + " %";
+        if (ImGui::BeginCombo("Size of the panels and texts", scale_text.c_str())) {
+            for (const int scale : UI_SCALES) {
+                if (ImGui::Selectable((std::to_string(scale) + " %").c_str(), scale == settings.ui_scale)) {
+                    settings.ui_scale = scale;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Bigger is easier to read on a small screen with a high resolution");
 
         ImGui::SeparatorText("Files");
         ImGui::Checkbox("Save automatically", &settings.auto_save);
@@ -81,5 +106,6 @@ namespace ui {
         ImGui::TextUnformatted(settings.auto_save_minutes == 1 ? "minute after a change" : "minutes after a change");
         ImGui::EndDisabled();
         ImGui::TextDisabled("A new project is only saved automatically after you have saved it once.");
+        ImGui::Checkbox("Show the start page when the program starts", &settings.show_start_page);
     }
 }

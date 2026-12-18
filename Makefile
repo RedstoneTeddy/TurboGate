@@ -1,11 +1,11 @@
 # =============================================================================
-#  Makefile for "Logic Gate Simulator"
+#  Makefile for "TurboGate"
 # =============================================================================
 #
 #  USAGE
 #    make                 Show the help text (builds nothing)
-#    make linux           Build the Linux executable   "Logic Gate Simulator"
-#    make windows         Build the Windows executable "Logic Gate Simulator.exe"
+#    make linux           Build the Linux executable   "TurboGate"
+#    make windows         Build the Windows executable "TurboGate.exe"
 #    make tests           Build and run the tests of the simulator
 #    make benchmark       Build and run the speed test of the simulator
 #    make clean           Delete all executables and the build/ folder
@@ -130,8 +130,8 @@ windows_object = build/windows/$(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(1)))
 
 # There are three programs, and each one has its own main(). So every program
 # only gets the files it needs:
-#   Logic Gate Simulator   everything except the folders of the other two
-#   tests, benchmark       their own folder, test_circuits/, circuit/, simulation/, editor/ and utilities/
+#   TurboGate           everything except the folders of the other two
+#   tests, benchmark    their own folder, test_circuits/, circuit/, simulation/, editor/ and utilities/
 # tests and benchmark need no window, so they are also linked without OpenGL.
 # The tests also get the part of renderer/ that decides what is drawn (SCENE_SRC). It mentions OpenGL
 # functions, so glad.c is needed too, but nothing of it is ever called there.
@@ -173,10 +173,10 @@ WINDOWS_DEPENDENCIES := $(foreach source,$(SRC),$(patsubst %.o,%.d,$(call window
 #   *_TARGET  = how make wants to see the name as a target (spaces escaped)
 #   *_OUTPUT  = how the shell wants to see the name (in quotes)
 
-LINUX_TARGET   = output/Logic\ Gate\ Simulator
-WINDOWS_TARGET = output/Logic\ Gate\ Simulator.exe
-LINUX_OUTPUT   = "output/Logic Gate Simulator"
-WINDOWS_OUTPUT = "output/Logic Gate Simulator.exe"
+LINUX_TARGET   = output/TurboGate
+WINDOWS_TARGET = output/TurboGate.exe
+LINUX_OUTPUT   = "output/TurboGate"
+WINDOWS_OUTPUT = "output/TurboGate.exe"
 
 
 # -----------------------------------------------------------------------------
@@ -207,7 +207,7 @@ endef
 # NOTE: Keep the text lines below simple (no quotes, no apostrophes, no
 # semicolons, no parentheses), so they print the same on Linux and on Windows.
 help:
-	@echo ===== Logic Gate Simulator - build help =====
+	@echo ===== TurboGate - build help =====
 	@echo make linux - build the Linux executable
 	@echo make windows - build the Windows executable
 	@echo make tests - build and run the tests of the simulator
@@ -379,11 +379,11 @@ compile_commands.json: $(SRC) Makefile
 
 clean:
 ifneq ($(MSYS2),)
-	C:/msys64/usr/bin/rm.exe -f "output/Logic Gate Simulator" "output/Logic Gate Simulator.exe"
+	C:/msys64/usr/bin/rm.exe -f "output/TurboGate" "output/TurboGate.exe"
 	C:/msys64/usr/bin/rm.exe -rf output build
 else ifeq ($(OS),Windows_NT)
-	if exist "output\Logic Gate Simulator" del /Q "output\Logic Gate Simulator"
-	if exist "output\Logic Gate Simulator.exe" del /Q "output\Logic Gate Simulator.exe"
+	if exist "output\TurboGate" del /Q "output\TurboGate"
+	if exist "output\TurboGate.exe" del /Q "output\TurboGate.exe"
 	if exist "output" rmdir /S /Q "output"
 	if exist "build" rmdir /S /Q "build"
 else

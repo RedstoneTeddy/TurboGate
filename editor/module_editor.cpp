@@ -8,6 +8,7 @@
 #include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
 #include "actions.hpp"
+#include "routing.hpp"
 
 using dCircuit::GridPos;
 using dCircuit::Module;
@@ -237,6 +238,30 @@ namespace editor {
             Remove_lost_wires(this->project, module, component.id);
         });
         return true;
+    }
+
+    void ModuleEditor::Change_type(dCircuit::ComponentType type) {
+        this->Cancel();
+        const std::vector<dCircuit::ComponentType> types = Get_type_changes(this->Get_module(), this->selection.components);
+        if (std::find(types.begin(), types.end(), type) == types.end()) {
+            return;
+        }
+        const std::unordered_set<dCircuit::ComponentId> ids = this->selection.components;
+        this->Edit([&](Module& module) {
+            for (const dCircuit::ComponentId id : ids) {
+                dCircuit::Component& component = module.components.at(id);
+                component = Convert_component(component, type);
+                Remove_lost_wires(this->project, module, id);
+            }
+        });
+    }
+
+    void ModuleEditor::Find_new_ways() {
+        this->Cancel();
+        if (!this->selection.wires.empty()) {
+            const std::unordered_set<dCircuit::WireId> ids = this->selection.wires;
+            this->Edit([&](Module& module) { editor::Find_new_ways(this->project, module, ids); });
+        }
     }
 
     void ModuleEditor::Remove_cable_part(dCircuit::ComponentId id, std::size_t part) {

@@ -3,6 +3,7 @@
 
 #include "../circuit/editing.hpp"
 #include "../circuit/pins.hpp"
+#include "../circuit/validation.hpp"
 #include "../circuit/wire_path.hpp"
 #include "../editor/actions.hpp"
 #include "../editor/module_editor.hpp"
@@ -385,6 +386,34 @@ namespace {
         component.label = "My Gate";
         Check("A new name", editor.Change_component(component) && bench.Get_module().components.at(gate).label == "My Gate");
         Check("The message is gone and the wire is still there", editor.Get_message().empty() && bench.Get_module().wires.size() == 1);
+
+        // Another type, with the same wires
+        const ComponentId lamp = bench.Add(ComponentType::LAMP, {20, 0});
+        bench.Connect(Output_pin(gate), Input_pin(lamp));
+        editor.Select({{gate}, {}});
+        Check("A gate can become another gate", editor::Get_type_changes(bench.Get_module(), {gate})
+            == std::vector<ComponentType>{ComponentType::OR, ComponentType::XOR, ComponentType::NAND, ComponentType::NOR, ComponentType::XNOR, ComponentType::NOT, ComponentType::BUFFER});
+        Check("A gate and a lamp do not fit together", editor::Get_type_changes(bench.Get_module(), {gate, lamp}).empty());
+        editor.Change_type(ComponentType::XOR);
+        Check("Now it is a XOR", bench.Get_module().components.at(gate).type == ComponentType::XOR && bench.Get_module().wires.size() == 2);
+        editor.Change_type(ComponentType::NOT);
+        Check("A NOT has only one input, the wire of the other one is gone", bench.Get_module().components.at(gate).type == ComponentType::NOT
+            && bench.Get_module().wires.size() == 1 && std::get<dCircuit::GateSettings>(bench.Get_module().components.at(gate).settings).input_count == 1);
+        editor.Change_type(ComponentType::LAMP);
+        Check("A gate can not become a lamp", bench.Get_module().components.at(gate).type == ComponentType::NOT);
+        editor.Undo();
+        Check("Undo brings the XOR and its wire back", bench.Get_module().components.at(gate).type == ComponentType::XOR && bench.Get_module().wires.size() == 2);
+        editor.Undo();
+
+        dCircuit::Component color_lamp = bench.Get_module().components.at(lamp);
+        color_lamp.settings = dCircuit::InteractionSettings{dCircuit::COLOR_LAMP_BITS, true, true};
+        const dCircuit::Component display = editor::Convert_component(color_lamp, ComponentType::NUMBER_DISPLAY);
+        Check("Only a lamp has a color", circuit::Check_settings(display).empty() && std::get<dCircuit::InteractionSettings>(display.settings).bit_width == dCircuit::COLOR_LAMP_BITS);
+        dCircuit::Component wide_switch = bench.Get_module().components.at(source);
+        wide_switch.settings = dCircuit::InteractionSettings{8};
+        Module changed = bench.Get_module();
+        changed.components.at(source) = wide_switch;
+        Check("A button has only 1 bit", editor::Get_type_changes(changed, {source}).empty());
 
         // Splitter and Merger
         const ComponentId splitter = bench.Add(ComponentType::SPLITTER, {0, 20});

@@ -18,6 +18,8 @@ namespace ui {
      * If the system has a file dialog, that one is used. Otherwise there is a popup to type the path.
      * The program waits for a file dialog, so it is only opened at the end of the frame, see Show_file_dialog.
      */
+    std::vector<std::filesystem::path> Get_examples(); // The folders in assets/examples, sorted by name
+
     class ProjectFiles {
     public:
         // "project_changed" is called after another project was opened
@@ -29,7 +31,9 @@ namespace ui {
         void Ask_for_new_project();
         void Ask_for_project();
         void Draw_recent_menu(); // The entries of the menu "Open Recent"
-        void Ask_for_example();
+        void Ask_to_open(const std::filesystem::path& project_folder);
+        void Ask_for_example(const std::filesystem::path& example_folder);
+        const std::vector<std::filesystem::path>& Get_recent_projects() const { return this->recent_projects; } // The newest one is the first
         bool Has_recent_projects() const { return !this->recent_projects.empty(); }
 
         // Saving

@@ -16,6 +16,8 @@
 #include "../utilities/log_handler.hpp"
 #include "../utilities/png_file.hpp"
 #include "library_panel.hpp"
+#include "shortcuts_window.hpp"
+#include "start_page.hpp"
 #include "status_bar.hpp"
 #include "widgets.hpp"
 
@@ -28,6 +30,7 @@ namespace {
     const char* const TESTS_TITLE = "Tests";
     const char* const METERS_TITLE = "Signal Meters";
     const char* const SETTINGS_TITLE = "Settings";
+    const std::size_t MAX_PLACES = 50; // For back and forward
 
     bool Is_new_comment(const editor::ModuleEditor& module_editor) { // Only this one is selected
         const dEditor::Selection& selection = module_editor.Get_selection();
@@ -42,23 +45,30 @@ namespace {
         return util::Get_program_folder() / "settings.json";
     }
 
-    // The style, the font and the connection to the window. ImGui only keeps a pointer to the path.
-    void Set_up_imgui(GLFWwindow* window, const std::string& layout_path) {
+    // Colors and sizes. "dpi_scale" comes from the operating system, "ui_scale" from the settings.
+    void Set_style(float dpi_scale, float ui_scale) {
+        ImGuiStyle& style = ImGui::GetStyle();
+        const float font_size = style.FontSizeBase;
+        style = ImGuiStyle(); // ScaleAllSizes multiplies, so always start from the normal sizes
+        style.FontSizeBase = font_size;
+        ImGui::StyleColorsLight(&style);
+        style.FrameRounding = 4.0f;
+        style.TabRounding = 4.0f;
+        style.Colors[ImGuiCol_WindowBg] = ImVec4(0.97f, 0.97f, 0.98f, 1.0f);
+        style.ScaleAllSizes(dpi_scale * ui_scale);
+        style.FontScaleDpi = dpi_scale;
+        style.FontScaleMain = ui_scale;
+    }
+
+    // The font and the connection to the window. ImGui only keeps a pointer to the path. Returns the scale of the operating system.
+    float Set_up_imgui(GLFWwindow* window, const std::string& layout_path) {
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
         ImGuiIO& io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         io.IniFilename = layout_path.c_str(); // Remembers the positions of the panels
-
-        ImGui::StyleColorsLight();
-        ImGuiStyle& style = ImGui::GetStyle();
-        style.FrameRounding = 4.0f;
-        style.TabRounding = 4.0f;
-        style.Colors[ImGuiCol_WindowBg] = ImVec4(0.97f, 0.97f, 0.98f, 1.0f);
         ImGui_ImplGlfw_InitForOpenGL(window, true); // Has to be before the scale is read, or it crashes on Linux
         const float scale = ImGui_ImplGlfw_GetContentScaleForWindow(window); // 1.5 if Windows is set to 150 %
-        style.ScaleAllSizes(scale);
-        style.FontScaleDpi = scale;
 
         const std::string font_file = util::Read_file(util::Get_asset_path("fonts/Roboto-Medium.ttf"));
         void* font_data = ImGui::MemAlloc(font_file.size()); // ImGui deletes this itself
@@ -66,6 +76,11 @@ namespace {
         io.Fonts->AddFontFromMemoryTTF(font_data, static_cast<int>(font_file.size()), 16.0f);
 
         ImGui_ImplOpenGL3_Init("#version 430 core");
+        return scale;
+    }
+
+    bool Is_same_place(const render::Camera& a, const render::Camera& b) {
+        return a.center == b.center && a.zoom == b.zoom;
     }
 }
 
@@ -76,7 +91,7 @@ namespace ui {
         : window(window), controls(document, simulation), project_files(window, document, message, [this] { this->Show_project(); }),
           memory_files(window, document, message), module_popups(document, message, [this](dCircuit::ModuleId module_id) { this->Delete_module(module_id); }) {
         this->layout_path = util::Path_to_text(util::Get_program_folder() / "layout.ini");
-        Set_up_imgui(window.Get_window(), this->layout_path);
+        this->dpi_scale = Set_up_imgui(window.Get_window(), this->layout_path);
 
         this->settings = Load_settings(Get_settings_path());
         this->saved_settings = this->settings;
@@ -92,7 +107,18 @@ namespace ui {
 
 
     // Frame
+    void UserInterface::Open_last_project() {
+        this->project_files.Open_last_project();
+        if (this->settings.show_start_page) {
+            this->tabs.clear(); // The start page is shown when no module is open
+        }
+    }
+
     void UserInterface::Draw_frame() {
+        if (this->applied_ui_scale != this->settings.ui_scale) { // Only between two frames
+            this->applied_ui_scale = this->settings.ui_scale;
+            Set_style(this->dpi_scale, static_cast<float>(this->settings.ui_scale) / 100.0f);
+        }
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
@@ -127,9 +153,10 @@ namespace ui {
         this->controls.Do_requested_action();
         this->controls.Draw_start_progress();
         this->Draw_settings_window();
+        Draw_shortcuts_window(this->show_shortcuts);
 
         const std::string marker = this->document.Is_modified() ? "* " : "";
-        this->window.Set_title(marker + this->document.Get_project().name + " - Logic Gate Simulator");
+        this->window.Set_title(marker + this->document.Get_project().name + " - TurboGate");
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         this->Show_file_dialogs();
@@ -185,6 +212,9 @@ namespace ui {
         }
         const std::uint64_t old_edit_count = placing_editor == nullptr ? 0 : placing_editor->Get_edit_count();
         this->Draw_tabs();
+        if (this->tabs.empty() && !is_full_window) {
+            this->Draw_start_page();
+        }
         this->memories.Draw(this->simulation, this->document.Get_project());
         if (const auto& request = this->memories.Get_save_request()) {
             this->memory_files.Save_content(this->simulation, *request);
@@ -246,8 +276,10 @@ namespace ui {
         std::optional<sim::InstanceIndex> requested_instance;
         std::optional<sim::InstanceIndex> last_instance; // Where the user comes from
         bool wants_to_make_module = false;
+        const dCircuit::ModuleId shown_module = this->current_module; // Before the user clicked on another tab
         for (const auto& tab : this->tabs) {
             tab->Show_pressed_keys(this->keyboard.Get_pressed_keys());
+            tab->Show_minimap(this->settings.show_minimap);
             if (!this->controls.Is_full_window()) {
                 tab->Draw(this->document, this->simulation, this->renderer, this->settings.show_grid, this->canvas_dock_id);
                 if (tab->Is_focused()) {
@@ -272,6 +304,9 @@ namespace ui {
             if (tab->Get_requested_memory()) {
                 this->memories.Open(this->simulation, *tab->Get_instance(), *tab->Get_requested_memory());
             }
+        }
+        if (this->current_module != shown_module && !this->is_going_to_place) {
+            this->Remember_place(shown_module);
         }
         std::erase_if(this->tabs, [](const auto& tab) { return !tab->Is_open(); });
         if (wants_to_make_module && this->Get_current_tab() != nullptr) {
@@ -305,6 +340,9 @@ namespace ui {
     }
 
     void UserInterface::Open_module(dCircuit::ModuleId module_id) {
+        if (module_id != this->current_module && !this->is_going_to_place) {
+            this->Remember_place(this->current_module);
+        }
         this->current_module = module_id;
         if (CanvasTab* tab = this->Get_current_tab()) {
             tab->Focus();
@@ -314,9 +352,11 @@ namespace ui {
     }
 
     CanvasTab* UserInterface::Get_current_tab() {
-        const auto found = std::find_if(this->tabs.begin(), this->tabs.end(), [this](const auto& tab) {
-            return tab->Get_module_id() == this->current_module;
-        });
+        return this->Find_tab(this->current_module);
+    }
+
+    CanvasTab* UserInterface::Find_tab(dCircuit::ModuleId module_id) {
+        const auto found = std::find_if(this->tabs.begin(), this->tabs.end(), [module_id](const auto& tab) { return tab->Get_module_id() == module_id; });
         return found == this->tabs.end() ? nullptr : found->get();
     }
 
@@ -350,6 +390,46 @@ namespace ui {
 
 
 
+    // Back and forward
+    void UserInterface::Remember_place(dCircuit::ModuleId module_id) {
+        const CanvasTab* tab = this->Find_tab(module_id);
+        if (tab == nullptr) {
+            return;
+        }
+        const Place place{module_id, tab->Get_camera()};
+        if (!this->back_places.empty() && this->back_places.back().module_id == module_id && Is_same_place(this->back_places.back().camera, place.camera)) {
+            return; // For example Show_items, which also opens the module
+        }
+        this->back_places.push_back(place);
+        if (this->back_places.size() > MAX_PLACES) {
+            this->back_places.erase(this->back_places.begin());
+        }
+        this->forward_places.clear();
+    }
+
+    // Goes to the last place of "from", and remembers the current place in "to"
+    void UserInterface::Go_to_place(std::vector<Place>& from, std::vector<Place>& to) {
+        while (!from.empty()) {
+            const Place place = from.back();
+            from.pop_back();
+            if (!this->document.Get_project().modules.contains(place.module_id)) {
+                continue; // Deleted in the meantime
+            }
+            if (const CanvasTab* tab = this->Get_current_tab()) {
+                to.push_back(Place{this->current_module, tab->Get_camera()});
+            }
+            this->is_going_to_place = true;
+            this->Open_module(place.module_id);
+            this->is_going_to_place = false;
+            if (CanvasTab* tab = this->Get_current_tab()) {
+                tab->Set_camera(place.camera);
+            }
+            return;
+        }
+    }
+
+
+
     // Keyboard
     void UserInterface::Handle_shortcuts() {
         if (Is_any_popup_open() || this->controls.Handle_shortcuts(!this->keyboard.Catches("Esc"))) {
@@ -372,12 +452,23 @@ namespace ui {
             this->project_files.Ask_for_new_project();
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_F)) {
             this->search_popup.Open();
+        } else if (is_pressed(ImGuiKey_F1)) {
+            this->show_shortcuts = !this->show_shortcuts;
+        }
+        if (ImGui::GetIO().WantTextInput) {
+            return; // In a text field, the keys below change the text
+        }
+        // Also the side buttons of the mouse
+        if ((is_pressed(ImGuiMod_Alt | ImGuiKey_LeftArrow) && !this->keyboard.Catches("Left")) || ImGui::IsMouseClicked(3)) {
+            this->Go_to_place(this->back_places, this->forward_places);
+        } else if ((is_pressed(ImGuiMod_Alt | ImGuiKey_RightArrow) && !this->keyboard.Catches("Right")) || ImGui::IsMouseClicked(4)) {
+            this->Go_to_place(this->forward_places, this->back_places);
         }
 
         CanvasTab* tab = this->Get_current_tab();
         editor::ModuleEditor* module_editor = this->Get_current_editor();
-        if (tab == nullptr || ImGui::GetIO().WantTextInput) {
-            return; // In a text field, these keys change the text
+        if (tab == nullptr) {
+            return;
         }
         if (is_pressed(ImGuiKey_F) && !this->keyboard.Catches("F")) { // A keypad can have the key F
             tab->Fit_to_view();
@@ -415,6 +506,8 @@ namespace ui {
             module_editor->Move_selected({0, -1});
         } else if (is_pressed(ImGuiKey_DownArrow)) {
             module_editor->Move_selected({0, 1});
+        } else if (is_pressed(ImGuiKey_Space) && module_editor->Get_mode() == Mode::IDLE && (tab->Is_hovered() || tab->Is_focused())) {
+            this->quick_place.Open();
         } else if (is_pressed(ImGuiKey_Escape)) {
             if (module_editor->Get_mode() == Mode::IDLE) {
                 module_editor->Select({});
@@ -452,7 +545,20 @@ namespace ui {
             if (ImGui::MenuItem("Find...", "Ctrl+F")) {
                 this->search_popup.Open();
             }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Back", "Alt+Left", false, !this->back_places.empty())) {
+                this->Go_to_place(this->back_places, this->forward_places);
+            }
+            if (ImGui::MenuItem("Forward", "Alt+Right", false, !this->forward_places.empty())) {
+                this->Go_to_place(this->forward_places, this->back_places);
+            }
+            ImGui::Separator();
             ImGui::MenuItem("Grid", nullptr, &this->settings.show_grid);
+            ImGui::MenuItem("Minimap", nullptr, &this->settings.show_minimap);
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Help")) {
+            this->Draw_help_menu();
             ImGui::EndMenu();
         }
         this->controls.Draw_toolbar();
@@ -470,8 +576,13 @@ namespace ui {
             this->project_files.Draw_recent_menu();
             ImGui::EndMenu();
         }
-        if (ImGui::MenuItem("Open Example")) {
-            this->project_files.Ask_for_example();
+        if (ImGui::BeginMenu("Open Example")) {
+            for (const std::filesystem::path& example : Get_examples()) {
+                if (ImGui::MenuItem(util::Path_to_text(example.filename()).c_str())) {
+                    this->project_files.Ask_for_example(example);
+                }
+            }
+            ImGui::EndMenu();
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Save", "Ctrl+S")) {
@@ -544,6 +655,34 @@ namespace ui {
 
 
 
+    void UserInterface::Draw_help_menu() {
+        if (ImGui::MenuItem("Shortcuts", "F1", this->show_shortcuts)) {
+            this->show_shortcuts = !this->show_shortcuts;
+        }
+        if (ImGui::MenuItem("Start Page", nullptr, false, !this->tabs.empty() && !this->controls.Is_full_window())) {
+            this->Remember_place(this->current_module); // Back comes back here
+            this->tabs.clear();
+        }
+    }
+
+    void UserInterface::Draw_start_page() {
+        const StartPageAction action = ui::Draw_start_page(this->canvas_dock_id, this->document.Get_project().name, this->document.Get_folder(),
+                                                           this->project_files.Get_recent_projects(), Get_examples(), this->settings.show_start_page);
+        if (action.continue_project) {
+            this->Open_module(this->document.Get_project().main_module);
+        } else if (action.new_project) {
+            this->project_files.Ask_for_new_project();
+        } else if (action.open_project) {
+            this->project_files.Ask_for_project();
+        } else if (action.open_folder) {
+            this->project_files.Ask_to_open(*action.open_folder);
+        } else if (action.open_example) {
+            this->project_files.Ask_for_example(*action.open_example);
+        }
+    }
+
+
+
     // Panels
     void UserInterface::Handle_library() {
         const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->document.Get_unused_modules(), this->current_module,
@@ -576,6 +715,7 @@ namespace ui {
     }
 
     void UserInterface::Show_items(dCircuit::ModuleId module_id, const dEditor::Selection& items) {
+        this->Remember_place(this->current_module); // Also in the same module, because the camera moves
         this->Open_module(module_id);
         this->document.Get_editor(module_id).Select(items);
         this->Get_current_tab()->Show_selection();
@@ -591,6 +731,9 @@ namespace ui {
         this->meters.Reset();
         this->simulation.Forget_meters();
         this->is_dragging_from_library = false;
+        this->back_places.clear();
+        this->forward_places.clear();
+        this->current_module = 0; // So the old project is not remembered as a place
         this->Open_module(this->document.Get_project().main_module);
     }
 
@@ -607,6 +750,9 @@ namespace ui {
         this->module_popups.Draw();
         if (const auto result = this->search_popup.Draw(this->document, this->current_module)) {
             this->Show_items(result->module_id, result->items);
+        }
+        if (const auto fragment = this->quick_place.Draw(this->document, this->current_module); fragment && this->simulation.Can_edit()) {
+            this->Start_floating(*fragment);
         }
         this->Draw_breakpoint_popup();
     }
@@ -692,6 +838,7 @@ namespace ui {
 
     // Opens the instance where the lamp is, and moves the camera to it
     void UserInterface::Show_lamp(const sim::Breakpoint& breakpoint) {
+        this->Remember_place(this->current_module);
         this->Open_instance(breakpoint.instance, std::nullopt);
         dEditor::Selection selection;
         selection.components.insert(breakpoint.lamp);

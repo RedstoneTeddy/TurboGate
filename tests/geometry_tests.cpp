@@ -462,6 +462,12 @@ namespace {
         Check("Both ends have moved, so the wire stays", wire.bend_points.empty());
         editor::Find_free_ways(project, module, {left});
         Check("Now it goes around the gate", !wire.bend_points.empty());
+
+        // The user asks for a new way: the old corners are forgotten
+        const std::vector<GridPos> good_way = wire.bend_points;
+        wire.bend_points = {{3, 0}, {3, 30}, {17, 30}, {17, 0}};
+        editor::Find_new_ways(project, module, {wire.id, 999});
+        Check("The long way is gone", wire.bend_points == good_way);
     }
 
 

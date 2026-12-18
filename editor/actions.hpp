@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "../data_classes/data_editor.hpp"
 
@@ -30,6 +31,12 @@ namespace editor {
 
     // Removes the wires of pins which do not exist anymore, for example after a gate got fewer inputs
     void Remove_lost_wires(const dCircuit::Project& project, dCircuit::Module& module, dCircuit::ComponentId id);
+
+    // The types that all these components can change to without losing their wires, for example AND to OR or Lamp to Number Display.
+    // Sorted like ComponentType, without the type that all of them already have. Empty if they do not fit together.
+    std::vector<dCircuit::ComponentType> Get_type_changes(const dCircuit::Module& module, const std::unordered_set<dCircuit::ComponentId>& ids);
+    // The same component as another type. Settings that only the old type had are reset, for example the delay of a Buffer.
+    dCircuit::Component Convert_component(dCircuit::Component component, dCircuit::ComponentType type);
 
     // Removes one part of a Splitter or Merger. All other wires stay connected to the part they belong to.
     void Remove_cable_part(dCircuit::Module& module, dCircuit::ComponentId id, std::size_t part);

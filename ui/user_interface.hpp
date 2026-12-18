@@ -20,6 +20,7 @@
 #include "problems_panel.hpp"
 #include "project_files.hpp"
 #include "properties_panel.hpp"
+#include "quick_place.hpp"
 #include "search_popup.hpp"
 #include "settings.hpp"
 #include "simulation_controls.hpp"
@@ -40,7 +41,7 @@ namespace ui {
 
         // See ProjectFiles
         bool Open_project(const std::filesystem::path& project_folder) { return this->project_files.Open_project(project_folder); }
-        void Open_last_project() { this->project_files.Open_last_project(); }
+        void Open_last_project(); // Or only shows the start page, if the user wants that
         void Save_automatically() { this->project_files.Save_automatically(this->settings); } // Call this regularly, also if the window is minimized
         bool Request_close() { return this->project_files.Request_close(); }                  // Returns true if the program can be closed now
 
@@ -56,6 +57,8 @@ namespace ui {
         void Draw_menu();
         void Draw_file_menu();
         void Draw_edit_menu();
+        void Draw_help_menu();
+        void Draw_start_page();
         void Draw_panels();
         void Handle_library();
         void Draw_canvas();
@@ -69,6 +72,7 @@ namespace ui {
         void Show_file_dialogs();
 
         CanvasTab* Get_current_tab();                // The last one that was used, or nullptr
+        CanvasTab* Find_tab(dCircuit::ModuleId module_id);
         editor::ModuleEditor* Get_current_editor();
         void Show_project(); // After another project was opened
         void Show_problem(const dCircuit::Problem& problem);
@@ -77,6 +81,14 @@ namespace ui {
         void Start_floating(const dEditor::Fragment& fragment);
         void Copy(bool delete_original);
         void Delete_module(dCircuit::ModuleId module_id);
+
+        // Back and forward, like in a web browser
+        struct Place {
+            dCircuit::ModuleId module_id = 0;
+            render::Camera camera;
+        };
+        void Remember_place(dCircuit::ModuleId module_id); // Before the user goes somewhere else
+        void Go_to_place(std::vector<Place>& from, std::vector<Place>& to);
 
         engine::Window& window;
         std::string layout_path; // ImGui only stores a pointer to this
@@ -98,6 +110,7 @@ namespace ui {
         MemoryPanel memories;
         MetersPanel meters;
         SearchPopup search_popup;
+        QuickPlace quick_place;
         KeyboardCapture keyboard;
 
         std::vector<std::unique_ptr<CanvasTab>> tabs;
@@ -106,8 +119,15 @@ namespace ui {
         bool was_full_window = false;          // In the last frame
         bool is_dragging_from_library = false; // The mouse button is still down
 
+        std::vector<Place> back_places; // The newest one is the last
+        std::vector<Place> forward_places;
+        bool is_going_to_place = false;
+
         std::string library_search;
         bool show_settings = false;
+        bool show_shortcuts = false;
+        float dpi_scale = 1.0f;   // Of the operating system
+        int applied_ui_scale = 0; // Settings::ui_scale, as the style has it now
         std::uint64_t seen_breakpoint_hits = 0;
         bool open_breakpoint_popup = false;
         std::function<void()> picture_dialog; // Waits for the end of the frame, like the other file dialogs
