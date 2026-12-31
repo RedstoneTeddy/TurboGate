@@ -107,6 +107,11 @@ namespace sim {
             this->meters.emplace_back(node, std::min(MAX_SAMPLES_PER_METER, std::max<std::size_t>(MAX_SAMPLES / this->circuit.meters.size(), 1)));
             this->meters.back().Add(0, this->values[node]);
         }
+
+        // Constants with "Start at 0": like a switch that is flipped in tick 0, so the change travels with the real delays
+        for (const dSim::LateSource& source : this->circuit.late_sources) {
+            this->Set_value(source.node, source.value);
+        }
     }
 
     /**

@@ -319,6 +319,49 @@ namespace {
         Check_error("A gate is not a switch", "not a source", [&] { bench.Set(gate, 1); });
     }
 
+    // A constant is normally on already in the settle phase. With "Start at 0" it turns on in tick 0 like a switch,
+    // so the circuit sees an edge. The circuit is a pulse maker: XOR(input 2 ticks later, OR(input, input 1 tick later))
+    void Test_constant_start() {
+        for (const bool starts_at_zero : {false, true}) {
+            const std::string mode = starts_at_zero ? "Start at 0: " : "Always on: ";
+            Bench bench;
+            const ComponentId constant = bench.Add(ComponentType::CONSTANT, dCircuit::ConstantSettings{1, 1, false, starts_at_zero});
+            const ComponentId slow = bench.Add(ComponentType::BUFFER, dCircuit::GateSettings{1, 1, 2});
+            const ComponentId fast = bench.Add(ComponentType::BUFFER, dCircuit::GateSettings{1, 1, 1});
+            const ComponentId either = bench.Add(ComponentType::OR, dCircuit::GateSettings{1, 2});
+            const ComponentId pulse = bench.Add(ComponentType::XOR, dCircuit::GateSettings{1, 2});
+            bench.Connect(Output_pin(constant), Input_pin(slow));
+            bench.Connect(Output_pin(constant), Input_pin(fast));
+            bench.Connect(Output_pin(constant), Input_pin(either, 0));
+            bench.Connect(Output_pin(fast), Input_pin(either, 1));
+            bench.Connect(Output_pin(slow), Input_pin(pulse, 0));
+            bench.Connect(Output_pin(either), Input_pin(pulse, 1));
+            bench.Start();
+
+            Check_equal(mode + "the constant has its value in tick 0", bench.Read(Output_pin(constant)), 1);
+            Check_equal(mode + "the slow buffer in tick 0", bench.Read(Output_pin(slow)), starts_at_zero ? 0 : 1);
+            std::string pulse_ticks;
+            for (int tick = 1; tick <= 6; tick++) {
+                bench.simulator.Run_ticks(1);
+                if (bench.Read(Output_pin(pulse)) == 1) {
+                    pulse_ticks += std::to_string(tick) + " ";
+                }
+            }
+            Check_text(mode + "ticks with a pulse", pulse_ticks, starts_at_zero ? "2 " : "");
+        }
+
+        // Wide constants and the order of the nodes
+        Bench bench;
+        const ComponentId constant = bench.Add(ComponentType::CONSTANT, dCircuit::ConstantSettings{64, 0xFEDCBA9876543210, true, true});
+        const ComponentId delay = bench.Add(ComponentType::BUFFER, dCircuit::GateSettings{64, 1, 3});
+        bench.Connect(Output_pin(constant), Input_pin(delay));
+        bench.Start();
+        for (std::uint64_t tick = 1; tick <= 4; tick++) {
+            bench.simulator.Run_ticks(1);
+            Check_equal("A 3-tick buffer in tick " + std::to_string(tick), bench.Read(Output_pin(delay)), tick >= 3 ? 0xFEDCBA9876543210 : 0);
+        }
+    }
+
     // Splitting a cable and merging it again gives the same value, and takes no time
     void Test_split_and_merge() {
         std::mt19937_64 random(1);
@@ -496,6 +539,11 @@ namespace {
         const dCircuit::WireId wire = Add_wire(project, main, Output_pin(source), Input_pin(lamp));
         Check("Now everything is okay", circuit::Find_hints(project, main).empty());
         main.wires.erase(wire);
+        const ComponentId null_output = Add_component(main, ComponentType::NULL_OUTPUT, {20, 10}, dCircuit::InteractionSettings{1});
+        const dCircuit::WireId null_wire = Add_wire(project, main, Output_pin(source), Input_pin(null_output));
+        Check("A null output also uses it, and it has no hint of its own", circuit::Find_hints(project, main).empty());
+        main.wires.erase(null_wire);
+        main.components.erase(null_output);
         Add_component(main, ComponentType::GROUP, {-5, -5}, dCircuit::GroupSettings{100, 100, dCircuit::CableColor::RED});
         Add_component(main, ComponentType::COMMENT, {0, 0}, dCircuit::CommentSettings{}, "A note");
         Add_component(main, ComponentType::COMMENT, {0, 0}, dCircuit::CommentSettings{}, "A note");
@@ -681,6 +729,7 @@ std::vector<Test> Get_component_tests() {
         {"All gates with all sizes", Test_all_gates},
         {"Inputs without a wire", Test_unconnected_inputs},
         {"Clocks, constants and switches", Test_sources},
+        {"Constants that start at 0", Test_constant_start},
         {"Splitting and merging cables", Test_split_and_merge},
         {"SR latch out of components", Test_latch},
         {"List of problems", Test_problems},

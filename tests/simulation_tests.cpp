@@ -672,6 +672,16 @@ namespace {
         Check("the next step is still done, and a missing input is 0", wrong.steps.size() == 2 && wrong.steps[1].error.empty());
         Check("too many bits", run({"", 0, {{{{input, 16}}}}}).steps[0].error.contains("too many bits"));
         Check("no steps are okay", run({"", 0, {}}).Has_passed());
+
+        // Waiting: 1 tick, then 10, then the check in tick 12. The input is missing there, but the buffer still shows the 9 from tick 7
+        const dCircuit::TestStep wait{{}, 10};
+        const sim::ModuleTestResult waited = run({"", 1, {dCircuit::TestStep{{{input, 9}}}, wait, dCircuit::TestStep{{{output, 9}}}}});
+        Check("the inputs stay during a wait: " + (waited.steps.empty() ? "" : waited.steps.back().error), waited.Has_passed());
+        Check("the ticks of the steps", waited.steps.size() == 3 && waited.steps[0].tick == 1 && waited.steps[1].tick == 11 && waited.steps[2].tick == 12);
+        Check("a wait checks nothing", waited.steps.size() == 3 && waited.steps[1].outputs.empty());
+        Check("without the wait it is too early", !run({"", 1, {dCircuit::TestStep{{{input, 9}}}, dCircuit::TestStep{{{output, 9}}}}}).Has_passed());
+        const sim::ModuleTestResult settled = run({"", 0, {dCircuit::TestStep{{{input, 3}}}, dCircuit::TestStep{{}, 1000000000}, dCircuit::TestStep{{{input, 3}, {output, 3}}}}});
+        Check("a long wait is no problem when nothing changes", settled.Has_passed() && settled.steps[1].tick == settled.steps[0].tick + 1000000000);
         const std::atomic<bool> should_stop = false;
         module.tests.clear();
         Check("modules without tests have no results", sim::Run_module_tests(project, "", {module.id}, should_stop).empty());

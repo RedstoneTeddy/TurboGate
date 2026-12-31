@@ -258,6 +258,7 @@ namespace render {
                 radius = std::min(size.x, size.y) * 0.5f;
                 break;
             case ComponentType::NUMBER_DISPLAY: text = "Number"; break;
+            case ComponentType::NULL_OUTPUT: text = "Null"; break;
             case ComponentType::MODULE_INPUT:
             case ComponentType::MODULE_OUTPUT:
                 text = component.label.empty() ? "?" : component.label;

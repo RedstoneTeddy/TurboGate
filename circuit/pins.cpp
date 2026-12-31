@@ -114,6 +114,7 @@ namespace {
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
             case ComponentType::METER:
+            case ComponentType::NULL_OUTPUT:
                 add_input(std::get<dCircuit::InteractionSettings>(component.settings).bit_width, "");
                 break;
             case ComponentType::SCREEN: {

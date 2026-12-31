@@ -60,6 +60,7 @@ namespace dCircuit {
         LAMP,
         NUMBER_DISPLAY,
         METER, // Records when its input changes, to look at it later
+        NULL_OUTPUT, // Does nothing with its input, so a signal that is not needed gives no hint
         SCREEN, // Many pixels, which keep their color until they get a new one
         // Modules
         MODULE_INPUT,  // A pin on the left border of this module
@@ -77,7 +78,7 @@ namespace dCircuit {
         "SPLITTER", "MERGER",
         "CONSTANT", "CLOCK",
         "RAM", "ROM",
-        "SWITCH", "BUTTON", "KEYPAD", "LAMP", "NUMBER_DISPLAY", "METER", "SCREEN",
+        "SWITCH", "BUTTON", "KEYPAD", "LAMP", "NUMBER_DISPLAY", "METER", "NULL_OUTPUT", "SCREEN",
         "MODULE_INPUT", "MODULE_OUTPUT", "MODULE",
         "GROUP", "COMMENT"
     };
@@ -168,7 +169,8 @@ namespace dCircuit {
     struct ConstantSettings {
         int bit_width = 1;
         std::uint64_t value = 0;
-        bool is_hex = false; // Shows the value as 0x...
+        bool is_hex = false;         // Shows the value as 0x...
+        bool starts_at_zero = false; // 0 until the simulation starts, so the circuit sees it turn on. Normally it was always on, also in the settle phase
         bool operator==(const ConstantSettings& other) const = default;
     };
 
@@ -184,7 +186,7 @@ namespace dCircuit {
         bool operator==(const MemorySettings& other) const = default;
     };
 
-    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY, METER
+    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY, METER, NULL_OUTPUT
         int bit_width = 1; // Always 1 for a BUTTON. A SWITCH with more bits is a number that the user can type.
         bool is_color = false; // Only for a LAMP: it shows the color 0xRGB, then it has COLOR_LAMP_BITS
         bool pauses = false;   // Only for a LAMP: a breakpoint. The simulation pauses when it turns on
@@ -312,6 +314,8 @@ namespace dCircuit {
     // Tests of a module. They are done one step after the other, so a step can also check what the module remembers.
     struct TestStep {
         std::map<ComponentId, std::uint64_t> values; // MODULE_INPUT -> its value, MODULE_OUTPUT -> what it should be. Missing = 0, or not checked
+        std::uint64_t wait_ticks = 0;                // More than 0: only waits this many ticks. The inputs stay as they are, and nothing is checked
+        bool Is_wait() const { return this->wait_ticks > 0; }
         bool operator==(const TestStep& other) const = default;
     };
 

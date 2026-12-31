@@ -151,6 +151,12 @@ namespace sim {
         return Signal{{SignalPart{node, 0, bit_width}}};
     }
 
+    Signal CircuitBuilder::Add_late_source(int bit_width, std::uint64_t value) {
+        const Signal output = this->Add_source(bit_width, 0);
+        this->circuit.late_sources.push_back(dSim::LateSource{output.parts[0].node, value & dSim::Get_bit_mask(bit_width)});
+        return output;
+    }
+
     Signal CircuitBuilder::Add_clock(std::uint64_t half_period) {
         if (half_period == 0) {
             throw std::invalid_argument("The half period of a clock has to be at least 1 tick");

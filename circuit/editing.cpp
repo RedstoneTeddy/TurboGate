@@ -37,6 +37,7 @@ namespace circuit {
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
             case ComponentType::METER:
+            case ComponentType::NULL_OUTPUT:
                 return dCircuit::InteractionSettings{};
             case ComponentType::SCREEN:
                 return dCircuit::ScreenSettings{};

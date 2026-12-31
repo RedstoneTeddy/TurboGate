@@ -34,12 +34,12 @@ namespace {
         return found == geometry.wires.end() ? nullptr : &*found;
     }
 
-    // A meter fits to every cable, because it gets the width of the cable when it is connected.
-    // Returns this width, or nothing if this wire does not go to a meter.
+    // A meter or a null output fits to every cable, because it gets the width of the cable when it is connected.
+    // Returns this width, or nothing if this wire does not go to one of them.
     std::optional<int> Get_meter_width(const dCircuit::Project& project, const Module& module, const dCircuit::PinRef& from, const dCircuit::PinRef& to) {
         const auto target = module.components.find(to.component);
         const auto source = module.components.find(from.component);
-        if (target == module.components.end() || target->second.type != dCircuit::ComponentType::METER
+        if (target == module.components.end() || (target->second.type != dCircuit::ComponentType::METER && target->second.type != dCircuit::ComponentType::NULL_OUTPUT)
             || source == module.components.end() || !circuit::Check_settings(source->second).empty()) {
             return std::nullopt;
         }

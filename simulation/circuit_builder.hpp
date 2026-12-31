@@ -39,6 +39,7 @@ namespace sim {
         CircuitBuilder();
 
         Signal Add_source(int bit_width, std::uint64_t start_value = 0); // Constant, switch or button
+        Signal Add_late_source(int bit_width, std::uint64_t value);       // Constant that is 0 in the settle phase and gets its value just before tick 1
         Signal Add_clock(std::uint64_t half_period);
         Signal Add_gate(dSim::NodeKind kind, bool inverted, int bit_width, const std::vector<Signal>& inputs = {});
         Signal Add_delay(int bit_width, int ticks, const std::vector<Signal>& inputs = {}); // A buffer, does the same as several buffers in a row

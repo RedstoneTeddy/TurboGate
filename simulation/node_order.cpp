@@ -109,6 +109,10 @@ namespace sim {
                 node = new_numbers[node];
             }
         }
+        result.late_sources = std::move(circuit.late_sources);
+        for (dSim::LateSource& source : result.late_sources) {
+            source.node = new_numbers[source.node];
+        }
         circuit = std::move(result);
         return new_numbers;
     }

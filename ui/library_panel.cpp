@@ -30,7 +30,7 @@ namespace {
         }},
         {"Cables", {ComponentType::SPLITTER, ComponentType::MERGER}},
         {"Sources", {ComponentType::CONSTANT, ComponentType::CLOCK, ComponentType::SWITCH, ComponentType::BUTTON, ComponentType::KEYPAD}},
-        {"Outputs", {ComponentType::LAMP, ComponentType::NUMBER_DISPLAY, ComponentType::SCREEN, ComponentType::METER}},
+        {"Outputs", {ComponentType::LAMP, ComponentType::NUMBER_DISPLAY, ComponentType::SCREEN, ComponentType::METER, ComponentType::NULL_OUTPUT}},
         {"Memory", {ComponentType::RAM, ComponentType::ROM}},
         {"Module Pins", {ComponentType::MODULE_INPUT, ComponentType::MODULE_OUTPUT}},
         {"Organization", {ComponentType::GROUP, ComponentType::COMMENT}}

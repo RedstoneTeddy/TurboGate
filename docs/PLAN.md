@@ -126,6 +126,7 @@ namespace dCircuit {
         LAMP,
         NUMBER_DISPLAY,
         METER, // Records when its input changes, to look at it later
+        NULL_OUTPUT, // Does nothing with its input, so a signal that is not needed gives no hint
         SCREEN, // Many pixels, which keep their color until they get a new one
         // Modules
         MODULE_INPUT,  // A pin on the left border of this module
@@ -187,7 +188,7 @@ A component has common fields plus settings that depend on its type. The setting
         std::string file_path; // Loaded when the simulation starts. Empty = all 0
     };
 
-    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY
+    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY, METER, NULL_OUTPUT
         int bit_width = 1;
         bool is_color = false; // Only LAMP: shows 0xRGB, then it has 12 bits
         bool pauses = false;   // Only LAMP: a breakpoint
@@ -470,6 +471,7 @@ If everything starts at 0, a latch made of two NOR gates blinks forever, because
 - The order is fixed, so a circuit always starts the same way.
 - The phase has a limit, because some circuits (a NOT connected to itself) never settle.
 - It only helps at the start. If you release Set and Reset in the same tick later, the latch still blinks. In real hardware this is a forbidden input too.
+- **Constants** are normally on already in the settle phase, as if they had always been there. So the circuit never sees them turn on, and an edge detector behind one never fires. With **"Start at 0"** (in the properties) a constant is 0 in the settle phase and gets its value in tick 0, like a switch that is flipped before the first tick: its readers see the change in tick 1, with the real delays. The compiler puts these constants into `CompiledCircuit::late_sources`.
 
 ### 5.6 How fast is it?
 
@@ -536,6 +538,7 @@ Every module except the main module can have tests (`simulation/module_tests`, p
 
 - **The steps depend on each other:** nothing is reset between them, so flip-flops and memories can be tested too. Clock inputs are set like every other input. Every test starts with a fresh module.
 - **Waiting:** normally until nothing changes anymore. If that never happens (after 10 000 ticks), for example because there is a Clock inside, choose the number of ticks per step.
+- **Wait steps** ("+ Add Wait"): a row that only lets a number of ticks pass. The inputs stay as they were, and nothing is checked. So "set the inputs in tick 1, wait 10 ticks, check in tick 12" is three rows with 1 tick per step. The result column shows the tick of every row. A step with a fixed number of ticks always runs exactly that many, and ticks without changes cost nothing, so a long wait is fast.
 - **How it works:** the module is put alone into a new main module with a switch at every input. This runs in the background with a copy of the project.
 - The tests are saved in the file of the module. They know the pins by their id, so you can rename and sort the pins.
 
@@ -761,7 +764,7 @@ How it works:
 - **Problems panel:** every problem has a level, and you can hide each level. A click on a line selects everything it is about.
     - **Error** (red): the circuit can not run. The files of RAMs and ROMs are checked once per second, so a missing one is already visible before the start.
     - **Warning** (yellow): probably a mistake. Inputs that are not connected, components on top of each other (one line for the whole pile), pins with the same name, a ROM without a file, an empty module that is used, and signals that never settle at the start (chapter 5.5).
-    - **Info** (gray): normal while you are still building. Modules that the main module never needs (also gray in the library), outputs nobody uses, module inputs that do nothing, pins without a name. An unused module only gets this one info. The number in the title of the panel does not count infos.
+    - **Info** (gray): normal while you are still building. To silence "The output is not used" on purpose, connect a **Null Output**: it takes the width of the cable like a Meter, and the compiler makes no node for it, so it costs nothing. Modules that the main module never needs (also gray in the library), outputs nobody uses, module inputs that do nothing, pins without a name. An unused module only gets this one info. The number in the title of the panel does not count infos.
     - `circuit/validation` finds the errors and the inputs that are not connected, `circuit/hints` almost everything else.
 - **Sort the pins of a module:** drag them in the properties while nothing is selected, or use the arrows or "Sort by Position". The wires on all instances stay connected.
 
@@ -780,7 +783,7 @@ MyComputer/
         program.bin       content of ROM and RAM
 ```
 
-- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 7 added keypads, version 6 screens, version 5 comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
+- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 8 added wait steps in tests and "Start at 0" for constants, version 7 keypads, version 6 screens, version 5 comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
 - **Settings** of the program (V-Sync, frame limit, grid, minimap, size of the user interface, start page, saving automatically) are in `settings.json` next to the program, because they do not belong to a project.
 - **File dialogs** (`engine/file_dialog`): the normal one of Windows, and `zenity` or `kdialog` on Linux. If none of them is installed, you type the path.
 - **Saving is safe:** a new file is written first and then replaces the old one, so a crash never destroys your project.

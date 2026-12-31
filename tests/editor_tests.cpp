@@ -222,6 +222,11 @@ namespace {
         Check("Undo removes both in one step", editor.Get_module().wires.empty() && get_width() == 1);
         Draw_wire(document, editor, Input_pin(meter), Output_pin(source)); // In the other direction
         Check_equal("It has the width again", get_width(), 8);
+
+        const ComponentId null_output = Place(document, editor, ComponentType::NULL_OUTPUT, {20, 20});
+        Draw_wire(document, editor, Output_pin(source), Input_pin(null_output));
+        Check_equal("A null output also gets the width of the cable",
+                    std::get<dCircuit::InteractionSettings>(editor.Get_module().components.at(null_output).settings).bit_width, 8);
     }
 
     void Test_selecting_and_moving() {

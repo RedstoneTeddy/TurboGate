@@ -16,6 +16,7 @@ namespace sim {
     struct TestStepResult {
         std::map<dCircuit::ComponentId, std::uint64_t> outputs; // MODULE_OUTPUT -> the value it really had
         std::string error;                                      // What is wrong, or empty
+        std::uint64_t tick = 0;                                 // When the outputs were checked, or when the wait ended
     };
 
     struct ModuleTestResult {

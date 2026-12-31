@@ -97,6 +97,11 @@ namespace dSim {
         std::vector<std::uint32_t> pixels; // The number from the color input. Row after row, starting at the top left
     };
 
+    struct LateSource { // A constant with "Start at 0". Its readers see the value in tick 1, like a switch flipped before the start
+        NodeIndex node = 0;
+        std::uint64_t value = 0;
+    };
+
     struct CompiledCircuit {
         std::vector<Node> nodes;
         std::vector<std::uint64_t> start_values; // One per node
@@ -109,6 +114,7 @@ namespace dSim {
         std::vector<Screen> screens;
         std::vector<Keypad> keypads;
         std::vector<NodeIndex> settle_order; // Which node is the first one in the settle phase. Empty = like in "nodes"
+        std::vector<LateSource> late_sources; // Sources that are 0 in the settle phase and get their value right after it
     };
 
     // Returns a number with the lowest bit_width bits set to 1

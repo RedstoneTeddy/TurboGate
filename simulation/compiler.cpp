@@ -165,7 +165,8 @@ namespace sim {
             }
             case ComponentType::CONSTANT: {
                 const auto& settings = std::get<dCircuit::ConstantSettings>(component.settings);
-                output = this->builder.Add_source(settings.bit_width, settings.value);
+                output = settings.starts_at_zero ? this->builder.Add_late_source(settings.bit_width, settings.value)
+                                                 : this->builder.Add_source(settings.bit_width, settings.value);
                 break;
             }
             case ComponentType::CLOCK:
@@ -204,6 +205,7 @@ namespace sim {
             case ComponentType::MERGER:
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
+            case ComponentType::NULL_OUTPUT:
             case ComponentType::MODULE_INPUT:
             case ComponentType::MODULE_OUTPUT:
             case ComponentType::MODULE:

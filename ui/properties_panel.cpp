@@ -201,6 +201,11 @@ namespace ui {
             Begin_row("Shows");
             has_changed |= ImGui::Checkbox("Hex", &constant->is_hex);
             ImGui::SetItemTooltip("Shows the value as 0x..., with one digit per 4 bits");
+            Begin_row("Start");
+            has_changed |= ImGui::Checkbox("Start at 0", &constant->starts_at_zero);
+            ImGui::SetItemTooltip("Off: the value was always there, so the circuit starts in a state that fits it.\n"
+                                  "On: it is 0 before the start and turns on in tick 0, like a switch.\n"
+                                  "   The circuit sees this change, for example to make a pulse when it is switched on.");
         } else if (auto* clock = std::get_if<dCircuit::ClockSettings>(&this->component.settings)) {
             has_changed |= Number_row("Half period", clock->half_period);
             ImGui::SetItemTooltip("Ticks between two flips. Every gate needs 1 tick.");

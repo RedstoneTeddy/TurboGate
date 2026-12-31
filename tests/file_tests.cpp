@@ -69,7 +69,7 @@ namespace {
                 } else if (auto* cable = std::get_if<dCircuit::CableSettings>(&settings)) {
                     cable->part_widths.assign(static_cast<std::size_t>(random_int(1, 10)), random_int(1, 6));
                 } else if (auto* constant = std::get_if<dCircuit::ConstantSettings>(&settings)) {
-                    *constant = {64, random(), random() % 2 == 0};
+                    *constant = {64, random(), random() % 2 == 0, random() % 2 == 0};
                 } else if (auto* clock = std::get_if<dCircuit::ClockSettings>(&settings)) {
                     clock->half_period = random();
                 } else if (auto* memory = std::get_if<dCircuit::MemorySettings>(&settings)) {
@@ -117,8 +117,12 @@ namespace {
                 dCircuit::ModuleTest test{random_text(), random(), {}};
                 for (int k = random_int(0, 4); k > 0; k--) {
                     dCircuit::TestStep step;
-                    for (int v = random_int(0, 4); v > 0; v--) {
-                        step.values[static_cast<ComponentId>(random())] = random();
+                    if (random_int(0, 3) == 0) {
+                        step.wait_ticks = std::max<std::uint64_t>(random(), 1);
+                    } else {
+                        for (int v = random_int(0, 4); v > 0; v--) {
+                            step.values[static_cast<ComponentId>(random())] = random();
+                        }
                     }
                     test.steps.push_back(step);
                 }
@@ -246,7 +250,7 @@ namespace {
             Check_error(old_text + " -> " + new_text, error, [&] { circuit::Load_project(folder.path); });
             Check_error("The file is in the message", in_project ? "project.json" : "Main.json", [&] { circuit::Load_project(folder.path); });
         };
-        check(true, "\"format_version\": 7", "\"format_version\": 8", "newer version");
+        check(true, "\"format_version\": 7", "\"format_version\": 99", "newer version");
         check(true, "\"format_version\": 7", "\"format_version\": 0", "Invalid format version");
         check(true, "\"format_version\": 7, ", "", "format_version");
         check(true, "0000000000000001", "0000000000000002", "main module does not exist");
@@ -256,7 +260,7 @@ namespace {
         check(true, "Main.json", "..\\\\Main.json", "Invalid name");
         check(true, "Main.json", "C:Main.json", "Invalid name");
         check(true, "}", "", "parse error");
-        check(false, "\"format_version\": 7", "\"format_version\": 8", "newer version");
+        check(false, "\"format_version\": 7", "\"format_version\": 99", "newer version");
         check(false, "\"type\": \"NOT\"", "\"type\": \"BANANA\"", "Unknown name: BANANA");
         check(false, "\"up\"", "\"upwards\"", "Unknown name: upwards");
         check(false, "\"blue\"", "\"blau\"", "Unknown name: blau");

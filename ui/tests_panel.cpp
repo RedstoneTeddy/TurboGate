@@ -20,6 +20,7 @@ namespace {
     const std::size_t MAX_COLUMNS = 500; // ImGui can not do more than 512
     const ImU32 WRONG_VALUE_COLOR = IM_COL32(250, 190, 190, 255);
     const ImU32 RIGHT_VALUE_COLOR = IM_COL32(200, 240, 200, 255);
+    const std::uint64_t DEFAULT_WAIT_TICKS = 10;
 
     std::vector<dCircuit::ModuleId> Get_modules_with_tests(const dCircuit::Project& project) {
         std::vector<dCircuit::ModuleId> ids;
@@ -235,7 +236,7 @@ namespace ui {
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
         ImGui::InputScalar("Ticks per step", ImGuiDataType_U64, &test.ticks_per_step);
         has_changed |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetItemTooltip("How long to wait before the outputs are checked.\n0 = until nothing changes anymore");
+        ImGui::SetItemTooltip("How long to wait before the outputs are checked.\n0 = until nothing changes anymore\nFor a longer pause between two steps, use \"+ Add Wait\"");
         ImGui::SameLine(0.0f, ImGui::GetFontSize());
         ImGui::Checkbox("Hex", &this->is_hexadecimal);
         if (result != nullptr) {
@@ -296,10 +297,17 @@ namespace ui {
                 has_changed = true;
             }
         }
-        if (ImGui::Button("+ Add Step")) { // Usually only a few values are different
-            test.steps.push_back(test.steps.empty() ? dCircuit::TestStep{} : test.steps.back());
+        if (ImGui::Button("+ Add Step")) { // Usually only a few values are different from the last step
+            const auto last = std::find_if(test.steps.rbegin(), test.steps.rend(), [](const dCircuit::TestStep& step) { return !step.Is_wait(); });
+            test.steps.push_back(last == test.steps.rend() ? dCircuit::TestStep{} : *last);
             has_changed = true;
         }
+        ImGui::SameLine();
+        if (ImGui::Button("+ Add Wait")) {
+            test.steps.push_back(dCircuit::TestStep{{}, DEFAULT_WAIT_TICKS});
+            has_changed = true;
+        }
+        ImGui::SetItemTooltip("A step that only lets ticks pass. The inputs stay as they are, and nothing is checked");
         ImGui::SameLine();
         if (this->input_error.empty()) {
             ImGui::TextDisabled("The steps are done from top to bottom. An empty output is not checked.");
@@ -326,14 +334,31 @@ namespace ui {
         ImGui::SetItemTooltip("Copy this step");
         ImGui::SameLine();
         ImGui::Text("%zu", index + 1);
-        for (const Port& port : ports) {
-            ImGui::TableNextColumn();
-            has_changed |= this->Draw_value(step, port, result);
+        if (step.Is_wait()) {
+            ImGui::TableNextColumn(); // In the column of the first pin, the others stay empty
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            std::uint64_t ticks = step.wait_ticks;
+            ImGui::InputScalar("##wait", ImGuiDataType_U64, &ticks);
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                step.wait_ticks = std::max<std::uint64_t>(ticks, 1); // 0 would turn it into a normal step
+                has_changed = true;
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("ticks wait");
+            for (std::size_t i = 1; i < ports.size(); i++) {
+                ImGui::TableNextColumn();
+            }
+        } else {
+            for (const Port& port : ports) {
+                ImGui::TableNextColumn();
+                has_changed |= this->Draw_value(step, port, result);
+            }
         }
         ImGui::TableNextColumn();
         if (result != nullptr) {
             const bool is_ok = result->error.empty();
-            ImGui::TextColored(is_ok ? READY_TEXT_COLOR : ERROR_TEXT_COLOR, "%s", is_ok ? "ok" : result->error.c_str());
+            ImGui::TextColored(is_ok ? READY_TEXT_COLOR : ERROR_TEXT_COLOR, "Tick %llu: %s", static_cast<unsigned long long>(result->tick),
+                               is_ok ? (step.Is_wait() ? "waited" : "ok") : result->error.c_str());
         }
         ImGui::PopID();
         return action;

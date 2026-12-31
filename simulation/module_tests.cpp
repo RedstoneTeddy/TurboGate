@@ -61,6 +61,15 @@ namespace {
             simulator.Load(this->compiler.Get_circuit());
             for (const dCircuit::TestStep& step : test.steps) {
                 sim::TestStepResult result;
+                if (step.Is_wait()) { // The inputs stay as they are
+                    Run_step(simulator, step.wait_ticks, should_stop);
+                    if (should_stop) {
+                        break;
+                    }
+                    result.tick = simulator.Get_tick();
+                    results.push_back(std::move(result));
+                    continue;
+                }
                 for (const auto& [port, node] : this->inputs) {
                     const auto value = step.values.find(port);
                     const std::uint64_t wanted = value == step.values.end() ? 0 : value->second;
@@ -76,6 +85,7 @@ namespace {
                 if (!is_ready && result.error.empty()) {
                     result.error = std::format("Still changing after {} ticks. Choose how many ticks a step takes", MAX_TICKS_PER_STEP);
                 }
+                result.tick = simulator.Get_tick();
                 for (const Output& output : this->outputs) {
                     const std::uint64_t actual = output.signal.Read(simulator.Get_values().data());
                     result.outputs[output.port] = actual;
@@ -96,15 +106,17 @@ namespace {
             sim::Signal signal;
         };
 
-        // Returns false if it should wait until nothing changes, but that never happens
+        // wanted_ticks = 0: until nothing changes anymore. Returns false if that never happens.
+        // Otherwise exactly so many ticks, so the tick numbers in the results are right. Ticks without changes cost nothing.
         static bool Run_step(sim::EventSimulator& simulator, std::uint64_t wanted_ticks, const std::atomic<bool>& should_stop) {
             const std::uint64_t start = simulator.Get_tick();
             const std::uint64_t max_ticks = wanted_ticks == 0 ? MAX_TICKS_PER_STEP : wanted_ticks;
             while (simulator.Get_tick() - start < max_ticks && !should_stop) {
-                if (simulator.Is_settled()) {
+                if (wanted_ticks == 0 && simulator.Is_settled()) {
                     return true; // More ticks would not change anything either
                 }
-                simulator.Run_ticks(std::min(TICKS_PER_CHECK, max_ticks - (simulator.Get_tick() - start)));
+                const std::uint64_t remaining = max_ticks - (simulator.Get_tick() - start);
+                simulator.Run_ticks(simulator.Is_settled() ? remaining : std::min(TICKS_PER_CHECK, remaining)); // Settled: it jumps to the end at once
             }
             return wanted_ticks != 0 || simulator.Is_settled();
         }

@@ -144,7 +144,7 @@ namespace {
         {dCircuit::ComponentType::AND, dCircuit::ComponentType::OR, dCircuit::ComponentType::XOR, dCircuit::ComponentType::NAND,
          dCircuit::ComponentType::NOR, dCircuit::ComponentType::XNOR, dCircuit::ComponentType::NOT, dCircuit::ComponentType::BUFFER},
         {dCircuit::ComponentType::SWITCH, dCircuit::ComponentType::BUTTON},
-        {dCircuit::ComponentType::LAMP, dCircuit::ComponentType::NUMBER_DISPLAY, dCircuit::ComponentType::METER},
+        {dCircuit::ComponentType::LAMP, dCircuit::ComponentType::NUMBER_DISPLAY, dCircuit::ComponentType::METER, dCircuit::ComponentType::NULL_OUTPUT},
         {dCircuit::ComponentType::RAM, dCircuit::ComponentType::ROM},
     };
 

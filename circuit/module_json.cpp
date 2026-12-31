@@ -66,11 +66,15 @@ namespace {
         if (settings.is_hex) {
             json["is_hex"] = true;
         }
+        if (settings.starts_at_zero) {
+            json["starts_at_zero"] = true;
+        }
     }
     void Load_settings(const Json& json, dCircuit::ConstantSettings& settings) {
         json.at("bit_width").get_to(settings.bit_width);
         json.at("value").get_to(settings.value);
         settings.is_hex = json.value("is_hex", false);
+        settings.starts_at_zero = json.value("starts_at_zero", false);
     }
 
     void Save_settings(Json& json, const dCircuit::ClockSettings& settings) {
@@ -250,7 +254,11 @@ namespace {
     // Tests
     std::string Test_to_text(const dCircuit::ModuleTest& test) {
         std::vector<std::string> steps;
-        for (const dCircuit::TestStep& step : test.steps) { // One line per step: [pin, value], [pin, value]...
+        for (const dCircuit::TestStep& step : test.steps) { // One line per step: [pin, value], [pin, value]... or {"wait": ticks}
+            if (step.Is_wait()) {
+                steps.push_back(Json{{"wait", step.wait_ticks}}.dump());
+                continue;
+            }
             Json values = Json::array();
             for (const auto& [port, value] : step.values) {
                 values.push_back(Json::array({port, value}));
@@ -267,6 +275,14 @@ namespace {
         json.at("ticks_per_step").get_to(test.ticks_per_step);
         for (const Json& step_json : json.at("steps")) {
             dCircuit::TestStep step;
+            if (step_json.is_object()) {
+                step_json.at("wait").get_to(step.wait_ticks);
+                if (!step.Is_wait()) {
+                    throw std::runtime_error("A test waits for 0 ticks");
+                }
+                test.steps.push_back(std::move(step));
+                continue;
+            }
             for (const Json& value : step_json) {
                 step.values[value.at(0).get<dCircuit::ComponentId>()] = value.at(1).get<std::uint64_t>();
             }
