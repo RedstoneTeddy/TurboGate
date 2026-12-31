@@ -18,4 +18,14 @@ namespace sim {
 
     std::vector<std::uint64_t> Load_memory_file(const std::filesystem::path& file_path, int address_bits, int data_bits); // Missing words at the end are 0
     void Save_memory_file(const std::filesystem::path& file_path, const dSim::MemoryBlock& memory);
+    void Save_memory_words(const std::filesystem::path& file_path, const std::vector<std::uint64_t>& words, int data_bits);
+
+    // The text of the memory editor: hex numbers, one per word, separated by spaces, commas or new lines. "0x" is allowed.
+    // "@1F" continues at address 0x1F. "#" and "//" start a comment until the end of the line.
+    struct MemoryText {
+        std::vector<std::uint64_t> words; // Until the last word in the text. The rest of the memory is 0
+        std::string error;                // With the line number, or empty
+    };
+    MemoryText Parse_memory_text(const std::string& text, int address_bits, int data_bits);
+    std::string Memory_to_text(const std::vector<std::uint64_t>& words, int address_bits, int data_bits); // Without the zeros at the end
 }

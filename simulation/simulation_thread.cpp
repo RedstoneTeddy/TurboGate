@@ -13,6 +13,7 @@ namespace {
     const std::chrono::microseconds IDLE_BATCH_TIME(100); // Even the biggest batch was this fast: nothing happens in this circuit
     const std::chrono::milliseconds MAX_LAG(100);         // If we are further behind than this, we do not try to catch up
     const std::chrono::milliseconds MEASURE_TIME(500);
+    const std::chrono::seconds DISK_SAVE_TIME(1); // While it runs, a disk is saved at most this often
 
     template <typename... Functions>
     struct Overloaded : Functions... { // So std::visit can use one lambda per command
@@ -81,7 +82,23 @@ namespace sim {
                 this->Do_command(command);
             }
             this->Run_batch();
+            this->Save_disks(Clock::now());
             this->Update_snapshot();
+        }
+        this->Save_disks(Clock::time_point::max()); // Stop() saves them again and reports the errors, but the destructor does not
+    }
+
+    void SimulationThread::Save_disks(Clock::time_point now) {
+        const bool is_busy = this->is_running || this->steps_left > 0;
+        if (is_busy && now - this->last_disk_save < DISK_SAVE_TIME) {
+            return;
+        }
+        this->last_disk_save = now;
+        const std::vector<std::string> errors = this->simulator->Save_disks(); // Nothing to do if nothing was written
+        if (!errors.empty()) {
+            this->disk_errors++;
+            this->last_disk_error = errors.front();
+            this->has_new_values = true; // So the window gets the error
         }
     }
 
@@ -148,6 +165,8 @@ namespace sim {
         this->shared_snapshot.ticks_per_second = this->measured_speed;
         this->shared_snapshot.breakpoint_hits = this->breakpoint_hits;
         this->shared_snapshot.last_breakpoint = this->last_breakpoint;
+        this->shared_snapshot.disk_errors = this->disk_errors;
+        this->shared_snapshot.last_disk_error = this->last_disk_error;
         this->snapshot_is_wanted = false;
         this->snapshot_is_ready = true;
     }

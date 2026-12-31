@@ -89,7 +89,7 @@ namespace ui {
 
     UserInterface::UserInterface(engine::Window& window)
         : window(window), controls(document, simulation), project_files(window, document, message, [this] { this->Show_project(); }),
-          memory_files(window, document, message), module_popups(document, message, [this](dCircuit::ModuleId module_id) { this->Delete_module(module_id); }) {
+          memory_files(window, document, message), memory_editor(document, message), module_popups(document, message, [this](dCircuit::ModuleId module_id) { this->Delete_module(module_id); }) {
         this->layout_path = util::Path_to_text(util::Get_program_folder() / "layout.ini");
         this->dpi_scale = Set_up_imgui(window.Get_window(), this->layout_path);
 
@@ -181,6 +181,10 @@ namespace ui {
         if (this->properties.Get_file_request() != 0) {
             this->memory_files.Ask_for_content(this->current_module, this->properties.Get_file_request());
         }
+        if (this->properties.Get_edit_request() != 0) {
+            this->memory_editor.Open(this->current_module, this->properties.Get_edit_request());
+        }
+        this->memory_editor.Draw(can_edit);
         this->Handle_library();
 
         const std::vector<dCircuit::Problem> no_problems;
@@ -755,6 +759,9 @@ namespace ui {
             this->Start_floating(*fragment);
         }
         this->Draw_breakpoint_popup();
+        if (const std::optional<std::string> error = this->simulation.Take_disk_error()) {
+            this->message.Show("A disk was not saved: " + *error, true);
+        }
     }
 
     void UserInterface::Draw_breakpoint_popup() {

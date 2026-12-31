@@ -75,7 +75,7 @@ namespace editor {
         std::unordered_map<dCircuit::ModuleId, OpenEditor> editors;
         std::unordered_map<dCircuit::ModuleId, dCircuit::Module> deleted_modules; // Since the project was opened
         std::map<dCircuit::ModuleId, std::vector<dCircuit::Problem>> module_problems;
-        std::map<dCircuit::ModuleId, std::map<dCircuit::ComponentId, dCircuit::MemorySettings>> memories; // All with a file
+        std::map<dCircuit::ModuleId, std::map<dCircuit::ComponentId, dCircuit::Component>> memories; // All with a file
         std::vector<dCircuit::Problem> file_problems;
         std::unordered_set<dCircuit::ModuleId> unused_modules;
         std::vector<dCircuit::Problem> problems;

@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "../data_classes/data_circuit.hpp"
@@ -101,6 +102,9 @@ namespace sim {
         std::uint64_t Get_breakpoint_hits() const { return this->breakpoint_hits; } // Grows each time one pauses the simulation
         std::optional<Breakpoint> Get_last_breakpoint() const { return this->last_breakpoint; }
 
+        // Disks are saved by the simulation. If that fails, you get the error once.
+        std::optional<std::string> Take_disk_error() { return std::exchange(this->disk_error, std::nullopt); }
+
         // Instances
         const ModuleInstance& Get_instance(InstanceIndex instance) const { return this->compiler.Get_instances().at(instance); }
         std::optional<InstanceIndex> Get_child(InstanceIndex instance, dCircuit::ComponentId component) const { return this->compiler.Get_child(instance, component); }
@@ -153,5 +157,7 @@ namespace sim {
         std::vector<Breakpoint> breakpoints; // In the same order as the thread has them
         std::uint64_t breakpoint_hits = 0;
         std::optional<Breakpoint> last_breakpoint;
+        std::uint64_t disk_errors = 0; // As in the snapshot
+        std::optional<std::string> disk_error;
     };
 }

@@ -1,6 +1,7 @@
 #include "test_tools.hpp"
 
 #include <algorithm>
+#include <format>
 #include <map>
 #include <set>
 
@@ -12,6 +13,7 @@
 #include "../editor/geometry.hpp"
 #include "../simulation/compiler.hpp"
 #include "../simulation/event_simulator.hpp"
+#include "../utilities/file_handler.hpp"
 
 // Tests for every type of component: its settings, its pins, and what it does in the simulation
 
@@ -360,6 +362,141 @@ namespace {
             bench.simulator.Run_ticks(1);
             Check_equal("A 3-tick buffer in tick " + std::to_string(tick), bench.Read(Output_pin(delay)), tick >= 3 ? 0xFEDCBA9876543210 : 0);
         }
+    }
+
+    // A cable node passes its signal on without any delay, to as many cables as wanted. The simulation does not see it.
+    void Test_cable_node() {
+        Bench bench;
+        const ComponentId input = bench.Add_switch(8);
+        const ComponentId first = bench.Add(ComponentType::CABLE_NODE, dCircuit::InteractionSettings{8});
+        const ComponentId second = bench.Add(ComponentType::CABLE_NODE, dCircuit::InteractionSettings{8});
+        const ComponentId splitter = bench.Add(ComponentType::SPLITTER, dCircuit::CableSettings{{4, 4}});
+        const ComponentId display = bench.Add(ComponentType::NUMBER_DISPLAY, dCircuit::InteractionSettings{8});
+        const ComponentId high = bench.Add(ComponentType::NUMBER_DISPLAY, dCircuit::InteractionSettings{4});
+        bench.Connect(Output_pin(input), Input_pin(first));
+        bench.Connect(Output_pin(first), Input_pin(second)); // Two nodes in a row
+        bench.Connect(Output_pin(second), Input_pin(display));
+        bench.Connect(Output_pin(first), Input_pin(splitter)); // And a second cable from the first node
+        bench.Connect(Output_pin(splitter, 1), Input_pin(high));
+        bench.Start();
+        Check_equal("No nodes in the simulation, only the switch", bench.compiler.Get_circuit().nodes.size() - 1, 1); // Node 0 is always 0
+        bench.Set(input, 0xA5);
+        Check_equal("Through two nodes without a tick", bench.Read(Input_pin(display)), 0xA5);
+        Check_equal("Also on the second cable", bench.Read(Input_pin(high)), 0xA);
+        Check_equal("The value at the node itself", bench.Read(Output_pin(first)), 0xA5);
+
+        Bench loop;
+        const ComponentId lonely = loop.Add(ComponentType::CABLE_NODE, dCircuit::InteractionSettings{1});
+        const ComponentId reader = loop.Add(ComponentType::BUFFER, dCircuit::GateSettings{1, 1});
+        loop.Connect(Output_pin(lonely), Input_pin(lonely));
+        loop.Connect(Output_pin(lonely), Input_pin(reader)); // Only a cable that somebody reads is followed
+        Check("A node connected to itself is a loop", !loop.compiler.Compile(loop.project, "")
+              && loop.compiler.Get_problems().front().message.contains("loop without any gate"));
+    }
+
+    // A disk: a request takes some ticks, then "done" is on for one tick. Writes end up in its file.
+    struct DiskBench : Bench {
+        ComponentId disk = 0, address = 0, data = 0, read = 0, write = 0;
+        explicit DiskBench(const std::filesystem::path& file) {
+            this->disk = this->Add(ComponentType::DISK, dCircuit::MemorySettings{4, 8, util::Path_to_text(file), 5, 2});
+            this->address = this->Add_switch(4);
+            this->data = this->Add_switch(8);
+            this->read = this->Add_switch(1);
+            this->write = this->Add_switch(1);
+            const ComponentId inputs[] = {this->address, this->data, this->read, this->write};
+            for (std::size_t pin = 0; pin < 4; pin++) {
+                this->Connect(Output_pin(inputs[pin]), Input_pin(this->disk, pin));
+            }
+            for (std::size_t pin = 0; pin < 3; pin++) {
+                this->Connect(Output_pin(this->disk, pin), Input_pin(this->Add(ComponentType::NULL_OUTPUT, dCircuit::InteractionSettings{pin == 0 ? 8 : 1})));
+            }
+        }
+        std::string State() { // "data busy done"
+            return std::format("{} {} {}", this->Read(Output_pin(this->disk, 0)), this->Read(Output_pin(this->disk, 1)), this->Read(Output_pin(this->disk, 2)));
+        }
+        std::string Trace(std::uint64_t ticks) {
+            std::string text;
+            for (std::uint64_t i = 0; i < ticks; i++) {
+                this->simulator.Run_ticks(1);
+                text += (i == 0 ? "" : ", ") + this->State();
+            }
+            return text;
+        }
+    };
+
+    void Test_disk() {
+        TemporaryFolder folder;
+        const std::filesystem::path file = folder.path / "disks" / "a.bin";
+        {
+            DiskBench bench(file); // The file does not exist yet: it starts with 0
+            bench.Start();
+            Check_text("Idle", bench.State(), "0 0 0");
+            bench.Set(bench.address, 3);
+            bench.Set(bench.data, 0x42);
+            bench.Set(bench.write, 1);
+            Check_text("The first access is a seek, then done for 1 tick. Held on, it does not start again.",
+                       bench.Trace(8), "0 1 0, 0 1 0, 0 1 0, 0 1 0, 0 0 1, 0 0 0, 0 0 0, 0 0 0");
+            bench.Set(bench.write, 0);
+            bench.Set(bench.read, 1);
+            Check_text("The same address again is fast", bench.Trace(4), "0 1 0, 66 0 1, 66 0 0, 66 0 0");
+            bench.Set(bench.read, 0);
+            bench.Set(bench.address, 4);
+            bench.simulator.Run_ticks(1);
+            bench.Set(bench.read, 1);
+            Check_text("The next address is fast", bench.Trace(3), "66 1 0, 0 0 1, 0 0 0");
+            bench.Set(bench.read, 0);
+            bench.Set(bench.address, 9);
+            bench.simulator.Run_ticks(1);
+            bench.Set(bench.read, 1);
+            Check_text("Somewhere else is a seek", bench.Trace(5), "0 1 0, 0 1 0, 0 1 0, 0 1 0, 0 0 1");
+            bench.Set(bench.read, 0);
+            bench.Set(bench.address, 0);
+            bench.simulator.Run_ticks(1);
+            bench.Set(bench.read, 1);
+            bench.simulator.Run_ticks(1);
+            bench.Set(bench.read, 0);
+            bench.Set(bench.write, 1);
+            Check_text("While it is busy, nothing else starts", bench.Trace(6), "0 1 0, 0 1 0, 0 1 0, 0 0 1, 0 0 0, 0 0 0");
+
+            Check("Saved", bench.simulator.Save_disks().empty());
+            Check("Only up to the last word that is not 0", util::Try_read_file(file).value_or("") == std::string("\0\0\0\x42", 4));
+            std::filesystem::remove(file);
+            Check("Nothing new to save", bench.simulator.Save_disks().empty() && !std::filesystem::exists(file));
+        }
+        {
+            DiskBench bench(file); // Writing the same value again is no change
+            Write_file(file, std::string("\0\0\0\x42", 4));
+            bench.Start();
+            bench.Set(bench.address, 3);
+            bench.Set(bench.read, 1);
+            Check_text("The content of the file is there at the start", bench.Trace(5), "0 1 0, 0 1 0, 0 1 0, 0 1 0, 66 0 1");
+            bench.Set(bench.read, 0);
+            bench.Set(bench.data, 0x42);
+            bench.simulator.Run_ticks(1);
+            bench.Set(bench.write, 1);
+            bench.simulator.Run_ticks(3);
+            std::filesystem::remove(file);
+            Check("The same value is no change", bench.simulator.Save_disks().empty() && !std::filesystem::exists(file));
+        }
+
+        DiskBench twice(file);
+        twice.Add(ComponentType::DISK, dCircuit::MemorySettings{4, 8, util::Path_to_text(folder.path / "disks" / "." / "a.bin"), 5, 2});
+        const bool twice_runs = twice.compiler.Compile(twice.project, "");
+        Check("Two disks can not share a file", !twice_runs
+              && std::ranges::any_of(twice.compiler.Get_problems(), [](const dCircuit::Problem& problem) { return problem.message.contains("same file"); }));
+
+        DiskBench too_big(file);
+        Write_file(file, std::string(17, 'x'));
+        Check("A file that is too big", !too_big.compiler.Compile(too_big.project, ""));
+
+        Component component;
+        component.type = ComponentType::DISK;
+        component.settings = dCircuit::MemorySettings{4, 8, "", 5, 2};
+        Check("A disk needs a file", circuit::Check_settings(component).contains("needs a file"));
+        component.settings = dCircuit::MemorySettings{4, 63, "a.bin", 5, 2};
+        Check("Room for busy and done", circuit::Check_settings(component).contains("data bits"));
+        component.settings = dCircuit::MemorySettings{4, 8, "a.bin", 5, 0};
+        Check("An access takes time", circuit::Check_settings(component).contains("at least 1 tick"));
     }
 
     // Splitting a cable and merging it again gives the same value, and takes no time
@@ -730,6 +867,8 @@ std::vector<Test> Get_component_tests() {
         {"Inputs without a wire", Test_unconnected_inputs},
         {"Clocks, constants and switches", Test_sources},
         {"Constants that start at 0", Test_constant_start},
+        {"Cable nodes", Test_cable_node},
+        {"Disk: timing, saving and loading", Test_disk},
         {"Splitting and merging cables", Test_split_and_merge},
         {"SR latch out of components", Test_latch},
         {"List of problems", Test_problems},

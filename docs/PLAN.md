@@ -27,7 +27,7 @@ Rules of the simulation:
 |---|---|
 | Values | Only 0 and 1. Every wire carries 1 to 64 bits. |
 | Delay | Every gate and every RAM/ROM takes exactly 1 tick. |
-| Free things | Wires, Splitters, Mergers and module borders take 0 ticks. |
+| Free things | Wires, Splitters, Mergers, Cable Nodes and module borders take 0 ticks. |
 | Drivers | Every input pin has at most one wire. An output can feed many inputs. |
 | Unconnected input | Reads as 0. The editor shows a warning. |
 
@@ -50,7 +50,7 @@ test_circuits/      Adder, flip-flop, mini CPU... for tests and benchmark
 assets/             Sprites, shaders, fonts, example project
 ```
 
-In `ui/`, `user_interface` only puts everything together. The work is done by parts with one job each: `simulation_controls` (toolbar, shortcuts, full window), `project_files` (open, save, recent projects, saving automatically), `memory_files` (files of RAMs and ROMs), `module_popups` (making and deleting modules), `search_popup` (`Ctrl` + `F`), `quick_place` (`Space`), `shortcuts_window` (`F1`), `start_page`, one file per panel, `canvas_tab` with its `context_menu` and `minimap`, and `status_bar`. The properties also use `port_list` (the order of the pins) and `property_rows`. Small widgets that more than one panel needs are in `widgets`.
+In `ui/`, `user_interface` only puts everything together. The work is done by parts with one job each: `simulation_controls` (toolbar, shortcuts, full window), `project_files` (open, save, recent projects, saving automatically), `memory_files` (files of RAMs and ROMs), `memory_editor` (writing them as hex), `module_popups` (making and deleting modules), `search_popup` (`Ctrl` + `F`), `quick_place` (`Space`), `shortcuts_window` (`F1`), `start_page`, one file per panel, `canvas_tab` with its `context_menu` and `minimap`, and `status_bar`. The properties also use `port_list` (the order of the pins) and `property_rows`. Small widgets that more than one panel needs are in `widgets`.
 
 Some big parts are split into two files: `circuit/project_file` handles the files of a project, and `circuit/module_json` what is inside of one. `editor/module_editor_mouse.cpp` is the part of `module_editor` that reacts to the mouse.
 
@@ -113,6 +113,7 @@ namespace dCircuit {
         // Cables
         SPLITTER,
         MERGER,
+        CABLE_NODE, // One signal in, as many cables out as you want. Only to organize the cables, the simulation does not see it
         // Sources
         CONSTANT,
         CLOCK,
@@ -430,6 +431,7 @@ addr[address_bits]  data_in[data_bits]  write_enable   ->   data_out[data_bits]
 - **Write:** in every tick in which `write_enable` is 1. There is no clock. So turn `write_enable` on only when `addr` and `data_in` are stable, otherwise a wrong entry is overwritten on the way. If you want to write on a clock edge, build that out of gates.
 - **ROM:** has only `addr` and `data_out`.
 - **Load and save:** both can be filled from a file, and the current content can be saved to a file at any time, also while the simulation is paused.
+- **Memory editor** (`ui/memory_editor`, "Edit Content..." in the properties): you write the content as hex numbers, one per word, separated by spaces, commas or lines. `0x` and `_` are allowed, `@20` continues at address 0x20, `#` and `//` start a comment. It checks the text while you type (`sim::Parse_memory_text`, with the line of the mistake). Save writes the file (default `memory/<name>.bin`, missing folders are created) and makes the memory use it, as one undo step. Opening it again shows the file as text, 16 or 8 words per line, each line starting with its address.
 - **Look inside:** double-click on a RAM or ROM while the simulation is active (`ui/memory_panel`). The yellow word is the one at the address input. The simulation only sends the visible words, so this is fast for big memories too.
 
 **Screens** work like a RAM that you can see:
@@ -551,6 +553,7 @@ A Meter is connected to a cable and records every change of the signal with its 
 - **How it works:** a meter is a node without readers. It is only evaluated when its input changes, so a signal that does not change costs nothing.
 - **Memory:** every meter keeps its newest 1 000 000 changes (16 MB), and all together not more than 16 000 000.
 - **Window:** it only asks for the visible rows and ticks. Changes that are closer together than one pixel are sent as one block.
+- **Mouse:** a tooltip over the wave shows the value at the tick under the mouse, also when a segment is too short for its number. The cursor snaps to a change that is less than 6 pixels away, but not inside a segment that is narrower than 12 pixels: there it would always jump to the end of a short pulse and show the value after it.
 - After stopping, the recordings stay until the next start. They are not saved in the project.
 
 ### 5.11 Lamps: colors and breakpoints
@@ -758,6 +761,13 @@ How it works:
 - **Copy-paste** duplicates loose parts. Placing a module creates a linked instance.
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
 - **Make a module from a selection:** the selected parts move into a new module, and an instance of it takes their place. Every signal that crosses the border of the selection becomes one pin, named after the cable label or what it was connected to. Switches, buttons, lamps, displays and module pins stay outside. Undo brings the old parts back, but the new module stays in the library.
+- **Cable Nodes** (library, "Cables") are a small dark box with one input and one output, to bring a signal to a fixed place, for example to the edge of a group, and fan it out from there. They take the width of the cable that is connected to their input, like a Meter. The compiler goes through them like through a Splitter (`Compiler::Follow_output`), so they are no nodes of the simulation and cost nothing.
+- **Disks** (library, "Memory") are permanent memory. Inputs: address, data in, read, write. Outputs: data out, busy, done.
+    - An access starts when read or write turns on (an edge, so a request that stays on until "done" does not start twice; if both are on, it writes). While it is busy, it ignores its inputs.
+    - Time: "Seek ticks" (default 20) for a new address, "Next ticks" (default 2) for the same address as the last access or the one after it. Exact ticks, so the simulation stays the same on every computer. Then "done" is on for 1 tick, and data out has the word that was read.
+    - The node value is data out, then busy and done above it, so a disk has at most `MAX_DISK_DATA_BITS` = 62 data bits. `Follow_output` uses this offset like for a keypad.
+    - The file is required (default `disks/disk.bin`), in the same format as RAM/ROM files. A missing file = a new disk that starts with 0, also in the document checks. Two disks with the same file are a critical problem, also the same disk in two copies of a module.
+    - Saving: `Simulator::Save_disks()` writes only disks with changes, without the zeros at the end. `SimulationThread` calls it when the simulation is paused, at most once a second while it runs, and when the thread ends; `Simulation::Stop` saves again and reports errors, the window shows them as a message. Module tests never save.
 - **Groups** are colored rectangles with a name, to keep a big circuit organized. They change nothing in the simulation. A component belongs to a group if it is completely inside, nothing else is saved. Moving, rotating and copying a group takes its content with it, deleting it only removes the rectangle. Only the title and the edges react to the mouse, the inside is like an empty canvas. Groups can be inside of other groups.
 - **Comments** are boxes with text, with as many lines as you want. The box gets as big as its text (the size is estimated in `circuit/pins`, because the font belongs to the renderer). The text is written in the properties. Comments are never turned: if you rotate them together with other parts, only their place changes. Wires go around them.
 - **Delete a module:** right-click on it in the library. Its instances disappear from all other modules. If you undo that in one of them, the module comes back, but the other ones need their own undo. A module that is not used anywhere can not be brought back. The main module can not be deleted.

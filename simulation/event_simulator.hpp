@@ -31,6 +31,7 @@ namespace sim {
         bool Is_settled() const { return this->dirty_count == 0 && this->circuit.clocks.empty() && this->delayed_changes.empty(); } // Nothing can change anymore without Set_source
         const std::vector<dSim::NodeIndex>& Get_unsettled_nodes() const { return this->unsettled_nodes; } // They never stopped changing in the settle phase
         std::uint64_t Get_evaluation_count() const override { return this->evaluation_count; }
+        std::vector<std::string> Save_disks() override;
 
     private:
         struct Change {
@@ -51,6 +52,7 @@ namespace sim {
         void Flip_clocks();
         std::uint64_t Evaluate_special(dSim::NodeIndex node); // MEMORY, DELAY, METER, SCREEN and KEYPAD
         std::uint64_t Evaluate_memory(dSim::NodeIndex node, bool allow_write);
+        std::uint64_t Evaluate_disk(dSim::MemoryBlock& disk, const dSim::InputPart* part, dSim::NodeIndex node);
         void Draw_on_screen(dSim::NodeIndex node);
         std::uint64_t Read_keypad(dSim::NodeIndex node);
         void Make_dirty(dSim::NodeIndex node); // Evaluates it in the next tick

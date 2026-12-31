@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -52,6 +53,7 @@ namespace sim {
         void Copy_screens(std::vector<dSim::ScreenImage>& images) const;
         void Measure_speed(Clock::time_point now);
         void Restart_timing();
+        void Save_disks(Clock::time_point now); // When it is paused, and at most once a second while it runs
 
         std::unique_ptr<Simulator> simulator;
         bool is_running = false;
@@ -72,6 +74,9 @@ namespace sim {
         Clock::time_point measure_start;
         std::uint64_t measure_start_tick = 0;
         double measured_speed = 0.0;
+        Clock::time_point last_disk_save;
+        std::uint64_t disk_errors = 0;
+        std::string last_disk_error;
 
         // Shared, only use them with the mutex
         std::mutex mutex;

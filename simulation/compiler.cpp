@@ -74,6 +74,7 @@ namespace sim {
         this->instances.clear();
         this->open_outputs.clear();
         this->problems.clear();
+        this->disk_files.clear();
         this->circuit = dSim::CompiledCircuit();
     }
 
@@ -186,6 +187,26 @@ namespace sim {
                 output = this->builder.Add_memory(component.type == ComponentType::RAM, settings.address_bits, settings.data_bits, std::move(words));
                 break;
             }
+            case ComponentType::DISK: {
+                const auto& settings = std::get<dCircuit::MemorySettings>(component.settings);
+                const std::filesystem::path path = std::filesystem::absolute(this->folder / util::Text_to_path(settings.file_path)).lexically_normal();
+                if (const auto [other, is_new] = this->disk_files.emplace(path, instance); !is_new) {
+                    this->Add_problem(instance, component.id, other->second == instance
+                        ? "Another Disk in this module uses the same file. Every Disk needs its own file."
+                        : "Another Disk uses the same file, maybe this Disk in another copy of the module. Every Disk needs its own file.");
+                }
+                std::vector<std::uint64_t> words;
+                std::error_code ignored;
+                if (std::filesystem::exists(path, ignored)) { // Otherwise it is a new disk, and the file is created when something is written
+                    try {
+                        words = Load_memory_file(path, settings.address_bits, settings.data_bits);
+                    } catch (const std::runtime_error& e) {
+                        this->Add_problem(instance, component.id, e.what());
+                    }
+                }
+                output = this->builder.Add_disk(settings.address_bits, settings.data_bits, settings.seek_ticks, settings.next_ticks, std::move(words), util::Path_to_text(path));
+                break;
+            }
             case ComponentType::SWITCH:
             case ComponentType::BUTTON:
                 output = this->builder.Add_source(std::get<dCircuit::InteractionSettings>(component.settings).bit_width);
@@ -203,6 +224,7 @@ namespace sim {
             }
             case ComponentType::SPLITTER: // These are no nodes. Follow_output goes through them, or nobody reads them
             case ComponentType::MERGER:
+            case ComponentType::CABLE_NODE:
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
             case ComponentType::NULL_OUTPUT:
@@ -233,8 +255,10 @@ namespace sim {
                 input_widths = {memory->address_bits};
                 if (component.type == ComponentType::RAM) {
                     input_widths.insert(input_widths.end(), {memory->data_bits, 1});
+                } else if (component.type == ComponentType::DISK) {
+                    input_widths.insert(input_widths.end(), {memory->data_bits, 1, 1});
                 }
-                output_width = memory->data_bits;
+                output_width = memory->data_bits + (component.type == ComponentType::DISK ? 2 : 0); // busy and done
             } else if (component.type == ComponentType::METER) {
                 output_width = std::get<dCircuit::InteractionSettings>(component.settings).bit_width;
                 input_widths = {output_width};
@@ -274,8 +298,13 @@ namespace sim {
         const ModuleInstance& current = this->instances[output.instance];
         const auto node = current.nodes.find(output.component);
         if (node != current.nodes.end()) {
-            // Only a keypad has a second output on its node: "valid" is the bit above the code
-            const int offset = output.pin == 0 ? 0 : circuit::Get_code_bits(std::get<dCircuit::KeypadSettings>(this->Get_component(output.instance, output.component).settings));
+            // Only a keypad and a disk have more outputs on their node: "valid" is the bit above the code, "busy" and "done" are above the data
+            int offset = 0;
+            if (output.pin != 0) {
+                const dCircuit::Component& component = this->Get_component(output.instance, output.component);
+                offset = component.type == ComponentType::DISK ? std::get<dCircuit::MemorySettings>(component.settings).data_bits + static_cast<int>(output.pin) - 1
+                                                              : circuit::Get_code_bits(std::get<dCircuit::KeypadSettings>(component.settings));
+            }
             signal.parts.push_back(SignalPart{node->second, offset + output.first_bit, output.bit_width});
             return;
         }
@@ -311,6 +340,9 @@ namespace sim {
                 }
                 break;
             }
+            case ComponentType::CABLE_NODE: // The same bits as at its input
+                this->Follow_input({output.instance, output.component, 0, output.first_bit, output.bit_width}, signal);
+                break;
             case ComponentType::MODULE: // Go into the module. The pin is the id of the MODULE_OUTPUT inside.
                 this->Follow_input({current.children.at(output.component), output.pin, 0, output.first_bit, output.bit_width}, signal);
                 break;

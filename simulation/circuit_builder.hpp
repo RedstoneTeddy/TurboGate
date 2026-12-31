@@ -49,6 +49,8 @@ namespace sim {
         Signal Add_memory(bool writable, int address_bits, int data_bits, std::vector<std::uint64_t> words = {}); // Without inputs
         Signal Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words);
         Signal Add_ram(int address_bits, int data_bits, const Signal& address, const Signal& data_in, const Signal& write_enable);
+        // Without inputs. The output has data_bits + 2 bits: data_out, busy, done. See dSim::MemoryBlock
+        Signal Add_disk(int address_bits, int data_bits, std::uint64_t seek_ticks, std::uint64_t next_ticks, std::vector<std::uint64_t> words, const std::string& file_path);
 
         void Connect(const Signal& output, const std::vector<Signal>& inputs); // Sets all inputs of the gate, delay, meter, screen, keypad or memory with this output
 

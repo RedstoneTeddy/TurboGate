@@ -28,10 +28,10 @@ namespace {
             ComponentType::AND, ComponentType::OR, ComponentType::XOR, ComponentType::NAND,
             ComponentType::NOR, ComponentType::XNOR, ComponentType::NOT, ComponentType::BUFFER
         }},
-        {"Cables", {ComponentType::SPLITTER, ComponentType::MERGER}},
+        {"Cables", {ComponentType::SPLITTER, ComponentType::MERGER, ComponentType::CABLE_NODE}},
         {"Sources", {ComponentType::CONSTANT, ComponentType::CLOCK, ComponentType::SWITCH, ComponentType::BUTTON, ComponentType::KEYPAD}},
         {"Outputs", {ComponentType::LAMP, ComponentType::NUMBER_DISPLAY, ComponentType::SCREEN, ComponentType::METER, ComponentType::NULL_OUTPUT}},
-        {"Memory", {ComponentType::RAM, ComponentType::ROM}},
+        {"Memory", {ComponentType::RAM, ComponentType::ROM, ComponentType::DISK}},
         {"Module Pins", {ComponentType::MODULE_INPUT, ComponentType::MODULE_OUTPUT}},
         {"Organization", {ComponentType::GROUP, ComponentType::COMMENT}}
     };

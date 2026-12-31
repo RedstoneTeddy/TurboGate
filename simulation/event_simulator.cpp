@@ -1,10 +1,14 @@
 #include "event_simulator.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
+
+#include "../utilities/file_handler.hpp"
+#include "memory_file.hpp"
 
 // "Library-private" functions
 namespace {
@@ -261,6 +265,9 @@ namespace sim {
             const DelayedChange change = this->delayed_changes.top();
             this->delayed_changes.pop();
             this->Set_value(change.node, change.value);
+            if (this->circuit.nodes[change.node].kind == dSim::NodeKind::MEMORY) {
+                this->Make_dirty(change.node); // A disk is done: in the next tick "done" goes off again
+            }
         }
         this->next_event = this->delayed_changes.empty() ? this->next_clock_flip : std::min(this->next_clock_flip, this->delayed_changes.top().tick);
     }
@@ -306,6 +313,9 @@ namespace sim {
         dSim::MemoryBlock& memory = this->circuit.memories[this->special_index[node]];
         const dSim::InputPart* part = this->circuit.inputs.data() + this->circuit.nodes[node].first_input;
 
+        if (memory.is_disk) {
+            return allow_write ? this->Evaluate_disk(memory, part, node) : this->values[node]; // In the settle phase it does nothing
+        }
         const std::uint64_t address = Read_pin(part, this->values.data());
         if (memory.writable) {
             const std::uint64_t data_in = Read_pin(part, this->values.data());
@@ -315,6 +325,64 @@ namespace sim {
             }
         }
         return memory.words[address];
+    }
+
+    // An access starts in a tick in which the disk is not busy and "read" or "write" is on. "busy" is on from the next tick,
+    // and when the time is over, "done" is on for one tick, with the word that was read at data_out.
+    std::uint64_t EventSimulator::Evaluate_disk(dSim::MemoryBlock& disk, const dSim::InputPart* part, dSim::NodeIndex node) {
+        const std::uint64_t address = Read_pin(part, this->values.data());
+        const std::uint64_t data_in = Read_pin(part, this->values.data());
+        const bool should_read = Read_pin(part, this->values.data()) != 0;
+        const bool should_write = Read_pin(part, this->values.data()) != 0;
+        const std::uint64_t data_out = this->values[node] & dSim::Get_bit_mask(disk.data_bits);
+        const std::uint64_t busy_bit = std::uint64_t{1} << disk.data_bits;
+        const std::uint64_t done_bit = busy_bit << 1;
+        const bool is_new_request = (should_read && !disk.was_reading) || (should_write && !disk.was_writing);
+        disk.was_reading = should_read; // So a request that stays on until "done" does not start again
+        disk.was_writing = should_write;
+        if (this->tick < disk.busy_until) {
+            return this->values[node]; // It ignores everything until it is done
+        }
+        if (!is_new_request) {
+            return data_out; // "done" is only on for one tick
+        }
+
+        // Like a real disk: the next word is close, everything else needs a long way
+        const bool is_close = disk.last_address != dSim::NO_ADDRESS && (address == disk.last_address || address == disk.last_address + 1);
+        disk.busy_until = this->tick + (is_close ? disk.next_ticks : disk.seek_ticks);
+        disk.last_address = address;
+        std::uint64_t result = data_out;
+        if (should_write) { // If both are on, it writes
+            disk.has_changes |= disk.words[address] != data_in;
+            disk.words[address] = data_in;
+        } else {
+            result = disk.words[address];
+        }
+        this->delayed_changes.push(DelayedChange{disk.busy_until, result | done_bit, node});
+        this->next_event = std::min(this->next_event, disk.busy_until);
+        return data_out | busy_bit;
+    }
+
+    std::vector<std::string> EventSimulator::Save_disks() {
+        std::vector<std::string> errors;
+        for (dSim::MemoryBlock& disk : this->circuit.memories) {
+            if (!disk.is_disk || !disk.has_changes) {
+                continue;
+            }
+            try {
+                const std::filesystem::path path = util::Text_to_path(disk.file_path);
+                std::filesystem::create_directories(path.parent_path());
+                std::size_t count = disk.words.size(); // The zeros at the end are not needed
+                while (count > 0 && disk.words[count - 1] == 0) {
+                    count--;
+                }
+                Save_memory_words(path, std::vector<std::uint64_t>(disk.words.begin(), disk.words.begin() + static_cast<std::ptrdiff_t>(count)), disk.data_bits);
+                disk.has_changes = false;
+            } catch (const std::exception& e) {
+                errors.emplace_back(e.what());
+            }
+        }
+        return errors;
     }
 
     void EventSimulator::Draw_on_screen(dSim::NodeIndex node) {

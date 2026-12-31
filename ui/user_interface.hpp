@@ -13,6 +13,7 @@
 #include "../simulation/simulation.hpp"
 #include "canvas_tab.hpp"
 #include "keyboard_capture.hpp"
+#include "memory_editor.hpp"
 #include "memory_files.hpp"
 #include "memory_panel.hpp"
 #include "meters_panel.hpp"
@@ -103,6 +104,7 @@ namespace ui {
         SimulationControls controls;
         ProjectFiles project_files;
         MemoryFiles memory_files;
+        MemoryEditor memory_editor;
         ModulePopups module_popups;
         PropertiesPanel properties;
         ProblemsPanel problems;

@@ -23,6 +23,7 @@ namespace dCircuit {
     const int MAX_BIT_WIDTH = 64;
     const int MAX_INPUT_COUNT = 64;
     const int MAX_ADDRESS_BITS = 24;
+    const int MAX_DISK_DATA_BITS = 62; // Its node also has the bits "busy" and "done"
     const int MAX_DELAY = 1000000; // Ticks
     const int MIN_GROUP_SIZE = 4;  // Grid units
     const int MAX_GROUP_SIZE = 100000;
@@ -47,12 +48,14 @@ namespace dCircuit {
         // Cables
         SPLITTER,
         MERGER,
+        CABLE_NODE, // One signal in, as many cables out as you want. Only to organize the cables, the simulation does not see it
         // Sources
         CONSTANT,
         CLOCK,
         // Memory
         RAM,
         ROM,
+        DISK, // Like a RAM, but every access takes some ticks, and the content stays in its file
         // Things to interact with
         SWITCH,
         BUTTON,
@@ -75,9 +78,9 @@ namespace dCircuit {
     // This needs (!) to line up with ComponentType. The names are also used in the save files.
     constexpr std::array<std::string_view, std::to_underlying(ComponentType::COUNT)> component_type_names = {
         "AND", "OR", "XOR", "NAND", "NOR", "XNOR", "NOT", "BUFFER",
-        "SPLITTER", "MERGER",
+        "SPLITTER", "MERGER", "CABLE_NODE",
         "CONSTANT", "CLOCK",
-        "RAM", "ROM",
+        "RAM", "ROM", "DISK",
         "SWITCH", "BUTTON", "KEYPAD", "LAMP", "NUMBER_DISPLAY", "METER", "NULL_OUTPUT", "SCREEN",
         "MODULE_INPUT", "MODULE_OUTPUT", "MODULE",
         "GROUP", "COMMENT"
@@ -179,14 +182,16 @@ namespace dCircuit {
         bool operator==(const ClockSettings& other) const = default;
     };
 
-    struct MemorySettings { // RAM and ROM
+    struct MemorySettings { // RAM, ROM and DISK
         int address_bits = 8;  // 8 = 256 entries
         int data_bits = 8;
-        std::string file_path; // Relative to the project folder, loaded when the simulation starts. Empty = all 0
+        std::string file_path; // Relative to the project folder, loaded when the simulation starts. Empty = all 0. A DISK also saves its content there
+        std::uint64_t seek_ticks = 20; // Only DISK: an access somewhere else takes this long
+        std::uint64_t next_ticks = 2;  // Only DISK: the same address or the next one again, takes this long
         bool operator==(const MemorySettings& other) const = default;
     };
 
-    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY, METER, NULL_OUTPUT
+    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY, METER, NULL_OUTPUT, CABLE_NODE
         int bit_width = 1; // Always 1 for a BUTTON. A SWITCH with more bits is a number that the user can type.
         bool is_color = false; // Only for a LAMP: it shows the color 0xRGB, then it has COLOR_LAMP_BITS
         bool pauses = false;   // Only for a LAMP: a breakpoint. The simulation pauses when it turns on
@@ -263,7 +268,7 @@ namespace dCircuit {
     }
 
     inline bool Is_memory(ComponentType type) {
-        return type == ComponentType::RAM || type == ComponentType::ROM;
+        return type == ComponentType::RAM || type == ComponentType::ROM || type == ComponentType::DISK;
     }
 
     inline bool Is_turned(Rotation rotation) { // Then width and height are swapped

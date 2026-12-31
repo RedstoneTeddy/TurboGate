@@ -32,12 +32,15 @@ namespace circuit {
             case ComponentType::RAM:
             case ComponentType::ROM:
                 return dCircuit::MemorySettings{};
+            case ComponentType::DISK:
+                return dCircuit::MemorySettings{.file_path = "disks/disk.bin"}; // A disk always needs a file
             case ComponentType::SWITCH:
             case ComponentType::BUTTON:
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
             case ComponentType::METER:
             case ComponentType::NULL_OUTPUT:
+            case ComponentType::CABLE_NODE:
                 return dCircuit::InteractionSettings{};
             case ComponentType::SCREEN:
                 return dCircuit::ScreenSettings{};

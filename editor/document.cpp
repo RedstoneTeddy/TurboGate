@@ -198,7 +198,7 @@ namespace editor {
         for (const auto& [id, component] : module.components) {
             const auto* settings = std::get_if<dCircuit::MemorySettings>(&component.settings);
             if (settings != nullptr && !settings->file_path.empty() && circuit::Check_settings(component).empty()) {
-                module_memories[id] = *settings;
+                module_memories[id] = component;
             }
         }
     }
@@ -207,8 +207,14 @@ namespace editor {
     std::vector<dCircuit::Problem> Document::Find_file_problems() const {
         std::vector<dCircuit::Problem> found;
         for (const auto& [module_id, module_memories] : this->memories) {
-            for (const auto& [id, settings] : module_memories) {
-                const std::string error = sim::Check_memory_file(this->folder / util::Text_to_path(settings.file_path), settings.address_bits, settings.data_bits);
+            for (const auto& [id, memory] : module_memories) {
+                const auto& settings = std::get<dCircuit::MemorySettings>(memory.settings);
+                const std::filesystem::path path = this->folder / util::Text_to_path(settings.file_path);
+                std::error_code ignored;
+                if (memory.type == dCircuit::ComponentType::DISK && !std::filesystem::exists(path, ignored)) {
+                    continue; // A new disk, the file is created when something is written
+                }
+                const std::string error = sim::Check_memory_file(path, settings.address_bits, settings.data_bits);
                 if (!error.empty()) {
                     found.push_back(dCircuit::Problem{dCircuit::ProblemLevel::CRITICAL, error, module_id, id});
                 }

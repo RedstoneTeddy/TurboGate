@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -96,6 +97,7 @@ namespace sim {
         std::vector<ModuleInstance> instances;
         std::vector<PinBits> open_outputs; // Where Follow_output currently is, to find loops
         std::vector<dCircuit::Problem> problems;
+        std::map<std::filesystem::path, InstanceIndex> disk_files; // Two disks with the same file would overwrite each other
         dSim::CompiledCircuit circuit;
     };
 }

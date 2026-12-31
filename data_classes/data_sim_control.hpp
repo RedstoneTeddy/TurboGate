@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <future>
 #include <memory>
 #include <variant>
@@ -97,5 +98,7 @@ namespace dSim {
         double ticks_per_second = 0.0; // Measured, not the setting
         std::uint64_t breakpoint_hits = 0; // How often a breakpoint has paused the simulation. It only grows
         std::size_t last_breakpoint = 0;   // Which one did it the last time, in the list that SimulationThread got
+        std::uint64_t disk_errors = 0;     // How often saving a disk has failed. It only grows
+        std::string last_disk_error{};
     };
 }

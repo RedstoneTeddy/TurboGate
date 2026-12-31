@@ -194,6 +194,8 @@ namespace ui {
             this->hovered_tick = this->Find_hovered_tick(area, view, end_tick);
             if (view != nullptr && this->hovered_tick && *this->hovered_tick < view->known_from) {
                 ImGui::SetTooltip("Not known anymore. Only the newest changes of every signal are kept.");
+            } else if (view != nullptr && this->hovered_tick && !ImGui::IsItemActive()) { // Not while dragging
+                this->Draw_value_tooltip(meters[static_cast<std::size_t>(hovered_row)], Find_segment(view, *this->hovered_tick), *this->hovered_tick);
             }
         }
         const std::uint64_t value_tick = this->hovered_tick ? *this->hovered_tick : this->marker_tick.value_or(end_tick == 0 ? 0 : end_tick - 1);
@@ -247,6 +249,19 @@ namespace ui {
         if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(area.left, area.top), ImVec2(right, area.bottom))) {
             const std::string details = has_value ? "\n" + util::Format_value(segment->value, meter.bit_width) : "";
             ImGui::SetTooltip("%s%s", name.c_str(), details.c_str());
+        }
+    }
+
+    // Over the wave: the value at the tick of the mouse, also when the segment is too short for its number
+    void MetersPanel::Draw_value_tooltip(const sim::MeterInfo& meter, const dSim::MeterSegment* segment, std::uint64_t tick) const {
+        if (segment == nullptr) {
+            return;
+        }
+        const std::string name = meter.place + meter.name;
+        if (segment->is_busy) {
+            ImGui::SetTooltip("%s\nTick %s\nChanges several times here. Zoom in to see the values.", name.c_str(), Format_number(tick).c_str());
+        } else {
+            ImGui::SetTooltip("%s\nTick %s\n%s", name.c_str(), Format_number(tick).c_str(), util::Format_value(segment->value, meter.bit_width).c_str());
         }
     }
 
@@ -360,10 +375,14 @@ namespace ui {
         }
         const std::uint64_t tick = static_cast<std::uint64_t>(exact_tick);
         if (const dSim::MeterSegment* segment = Find_segment(hovered_view, tick)) { // Is there a change of this signal close to the mouse?
-            const dSim::MeterSegment* next = segment + 1 == hovered_view->segments.data() + hovered_view->segments.size() ? segment : segment + 1;
+            const bool is_last = segment + 1 == hovered_view->segments.data() + hovered_view->segments.size();
+            const dSim::MeterSegment* next = is_last ? segment : segment + 1;
             const float next_distance = std::abs(this->Get_x(area, static_cast<double>(next->tick)) - mouse_x);
             const float distance = std::abs(this->Get_x(area, static_cast<double>(segment->tick)) - mouse_x);
-            if (std::min(distance, next_distance) < SNAP_DISTANCE) {
+            const float end_x = this->Get_x(area, static_cast<double>(is_last ? hovered_view->end_tick : next->tick));
+            const bool is_narrow = end_x - this->Get_x(area, static_cast<double>(segment->tick)) < 2.0f * SNAP_DISTANCE;
+            // In a short pulse the mouse is always close to a change. Snapping would jump to its end and show the value after it.
+            if (!is_narrow && std::min(distance, next_distance) < SNAP_DISTANCE) {
                 return distance <= next_distance ? segment->tick : next->tick;
             }
         }

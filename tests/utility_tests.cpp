@@ -191,7 +191,7 @@ namespace {
         const std::filesystem::path path = folder.path / "memory.bin";
         std::mt19937_64 random(1);
         for (const int data_bits : {1, 7, 8, 9, 16, 33, 63, 64}) {
-            dSim::MemoryBlock memory{1, 5, data_bits, true, {}};
+            dSim::MemoryBlock memory{.node = 1, .address_bits = 5, .data_bits = data_bits, .writable = true};
             for (int i = 0; i < 32; i++) {
                 memory.words.push_back(random() & dSim::Get_bit_mask(data_bits));
             }
@@ -211,10 +211,63 @@ namespace {
         Write_file(path, "123");
         Check_error("3 bytes do not fit into 2 words", "too big", [&] { sim::Load_memory_file(path, 1, 8); });
         Check_error("Missing file", "missing.bin", [&] { sim::Load_memory_file(folder.path / "missing.bin", 1, 8); });
-        Check_error("Missing folder", "Failed to write", [&] { sim::Save_memory_file(folder.path / "nothing" / "a.bin", dSim::MemoryBlock{1, 1, 8, true, {1, 2}}); });
+        Check_error("Missing folder", "Failed to write", [&] { sim::Save_memory_file(folder.path / "nothing" / "a.bin", dSim::MemoryBlock{.node = 1, .address_bits = 1, .data_bits = 8, .writable = true, .words = {1, 2}}); });
 
         Check_text("Size in MiB", sim::Get_memory_size_text(24, 8), "16777216 x 8 bits = 16 MiB");
         Check_text("Size with half bytes", sim::Get_memory_size_text(3, 5), "8 x 5 bits = 5 B");
+    }
+
+    // The text of the memory editor
+    void Test_memory_text() {
+        using Words = std::vector<std::uint64_t>;
+        const auto parse = [](const std::string& text, int address_bits, int data_bits) {
+            const sim::MemoryText result = sim::Parse_memory_text(text, address_bits, data_bits);
+            Check("No error in \"" + text + "\": " + result.error, result.error.empty());
+            return result.words;
+        };
+        const auto error = [](const std::string& text, int address_bits, int data_bits) {
+            const sim::MemoryText result = sim::Parse_memory_text(text, address_bits, data_bits);
+            Check("No words with an error", result.words.empty());
+            return result.error;
+        };
+
+        Check("Empty", parse("", 4, 8).empty() && parse("  \n\n # only a comment", 4, 8).empty());
+        Check("Spaces, commas, lines and 0x", parse("1 2,3\n0x4 0XfF\r\n", 4, 8) == Words{1, 2, 3, 4, 0xFF});
+        Check("Comments", parse("A # B\nC // D\n// E", 4, 8) == Words{0xA, 0xC});
+        Check("Jump to an address, the gap is 0", parse("1 @4 5 6", 4, 8) == Words{1, 0, 0, 0, 5, 6});
+        Check("Jump back", parse("1 2 3 @1 9", 4, 8) == Words{1, 9, 3});
+        Check("Groups with _", parse("FFFF_0000", 4, 32) == Words{0xFFFF0000});
+        Check("Leading zeros do not count", parse("00000000000000000000001", 4, 8) == Words{1});
+        Check("64 bits", parse("FFFFFFFFFFFFFFFF", 1, 64) == Words{~std::uint64_t{0}});
+        Check("Full memory", parse("1 2 3 4", 2, 8) == Words{1, 2, 3, 4});
+
+        Check_text("Not hex", error("1 2\n3 G4", 4, 8), "Line 2: \"G4\" is not a hex number");
+        Check_text("Only 0x", error("0x", 4, 8), "Line 1: \"0x\" is not a hex number");
+        Check_text("Too many bits", error("F 10", 4, 4), "Line 1: 10 has more than 4 bits");
+        Check_text("One bit", error("2", 4, 1), "Line 1: 2 has more than 1 bit");
+        Check_text("More than 64 bits", error("1FFFFFFFFFFFFFFFF", 4, 64), "Line 1: 1FFFFFFFFFFFFFFFF is too big");
+        Check_text("Full", error("1 2 3 4 5", 2, 8), "Line 1: the memory is full, it has 4 words");
+        Check_text("Address outside", error("\n@4", 2, 8), "Line 2: the address @4 is outside of the memory, the last one is 3");
+
+        // From words to text and back
+        Check_text("Text of words", sim::Memory_to_text({0xA, 0xFF, 0, 0}, 8, 8), "@00  0A FF");
+        Check_text("Nothing", sim::Memory_to_text({0, 0}, 1, 8), "");
+        std::mt19937_64 random(2);
+        for (const int data_bits : {1, 4, 8, 12, 64}) {
+            Words words(300);
+            for (std::uint64_t& word : words) {
+                word = random() & dSim::Get_bit_mask(data_bits);
+            }
+            words.back() = 1; // Zeros at the end are not written
+            Check("Back from the text with " + std::to_string(data_bits) + " bits", parse(sim::Memory_to_text(words, 9, data_bits), 9, data_bits) == words);
+        }
+
+        // Saved like every other memory file
+        const TemporaryFolder folder;
+        const std::filesystem::path path = folder.path / "program.bin";
+        sim::Save_memory_words(path, parse("1234 @3 ABCD", 3, 16), 16);
+        Check_text("Bytes in the file", util::Try_read_file(path).value_or(""), std::string("\x34\x12\0\0\0\0\xCD\xAB", 8));
+        Check("Loaded again", sim::Load_memory_file(path, 3, 16) == Words{0x1234, 0, 0, 0xABCD, 0, 0, 0, 0});
     }
 
     void Test_meter_views() {
@@ -347,6 +400,7 @@ std::vector<Test> Get_utility_tests() {
         {"Names of types and colors", Test_names},
         {"Bit masks and limits", Test_bit_masks},
         {"Memory files", Test_memory_files},
+        {"Text of the memory editor", Test_memory_text},
         {"View of a signal meter", Test_meter_views},
         {"Errors while building a circuit", Test_builder_errors},
         {"PNG pictures", Test_png},

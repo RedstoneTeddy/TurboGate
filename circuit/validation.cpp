@@ -79,11 +79,23 @@ namespace {
         return clock.half_period == 0 ? "The half period of a clock has to be at least 1 tick" : "";
     }
 
-    std::string Check(ComponentType, const dCircuit::MemorySettings& memory) {
+    std::string Check(ComponentType type, const dCircuit::MemorySettings& memory) {
         if (const std::string error = Check_range("The number of address bits", memory.address_bits, 1, dCircuit::MAX_ADDRESS_BITS); !error.empty()) {
             return error;
         }
-        return Check_bit_width(memory.data_bits);
+        if (type != ComponentType::DISK) {
+            return Check_bit_width(memory.data_bits);
+        }
+        if (const std::string error = Check_range("The number of data bits", memory.data_bits, 1, dCircuit::MAX_DISK_DATA_BITS); !error.empty()) {
+            return error;
+        }
+        if (memory.seek_ticks == 0 || memory.next_ticks == 0) {
+            return "Every access of a Disk takes at least 1 tick";
+        }
+        if (memory.file_path.find_first_not_of(' ') == std::string::npos) {
+            return "A Disk needs a file to keep its content. Enter a name in the properties, for example disks/data.bin";
+        }
+        return "";
     }
 
     std::string Check(ComponentType type, const dCircuit::InteractionSettings& interaction) {

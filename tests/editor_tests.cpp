@@ -227,6 +227,9 @@ namespace {
         Draw_wire(document, editor, Output_pin(source), Input_pin(null_output));
         Check_equal("A null output also gets the width of the cable",
                     std::get<dCircuit::InteractionSettings>(editor.Get_module().components.at(null_output).settings).bit_width, 8);
+        const ComponentId cable_node = Place(document, editor, ComponentType::CABLE_NODE, {20, 30});
+        Draw_wire(document, editor, Output_pin(source), Input_pin(cable_node));
+        Check_equal("A cable node too", std::get<dCircuit::InteractionSettings>(editor.Get_module().components.at(cable_node).settings).bit_width, 8);
     }
 
     void Test_selecting_and_moving() {

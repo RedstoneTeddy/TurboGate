@@ -47,6 +47,7 @@ namespace ui {
 
     void PropertiesPanel::Draw(const char* title, editor::Document& document, dCircuit::ModuleId module_id, bool can_edit) {
         this->file_request = 0;
+        this->edit_request = 0;
         if (ImGui::Begin(title)) {
             ImGui::BeginDisabled(!can_edit);
             if (document.Get_project().modules.contains(module_id)) {
@@ -443,6 +444,9 @@ namespace ui {
         has_changed |= Number_row("Data bits", memory.data_bits);
         const bool is_valid = circuit::Check_settings(this->component).empty(); // Not while the user is typing nonsense
         Text_row("Size", is_valid ? sim::Get_memory_size_text(memory.address_bits, memory.data_bits) : "-");
+        if (this->component.type == ComponentType::DISK) {
+            return has_changed | this->Draw_disk(memory, project_folder, is_valid);
+        }
 
         if (engine::Can_show_file_dialog()) {
             Begin_row("Content");
@@ -461,9 +465,47 @@ namespace ui {
         } else {
             has_changed |= Input_row("File", memory.file_path);
         }
+        Begin_row("");
+        if (ImGui::Button("Edit Content...")) {
+            this->edit_request = this->component.id;
+        }
+        ImGui::SetItemTooltip("Write the content as hex numbers and save it as the file of this memory");
         if (memory.file_path.empty()) {
             Text_row("", "No file, starts with 0");
         } else {
+            Draw_file_info(memory, project_folder, is_valid);
+        }
+        return has_changed;
+    }
+
+    // The file is typed, because it usually does not exist yet
+    bool PropertiesPanel::Draw_disk(dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder, bool is_valid) {
+        bool has_changed = Number_row("Seek ticks", memory.seek_ticks);
+        ImGui::SetItemTooltip("How long a read or write takes at a new address");
+        has_changed |= Number_row("Next ticks", memory.next_ticks);
+        ImGui::SetItemTooltip("How long it takes at the same address as the last access, or the one after it");
+        has_changed |= Input_row("File", memory.file_path);
+        ImGui::SetItemTooltip("Relative to the project folder. Writes are saved there: when the simulation pauses or stops,\n"
+                              "and once a second while it runs. Every disk needs its own file.");
+        if (engine::Can_show_file_dialog()) {
+            Begin_row("");
+            if (ImGui::Button("Use File...")) {
+                this->file_request = this->component.id;
+            }
+            ImGui::SetItemTooltip("Choose a file that exists");
+            ImGui::SameLine();
+        } else {
+            Begin_row("");
+        }
+        if (ImGui::Button("Edit Content...")) {
+            this->edit_request = this->component.id;
+        }
+        ImGui::SetItemTooltip("Write the content as hex numbers and save it as the file of this disk");
+        const std::filesystem::path path = project_folder / util::Text_to_path(memory.file_path);
+        std::error_code ignored;
+        if (!memory.file_path.empty() && !std::filesystem::exists(path, ignored)) {
+            Text_row("", "New file, starts with 0");
+        } else if (!memory.file_path.empty()) {
             Draw_file_info(memory, project_folder, is_valid);
         }
         return has_changed;

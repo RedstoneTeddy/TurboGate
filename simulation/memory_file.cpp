@@ -1,5 +1,6 @@
 #include "memory_file.hpp"
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <optional>
@@ -74,14 +75,105 @@ namespace sim {
     }
 
     void Save_memory_file(const std::filesystem::path& file_path, const dSim::MemoryBlock& memory) {
-        const std::size_t bytes_per_word = Get_bytes_per_word(memory.data_bits);
+        Save_memory_words(file_path, memory.words, memory.data_bits);
+    }
+
+    void Save_memory_words(const std::filesystem::path& file_path, const std::vector<std::uint64_t>& words, int data_bits) {
+        const std::size_t bytes_per_word = Get_bytes_per_word(data_bits);
         std::string bytes;
-        bytes.reserve(memory.words.size() * bytes_per_word);
-        for (const std::uint64_t word : memory.words) {
+        bytes.reserve(words.size() * bytes_per_word);
+        for (const std::uint64_t word : words) {
             for (std::size_t i = 0; i < bytes_per_word; i++) {
                 bytes.push_back(static_cast<char>((word >> (8 * i)) & 0xFF));
             }
         }
         util::Write_file(file_path, bytes);
+    }
+
+
+
+    // Text
+    MemoryText Parse_memory_text(const std::string& text, int address_bits, int data_bits) {
+        MemoryText result;
+        const std::uint64_t word_count = std::uint64_t{1} << address_bits;
+        std::uint64_t address = 0;
+        std::size_t line_number = 0;
+        std::size_t line_start = 0;
+        while (line_start <= text.size() && result.error.empty()) {
+            line_number++;
+            std::size_t line_end = text.find('\n', line_start);
+            line_end = line_end == std::string::npos ? text.size() : line_end;
+            std::string line = text.substr(line_start, line_end - line_start);
+            line_start = line_end + 1;
+            line = line.substr(0, std::min(line.find('#'), line.find("//"))); // Without the comment
+
+            std::size_t pos = 0;
+            while (result.error.empty()) {
+                pos = line.find_first_not_of(" \t\r,", pos);
+                if (pos == std::string::npos) {
+                    break;
+                }
+                const std::size_t end = std::min(line.find_first_of(" \t\r,", pos), line.size());
+                const std::string token = line.substr(pos, end - pos);
+                pos = end;
+                const auto fail = [&](const std::string& message) { result.error = std::format("Line {}: {}", line_number, message); };
+
+                const bool is_address = token.starts_with('@');
+                std::string digits = token.substr(is_address ? 1 : 0);
+                if (digits.starts_with("0x") || digits.starts_with("0X")) {
+                    digits = digits.substr(2);
+                }
+                std::erase(digits, '_'); // To group long numbers: FFFF_0000
+                if (digits.empty() || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
+                    fail(std::format("\"{}\" is not a hex number", token));
+                    break;
+                }
+                const std::size_t first_digit = std::min(digits.find_first_not_of('0'), digits.size() - 1);
+                if (digits.size() - first_digit > 16) {
+                    fail(std::format("{} is too big", token));
+                    break;
+                }
+                const std::uint64_t value = std::stoull(digits, nullptr, 16);
+                if (is_address) {
+                    if (value >= word_count) {
+                        fail(std::format("the address {} is outside of the memory, the last one is {:X}", token, word_count - 1));
+                    }
+                    address = value;
+                    continue;
+                }
+                if (value > dSim::Get_bit_mask(data_bits)) {
+                    fail(std::format("{} has more than {} {}", token, data_bits, data_bits == 1 ? "bit" : "bits"));
+                } else if (address >= word_count) {
+                    fail(std::format("the memory is full, it has {} words", word_count));
+                } else {
+                    if (address >= result.words.size()) {
+                        result.words.resize(address + 1, 0);
+                    }
+                    result.words[address++] = value;
+                }
+            }
+        }
+        if (!result.error.empty()) {
+            result.words.clear();
+        }
+        return result;
+    }
+
+    std::string Memory_to_text(const std::vector<std::uint64_t>& words, int address_bits, int data_bits) {
+        std::size_t count = words.size();
+        while (count > 0 && words[count - 1] == 0) {
+            count--;
+        }
+        const std::size_t per_line = data_bits <= 8 ? 16 : 8;
+        const int address_digits = std::max((address_bits + 3) / 4, 1);
+        const int word_digits = std::max((data_bits + 3) / 4, 1);
+        std::string text;
+        for (std::size_t i = 0; i < count; i++) {
+            if (i % per_line == 0) {
+                text += std::format("{}@{:0{}X} ", i == 0 ? "" : "\n", i, address_digits); // Every line says where it starts
+            }
+            text += std::format(" {:0{}X}", words[i], word_digits);
+        }
+        return text;
     }
 }

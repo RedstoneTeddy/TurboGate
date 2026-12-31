@@ -12,6 +12,9 @@
 
 namespace ui {
 
+    // How the file of a RAM or ROM is saved in the project. Files inside of the project get a relative path, so the project also works on another computer.
+    std::string Get_saved_path(const std::filesystem::path& path, const std::filesystem::path& project_folder);
+
     /**
      * @brief Asks the user for the file of a RAM or ROM: to load it when the simulation starts, or to save what is in it right now.
      *

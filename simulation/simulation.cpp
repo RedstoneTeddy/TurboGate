@@ -88,6 +88,7 @@ namespace sim {
         // Lamps with "pause when on", in every instance
         this->breakpoints.clear();
         this->breakpoint_hits = 0;
+        this->disk_errors = 0;
         this->last_breakpoint.reset();
         std::vector<Signal> breakpoint_signals;
         const dCircuit::Project& project = this->compiler.Get_project();
@@ -142,6 +143,9 @@ namespace sim {
         this->startup.reset();
         if (this->thread != nullptr) { // Keep the recordings, so the user can look at them
             const std::unique_ptr<Simulator> simulator = this->thread->Stop();
+            if (const std::vector<std::string> errors = simulator->Save_disks(); !errors.empty()) { // Usually the thread has already saved everything
+                this->disk_error = errors.front();
+            }
             this->recorded_ticks = simulator->Get_tick();
             for (MeterRecording& recording : simulator->Take_meters()) {
                 const dSim::NodeIndex node = recording.Get_node();
@@ -196,6 +200,10 @@ namespace sim {
             if (this->state == RunState::RUNNING) {
                 this->state = RunState::PAUSED;
             }
+        }
+        if (this->snapshot.disk_errors != this->disk_errors) {
+            this->disk_errors = this->snapshot.disk_errors;
+            this->disk_error = this->snapshot.last_disk_error;
         }
         this->values_revision++;
         return true;

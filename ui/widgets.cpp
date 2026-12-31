@@ -13,9 +13,9 @@ namespace {
     // This needs (!) to line up with dCircuit::ComponentType
     constexpr std::array<const char*, std::to_underlying(dCircuit::ComponentType::COUNT)> type_names = {
         "AND", "OR", "XOR", "NAND", "NOR", "XNOR", "NOT", "Buffer",
-        "Splitter", "Merger",
+        "Splitter", "Merger", "Cable Node",
         "Constant", "Clock",
-        "RAM", "ROM",
+        "RAM", "ROM", "Disk",
         "Switch", "Button", "Keypad", "Lamp", "Number Display", "Meter", "Null Output", "Screen",
         "Module Input", "Module Output", "Module",
         "Group", "Comment"

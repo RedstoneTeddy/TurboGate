@@ -17,7 +17,7 @@ using dCircuit::PinInfo;
 // "Library-private" functions
 namespace {
     const int GATE_SIZE = 4;         // Has to fit to the sprites: 32x32 pixels with 8 pixels per grid unit
-    const int CABLE_WIDTH = 2;       // SPLITTER and MERGER
+    const int CABLE_WIDTH = 2;       // SPLITTER, MERGER and CABLE_NODE
     const int SMALL_BLOCK_WIDTH = 4; // Switches, lamps, ports...
     const int BIG_BLOCK_WIDTH = 8;   // RAM, ROM and modules
     const int SCREEN_PIN_SPACE = 3;  // For the names of the pins, left of the picture
@@ -102,10 +102,27 @@ namespace {
                 add_output(settings.data_bits, "data out");
                 break;
             }
+            case ComponentType::DISK: {
+                const auto& settings = std::get<dCircuit::MemorySettings>(component.settings);
+                add_input(settings.address_bits, "address");
+                add_input(settings.data_bits, "data in");
+                add_input(1, "read");
+                add_input(1, "write");
+                add_output(settings.data_bits, "data out");
+                add_output(1, "busy");
+                add_output(1, "done");
+                break;
+            }
             case ComponentType::SWITCH:
             case ComponentType::BUTTON:
                 add_output(std::get<dCircuit::InteractionSettings>(component.settings).bit_width, "");
                 break;
+            case ComponentType::CABLE_NODE: {
+                const int bit_width = std::get<dCircuit::InteractionSettings>(component.settings).bit_width;
+                add_input(bit_width, "");
+                add_output(bit_width, "");
+                break;
+            }
             case ComponentType::KEYPAD:
                 add_input(1, "read");
                 add_output(circuit::Get_code_bits(std::get<dCircuit::KeypadSettings>(component.settings)), "code");
@@ -215,7 +232,7 @@ namespace {
             return circuit::Get_keypad_size(*keypad);
         }
         int width = SMALL_BLOCK_WIDTH;
-        if (std::holds_alternative<dCircuit::CableSettings>(component.settings)) {
+        if (std::holds_alternative<dCircuit::CableSettings>(component.settings) || component.type == ComponentType::CABLE_NODE) {
             width = CABLE_WIDTH;
         } else if (dCircuit::Is_memory(component.type) || component.type == ComponentType::MODULE) {
             width = BIG_BLOCK_WIDTH;

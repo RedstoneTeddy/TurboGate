@@ -259,6 +259,7 @@ namespace render {
                 break;
             case ComponentType::NUMBER_DISPLAY: text = "Number"; break;
             case ComponentType::NULL_OUTPUT: text = "Null"; break;
+            case ComponentType::CABLE_NODE: color = CABLE_BODY_COLOR; break; // Looks like a part of the cables
             case ComponentType::MODULE_INPUT:
             case ComponentType::MODULE_OUTPUT:
                 text = component.label.empty() ? "?" : component.label;
@@ -267,9 +268,10 @@ namespace render {
                 radius = std::min(size.x, size.y) * 0.5f;
                 break;
             case ComponentType::RAM:
-            case ComponentType::ROM: {
+            case ComponentType::ROM:
+            case ComponentType::DISK: {
                 const auto& settings = std::get<dCircuit::MemorySettings>(component.settings);
-                const std::string name = component.type == ComponentType::RAM ? "RAM " : "ROM ";
+                const std::string name = component.type == ComponentType::RAM ? "RAM " : (component.type == ComponentType::ROM ? "ROM " : "Disk ");
                 const std::string memory_size = name + std::to_string(1 << settings.address_bits) + " x " + std::to_string(settings.data_bits);
                 title = title.empty() ? memory_size : title + " (" + memory_size + ")";
                 color = MEMORY_COLOR;

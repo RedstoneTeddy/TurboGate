@@ -88,11 +88,19 @@ namespace {
         json["address_bits"] = settings.address_bits;
         json["data_bits"] = settings.data_bits;
         json["file_path"] = settings.file_path;
+        const dCircuit::MemorySettings defaults;
+        if (settings.seek_ticks != defaults.seek_ticks || settings.next_ticks != defaults.next_ticks) { // Only a Disk, the others stay short
+            json["seek_ticks"] = settings.seek_ticks;
+            json["next_ticks"] = settings.next_ticks;
+        }
     }
     void Load_settings(const Json& json, dCircuit::MemorySettings& settings) {
         json.at("address_bits").get_to(settings.address_bits);
         json.at("data_bits").get_to(settings.data_bits);
         json.at("file_path").get_to(settings.file_path);
+        const dCircuit::MemorySettings defaults;
+        settings.seek_ticks = json.value("seek_ticks", defaults.seek_ticks);
+        settings.next_ticks = json.value("next_ticks", defaults.next_ticks);
     }
 
     void Save_settings(Json& json, const dCircuit::InteractionSettings& settings) {

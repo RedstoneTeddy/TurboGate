@@ -30,5 +30,6 @@ namespace sim {
         virtual const std::vector<dSim::ScreenImage>& Get_screens() const = 0;
         virtual std::uint64_t Get_tick() const = 0;
         virtual std::uint64_t Get_evaluation_count() const = 0; // For the benchmark
+        virtual std::vector<std::string> Save_disks() = 0;       // Writes the files of the disks that changed. Returns the errors
     };
 }

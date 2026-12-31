@@ -15,18 +15,17 @@
 // "Library-private" functions
 namespace {
     const char* const SAVE_TITLE = "Save Memory";
+}
 
-    // Files inside of the project get a relative path, so the project also works on another computer
+
+namespace ui {
+
     std::string Get_saved_path(const std::filesystem::path& path, const std::filesystem::path& project_folder) {
         const std::filesystem::path relative = project_folder.empty() ? std::filesystem::path() : path.lexically_relative(project_folder);
         const bool is_inside = !relative.empty() && *relative.begin() != "..";
         const std::u8string text = is_inside ? relative.generic_u8string() : path.u8string();
         return std::string(text.begin(), text.end());
     }
-}
-
-
-namespace ui {
 
     // Loading
     void MemoryFiles::Ask_for_content(dCircuit::ModuleId module_id, dCircuit::ComponentId component) {

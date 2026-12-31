@@ -20,6 +20,8 @@ namespace ui {
 
         // The user wants to select a file for this RAM or ROM. 0 = no. The file dialog itself belongs to the UserInterface.
         dCircuit::ComponentId Get_file_request() const { return this->file_request; }
+        // The user wants to write the content of this RAM or ROM in the memory editor. 0 = no.
+        dCircuit::ComponentId Get_edit_request() const { return this->edit_request; }
 
         // The next time a comment is visible here, the cursor goes into its text
         void Edit_comment() { this->focus_comment = true; }
@@ -42,6 +44,7 @@ namespace ui {
         bool Draw_keypad(dCircuit::KeypadSettings& keypad) const;
         bool Draw_key_codes(dCircuit::KeypadSettings& keypad) const;
         bool Draw_memory(dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder);
+        bool Draw_disk(dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder, bool is_valid);
         static void Draw_file_info(const dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder, bool is_valid);
 
         // The user edits these copies. They are put into the module when the user is done, so undo does not go letter by letter.
@@ -54,6 +57,7 @@ namespace ui {
         int new_part_count = 8;                  // In the popup to create many parts at once
         int new_part_width = 1;
         dCircuit::ComponentId file_request = 0;
+        dCircuit::ComponentId edit_request = 0;
         bool focus_comment = false;
 
         // When these change, the copies are not up to date anymore

@@ -233,6 +233,22 @@ namespace sim {
         return output;
     }
 
+    Signal CircuitBuilder::Add_disk(int address_bits, int data_bits, std::uint64_t seek_ticks, std::uint64_t next_ticks, std::vector<std::uint64_t> words,
+                                    const std::string& file_path) {
+        if (data_bits < 1 || data_bits > dSim::MAX_BIT_WIDTH - 2 || seek_ticks == 0 || next_ticks == 0) {
+            throw std::invalid_argument("Invalid settings of a disk");
+        }
+        this->Add_memory(true, address_bits, data_bits, std::move(words));
+        dSim::MemoryBlock& disk = this->circuit.memories.back();
+        disk.is_disk = true;
+        disk.seek_ticks = seek_ticks;
+        disk.next_ticks = next_ticks;
+        disk.file_path = file_path;
+        dSim::Node& node = this->circuit.nodes[disk.node];
+        node.output_mask = dSim::Get_bit_mask(data_bits + 2); // With busy and done
+        return Signal{{SignalPart{disk.node, 0, data_bits + 2}}};
+    }
+
     Signal CircuitBuilder::Add_rom(int address_bits, int data_bits, const Signal& address, std::vector<std::uint64_t> words) {
         const Signal output = this->Add_memory(false, address_bits, data_bits, std::move(words));
         this->Connect(output, {address});
@@ -259,7 +275,9 @@ namespace sim {
                 return other.node == node;
             });
             widths = {memory->address_bits};
-            if (memory->writable) {
+            if (memory->is_disk) {
+                widths.insert(widths.end(), {memory->data_bits, 1, 1}); // read and write
+            } else if (memory->writable) {
                 widths.insert(widths.end(), {memory->data_bits, 1});
             }
         } else if (kind == dSim::NodeKind::SCREEN) {

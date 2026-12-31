@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // The circuit how the simulator sees it: flat arrays, no modules, no positions.
@@ -13,6 +14,7 @@ namespace dSim {
     const NodeIndex ZERO_NODE = 0; // Always 0. Unconnected inputs read from here
     const int MAX_BIT_WIDTH = 64;
     const int MAX_ADDRESS_BITS = 24;
+    const std::uint64_t NO_ADDRESS = ~std::uint64_t{0}; // A disk that was never used
     const int MAX_DELAY = 1000000;
     const int MAX_SCREEN_BITS = 10; // For each direction
 
@@ -58,12 +60,23 @@ namespace dSim {
         NodeKind kind = NodeKind::SOURCE;
     };
 
-    struct MemoryBlock { // Input pins: address, and for a RAM also data_in, write_enable
+    struct MemoryBlock { // Input pins: address, and for a RAM also data_in, write_enable. For a disk: address, data_in, read, write
         NodeIndex node = ZERO_NODE;
         int address_bits = 8;
         int data_bits = 8;
-        bool writable = false;   // true = RAM, false = ROM
-        std::vector<std::uint64_t> words;
+        bool writable = false;   // true = RAM or disk, false = ROM
+        std::vector<std::uint64_t> words{};
+
+        // Only for a disk. Its value is data_out, then the bit "busy" above it, then "done" (on for 1 tick when an access is finished).
+        bool is_disk = false;
+        std::uint64_t seek_ticks = 1; // How long an access takes...
+        std::uint64_t next_ticks = 1; // ...or at the same address as the last one, or the next one
+        std::string file_path{};      // Complete, the content is saved there
+        std::uint64_t busy_until = 0; // The tick in which the current access is finished
+        std::uint64_t last_address = NO_ADDRESS;
+        bool has_changes = false;     // Something was written since the last save
+        bool was_reading = false;     // An access only starts when read or write turns on
+        bool was_writing = false;
     };
 
     struct Clock {
