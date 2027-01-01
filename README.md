@@ -2,6 +2,8 @@
 
 Build digital circuits, from a D-Latch up to your own CPU, and watch the signals move tick by tick. It's fast enough for circuits with hundreds of thousands of gates.
 
+![TurboGate with the RAM controller of a small CPU: modules, groups, colored cables and a module test](docs/ram_image.png)
+
 ## What you can do
 
 - Place gates, switches, lamps, displays, clocks and memory, and wire them up. Wires find their own way.
