@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
+#include <unordered_map>
 
 #include "../circuit/pins.hpp"
 #include "../circuit/wire_path.hpp"
@@ -78,6 +79,10 @@ namespace {
     // One after the other, so every wire sees the new ways of the wires before it. "ids" have to be sorted.
     void Route_wires(const dCircuit::Project& project, dCircuit::Module& module, const std::vector<dCircuit::WireId>& ids) {
         dEditor::Geometry geometry = editor::Build_geometry(project, module);
+        std::unordered_map<dCircuit::WireId, std::size_t> shapes; // Wire -> its place in geometry.wires
+        for (std::size_t i = 0; i < geometry.wires.size(); i++) {
+            shapes[geometry.wires[i].id] = i;
+        }
         for (const dCircuit::WireId id : ids) {
             dCircuit::Wire& wire = module.wires.at(id);
             const auto pins = circuit::Find_wire_pins(project, module, wire);
@@ -85,10 +90,8 @@ namespace {
                 continue;
             }
             wire.bend_points = editor::Find_free_way(geometry, module, pins->from, pins->to);
-            for (dEditor::WireShape& shape : geometry.wires) {
-                if (shape.id == id) {
-                    shape.path = circuit::Get_wire_path(pins->from.pos, pins->to.pos, wire.bend_points);
-                }
+            if (const auto shape = shapes.find(id); shape != shapes.end()) {
+                geometry.wires[shape->second].path = circuit::Get_wire_path(pins->from.pos, pins->to.pos, wire.bend_points);
             }
         }
     }

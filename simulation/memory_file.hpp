@@ -27,5 +27,6 @@ namespace sim {
         std::string error;                // With the line number, or empty
     };
     MemoryText Parse_memory_text(const std::string& text, int address_bits, int data_bits);
+    std::size_t Count_used_words(const std::vector<std::uint64_t>& words); // Without the zeros at the end
     std::string Memory_to_text(const std::vector<std::uint64_t>& words, int address_bits, int data_bits); // Without the zeros at the end
 }

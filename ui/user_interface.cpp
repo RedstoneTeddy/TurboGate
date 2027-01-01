@@ -15,6 +15,7 @@
 #include "../utilities/file_handler.hpp"
 #include "../utilities/log_handler.hpp"
 #include "../utilities/png_file.hpp"
+#include "../utilities/text.hpp"
 #include "library_panel.hpp"
 #include "shortcuts_window.hpp"
 #include "start_page.hpp"
@@ -808,9 +809,7 @@ namespace ui {
             this->message.Show("There is nothing to save in this module", true);
             return;
         }
-        std::string name = module->second.name;
-        std::replace_if(name.begin(), name.end(), [](char c) { return std::string_view("/\\:*?\"<>|").contains(c); }, '_'); // Not allowed in a file name
-        name += ".png";
+        const std::string name = util::To_file_name(module->second.name) + ".png";
         const std::filesystem::path project_folder = this->document.Get_folder();
 
         if (!engine::Can_show_file_dialog()) { // Then it goes next to the project, with a number if the name is taken

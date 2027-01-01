@@ -6,10 +6,10 @@
 
 #include "imgui/imgui.h"
 
-#include "../utilities/text.hpp"
 #include "../circuit/instances.hpp"
 #include "../circuit/keypad.hpp"
 #include "../editor/geometry.hpp"
+#include "../utilities/text.hpp"
 #include "widgets.hpp"
 
 using dCircuit::ComponentType;

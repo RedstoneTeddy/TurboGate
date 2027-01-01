@@ -69,6 +69,7 @@ namespace sim {
     void Compiler::Reset() {
         this->wire_lookups.clear();
         this->component_counts.clear();
+        this->sorted_components.clear();
         this->done_steps = 0;
         this->builder = CircuitBuilder();
         this->instances.clear();
@@ -120,6 +121,14 @@ namespace sim {
         return this->component_counts[module_id] = count;
     }
 
+    const std::vector<const dCircuit::Component*>& Compiler::Get_sorted_components(dCircuit::ModuleId module_id) {
+        auto [sorted, is_new] = this->sorted_components.try_emplace(module_id);
+        if (is_new) { // The project does not change while compiling, so the pointers stay valid
+            sorted->second = circuit::Sort_by_id(this->project.modules.at(module_id).components);
+        }
+        return sorted->second;
+    }
+
     void Compiler::Report_progress() {
         this->done_steps++;
         if (this->progress_function && this->done_steps % STEPS_PER_REPORT == 0) {
@@ -134,8 +143,7 @@ namespace sim {
             this->instances[parent].children[component] = index;
         }
 
-        const dCircuit::Module& module = this->project.modules.at(module_id);
-        for (const dCircuit::Component* inner : circuit::Sort_by_id(module.components)) { // Sorted, so the same project always gives exactly the same circuit
+        for (const dCircuit::Component* inner : this->Get_sorted_components(module_id)) { // Sorted, so the same project always gives exactly the same circuit
             this->Report_progress();
             if (inner->type == ComponentType::MODULE) {
                 this->Add_instance(std::get<dCircuit::ModuleSettings>(inner->settings).module_id, index, inner->id);
@@ -240,8 +248,7 @@ namespace sim {
     }
 
     void Compiler::Connect_nodes(InstanceIndex instance) {
-        const dCircuit::Module& module = this->project.modules.at(this->instances[instance].module_id);
-        for (const dCircuit::Component* sorted_component : circuit::Sort_by_id(module.components)) {
+        for (const dCircuit::Component* sorted_component : this->Get_sorted_components(this->instances[instance].module_id)) {
             const dCircuit::Component& component = *sorted_component;
             this->Report_progress();
 

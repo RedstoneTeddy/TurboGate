@@ -159,11 +159,16 @@ namespace sim {
         return result;
     }
 
-    std::string Memory_to_text(const std::vector<std::uint64_t>& words, int address_bits, int data_bits) {
+    std::size_t Count_used_words(const std::vector<std::uint64_t>& words) {
         std::size_t count = words.size();
         while (count > 0 && words[count - 1] == 0) {
             count--;
         }
+        return count;
+    }
+
+    std::string Memory_to_text(const std::vector<std::uint64_t>& words, int address_bits, int data_bits) {
+        const std::size_t count = Count_used_words(words);
         const std::size_t per_line = data_bits <= 8 ? 16 : 8;
         const int address_digits = std::max((address_bits + 3) / 4, 1);
         const int word_digits = std::max((data_bits + 3) / 4, 1);

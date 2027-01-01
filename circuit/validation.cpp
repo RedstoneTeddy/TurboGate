@@ -4,6 +4,7 @@
 #include <set>
 #include <string_view>
 #include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -249,6 +250,7 @@ namespace circuit {
             }
         }
 
+        std::unordered_map<dCircuit::ModuleId, bool> contains_this_module; // A module that is placed 50 times is only searched once
         for (const dCircuit::Component* sorted_component : Sort_by_id(module.components)) {
             const dCircuit::Component& component = *sorted_component;
             const dCircuit::ComponentId id = component.id;
@@ -265,7 +267,11 @@ namespace circuit {
                     add_problem(ProblemLevel::CRITICAL, "This module does not exist anymore", id, 0);
                     continue;
                 }
-                if (Contains_module(project, settings->module_id, module.id)) {
+                const auto [is_loop, is_new] = contains_this_module.try_emplace(settings->module_id, false);
+                if (is_new) {
+                    is_loop->second = Contains_module(project, settings->module_id, module.id);
+                }
+                if (is_loop->second) {
                     add_problem(ProblemLevel::CRITICAL, "A module can not contain itself", id, 0);
                     continue;
                 }

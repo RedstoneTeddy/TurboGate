@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
 
 #include "../circuit/keypad.hpp"
+#include "../utilities/text.hpp"
 
 // "Library-private" functions
 namespace {
@@ -23,11 +23,6 @@ namespace {
         {ImGuiKey_Tab, "Tab"}, {ImGuiKey_Escape, "Esc"}, {ImGuiKey_Delete, "Del"}, {ImGuiKey_LeftShift, "Shift"}, {ImGuiKey_RightShift, "Shift"},
         {ImGuiKey_LeftArrow, "Left"}, {ImGuiKey_UpArrow, "Up"}, {ImGuiKey_RightArrow, "Right"}, {ImGuiKey_DownArrow, "Down"}
     }};
-
-    std::string To_lower(std::string text) {
-        std::transform(text.begin(), text.end(), text.begin(), [](char letter) { return static_cast<char>(std::tolower(static_cast<unsigned char>(letter))); });
-        return text;
-    }
 }
 
 
@@ -45,7 +40,7 @@ namespace ui {
             this->lower_labels.clear();
             for (const sim::KeyboardKeypad& keypad : this->keypads) {
                 for (const std::string& label : keypad.labels) {
-                    this->lower_labels.insert(To_lower(label));
+                    this->lower_labels.insert(util::To_lower(label));
                 }
             }
         }
@@ -75,7 +70,7 @@ namespace ui {
     }
 
     bool KeyboardCapture::Catches(const std::string& name) const {
-        return this->is_capturing && this->lower_labels.contains(To_lower(name));
+        return this->is_capturing && this->lower_labels.contains(util::To_lower(name));
     }
 
     void KeyboardCapture::Press(sim::Simulation& simulation, const std::string& name) {

@@ -372,10 +372,7 @@ namespace sim {
             try {
                 const std::filesystem::path path = util::Text_to_path(disk.file_path);
                 std::filesystem::create_directories(path.parent_path());
-                std::size_t count = disk.words.size(); // The zeros at the end are not needed
-                while (count > 0 && disk.words[count - 1] == 0) {
-                    count--;
-                }
+                const std::size_t count = Count_used_words(disk.words); // The zeros at the end are not needed
                 Save_memory_words(path, std::vector<std::uint64_t>(disk.words.begin(), disk.words.begin() + static_cast<std::ptrdiff_t>(count)), disk.data_bits);
                 disk.has_changes = false;
             } catch (const std::exception& e) {

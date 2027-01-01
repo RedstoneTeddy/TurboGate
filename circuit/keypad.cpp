@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <bit>
-#include <cctype>
 #include <sstream>
 #include <utility>
+
+#include "../utilities/text.hpp"
 
 using dCircuit::KeyCodes;
 using dCircuit::KeypadSettings;
@@ -27,11 +28,6 @@ namespace {
     // The layout is also needed for wrong settings, while the user types. Then it must not get huge.
     int Get_key_size(const KeypadSettings& settings) {
         return std::clamp(settings.key_size, dCircuit::MIN_KEY_SIZE, dCircuit::MAX_KEY_SIZE);
-    }
-
-    std::string To_lower(std::string text) {
-        std::transform(text.begin(), text.end(), text.begin(), [](char letter) { return static_cast<char>(std::tolower(static_cast<unsigned char>(letter))); });
-        return text;
     }
 }
 
@@ -68,8 +64,8 @@ namespace circuit {
     std::optional<std::size_t> Find_key(const std::vector<std::string>& labels, const std::string& name) {
         auto found = std::find(labels.begin(), labels.end(), name);
         if (found == labels.end()) { // "a" also presses "A", and "ENTER" is "Enter"
-            const std::string lower_name = To_lower(name);
-            found = std::find_if(labels.begin(), labels.end(), [&lower_name](const std::string& label) { return To_lower(label) == lower_name; });
+            const std::string lower_name = util::To_lower(name);
+            found = std::find_if(labels.begin(), labels.end(), [&lower_name](const std::string& label) { return util::To_lower(label) == lower_name; });
         }
         return found == labels.end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - labels.begin()));
     }
@@ -81,7 +77,7 @@ namespace circuit {
         if (label.size() == 1 && label[0] > ' ' && label[0] < 127) { // Only visible letters, a space separates the keys
             return static_cast<std::uint64_t>(label[0]);
         }
-        const std::string name = To_lower(label);
+        const std::string name = util::To_lower(label);
         const auto found = std::find_if(KEY_NAMES.begin(), KEY_NAMES.end(), [&name](const KeyName& key) { return name == key.name; });
         return found == KEY_NAMES.end() ? std::nullopt : std::optional(found->code);
     }

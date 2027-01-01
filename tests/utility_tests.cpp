@@ -173,6 +173,9 @@ namespace {
         Check_text("MODULE", get_name(MODULE), "MODULE");
         Check_text("GROUP", get_name(GROUP), "GROUP");
         Check_text("COMMENT", get_name(COMMENT), "COMMENT");
+        Check_text("NULL_OUTPUT", get_name(NULL_OUTPUT), "NULL_OUTPUT");
+        Check_text("CABLE_NODE", get_name(CABLE_NODE), "CABLE_NODE");
+        Check_text("DISK", get_name(DISK), "DISK");
         Check_text("MAGENTA", std::string(dCircuit::cable_color_names[std::to_underlying(dCircuit::CableColor::MAGENTA)]), "magenta");
         Check_text("Rotation up", std::string(dCircuit::rotation_names[std::to_underlying(dCircuit::Rotation::up)]), "up");
     }
@@ -252,6 +255,9 @@ namespace {
         // From words to text and back
         Check_text("Text of words", sim::Memory_to_text({0xA, 0xFF, 0, 0}, 8, 8), "@00  0A FF");
         Check_text("Nothing", sim::Memory_to_text({0, 0}, 1, 8), "");
+        Check_equal("Used words: without the zeros at the end", sim::Count_used_words({0, 5, 0, 7, 0, 0}), 4);
+        Check_equal("Used words: only zeros", sim::Count_used_words({0, 0}), 0);
+        Check_equal("Used words: nothing", sim::Count_used_words({}), 0);
         std::mt19937_64 random(2);
         for (const int data_bits : {1, 4, 8, 12, 64}) {
             Words words(300);
@@ -378,6 +384,12 @@ namespace {
         Check_text("64 bits", util::Format_value(~std::uint64_t{0}, 64).substr(0, 35), "18446744073709551615 (signed: -1)\n0");
     }
 
+    void Test_file_names() {
+        Check_text("Forbidden letters", util::To_file_name("a/b\\c:d*e?f\"g<h>i|j"), "a_b_c_d_e_f_g_h_i_j");
+        Check_text("Everything else stays", util::To_file_name("ALU 2 (fast) - Übertrag.v2"), "ALU 2 (fast) - Übertrag.v2");
+        Check_text("Lower case with umlauts", util::To_lower("ÄÖÜ Straße ABC"), "äöü straße abc");
+    }
+
     void Test_match_rank() {
         Check("The same name", util::Get_match_rank("XOR", "xor") == 0);
         Check("The start of the name", util::Get_match_rank("XNOR", "xn") == 1);
@@ -405,6 +417,7 @@ std::vector<Test> Get_utility_tests() {
         {"Errors while building a circuit", Test_builder_errors},
         {"PNG pictures", Test_png},
         {"Numbers as text", Test_number_texts},
-        {"Ranking of search results", Test_match_rank}
+        {"Ranking of search results", Test_match_rank},
+        {"File names and lower case", Test_file_names}
     };
 }

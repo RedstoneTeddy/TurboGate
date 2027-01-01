@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <format>
-#include <string_view>
 
 #include "imgui/imgui.h"
 
 #include "../utilities/file_handler.hpp"
+#include "../utilities/text.hpp"
 #include "memory_files.hpp"
 #include "widgets.hpp"
 
@@ -24,9 +24,7 @@ namespace {
 
     // "memory/Program.bin" for a ROM with the name "Program"
     std::string Get_default_path(const dCircuit::Component& memory) {
-        std::string name = memory.label.empty() ? Get_type_text(memory.type) : memory.label;
-        std::replace_if(name.begin(), name.end(), [](char c) { return std::string_view("/\\:*?\"<>|").contains(c); }, '_'); // Not allowed in a file name
-        return "memory/" + name + ".bin";
+        return "memory/" + util::To_file_name(memory.label.empty() ? Get_type_text(memory.type) : memory.label) + ".bin";
     }
 }
 

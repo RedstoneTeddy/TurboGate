@@ -13,6 +13,7 @@
 #include "../editor/geometry.hpp"
 #include "../simulation/compiler.hpp"
 #include "../simulation/event_simulator.hpp"
+#include "../simulation/module_tests.hpp"
 #include "../utilities/file_handler.hpp"
 
 // Tests for every type of component: its settings, its pins, and what it does in the simulation
@@ -497,6 +498,39 @@ namespace {
         Check("Room for busy and done", circuit::Check_settings(component).contains("data bits"));
         component.settings = dCircuit::MemorySettings{4, 8, "a.bin", 5, 0};
         Check("An access takes time", circuit::Check_settings(component).contains("at least 1 tick"));
+
+        // In a module: a test of the module writes, but never saves. And two copies of the module would share the file.
+        Project project;
+        Module& drive = Add_module(project, "Drive");
+        const std::filesystem::path module_file = folder.path / "drive.bin";
+        const ComponentId write = Add_component(drive, ComponentType::MODULE_INPUT, {}, dCircuit::PortSettings{1, 0}, "write");
+        const ComponentId data = Add_component(drive, ComponentType::MODULE_INPUT, {}, dCircuit::PortSettings{8, 1}, "data");
+        const ComponentId done = Add_component(drive, ComponentType::MODULE_OUTPUT, {}, dCircuit::PortSettings{1, 0}, "done");
+        const ComponentId disk = Add_component(drive, ComponentType::DISK, {}, dCircuit::MemorySettings{4, 8, util::Path_to_text(module_file), 5, 2});
+        Add_wire(project, drive, Output_pin(data), Input_pin(disk, 1));
+        Add_wire(project, drive, Output_pin(write), Input_pin(disk, 3));
+        Add_wire(project, drive, Output_pin(disk, 2), Input_pin(done));
+        dCircuit::ModuleTest test{"Write", 1, {}};
+        test.steps.push_back(dCircuit::TestStep{{{data, 0x42}, {write, 1}}, 0});
+        test.steps.push_back(dCircuit::TestStep{{}, 3});
+        test.steps.push_back(dCircuit::TestStep{{{data, 0x42}, {write, 1}, {done, 1}}, 0}); // It starts in tick 0 and takes 5 ticks
+        drive.tests.push_back(test);
+        const std::atomic<bool> should_stop = false;
+        const std::vector<sim::ModuleTestResult> results = sim::Run_module_tests(project, "", {drive.id}, should_stop);
+        Check("The module test passes" + (results.empty() || results[0].steps.empty() ? "" : ": " + results[0].steps.back().error),
+              results.size() == 1 && results[0].Has_passed());
+        Check("A module test never saves a disk", !std::filesystem::exists(module_file));
+
+        Module& main = Add_module(project, "Main");
+        project.main_module = main.id;
+        Add_component(main, ComponentType::MODULE, {}, dCircuit::ModuleSettings{drive.id});
+        sim::Compiler once;
+        Check("One copy can run", once.Compile(project, ""));
+        Add_component(main, ComponentType::MODULE, {0, 20}, dCircuit::ModuleSettings{drive.id});
+        sim::Compiler twice_placed;
+        Check("Two copies share the file", !twice_placed.Compile(project, "") && std::ranges::any_of(twice_placed.Get_problems(), [](const dCircuit::Problem& problem) {
+            return problem.message.contains("another copy of the module");
+        }));
     }
 
     // Splitting a cable and merging it again gives the same value, and takes no time

@@ -23,8 +23,10 @@ namespace {
         return text;
     }
 
-    void Find_in_module(const Project& project, const Module& module, const std::string& text, std::vector<SearchResult>& results) {
-        if (util::Contains_ignoring_case(module.name, text)) {
+    // "lower_text" is already in lower case, so it is not converted again for every component
+    void Find_in_module(const Project& project, const Module& module, const std::string& lower_text, std::vector<SearchResult>& results) {
+        const auto fits = [&lower_text](const std::string& name) { return util::To_lower(name).contains(lower_text); };
+        if (fits(module.name)) {
             results.push_back(SearchResult{module.id, {}, module.name, std::nullopt});
         }
 
@@ -37,15 +39,15 @@ namespace {
                 name = circuit::Get_instance_title(project, *component, number == numbers.end() ? 0 : number->second);
             }
             std::replace(name.begin(), name.end(), '\n', ' '); // Comments can have several lines
-            const bool has_name = util::Contains_ignoring_case(name, text);
-            if (has_name || util::Contains_ignoring_case(Get_type_text(component->type), text)) {
+            const bool has_name = fits(name);
+            if (has_name || fits(Get_type_text(component->type))) {
                 (has_name ? results : only_types).push_back(SearchResult{module.id, {{component->id}, {}}, name, component->type});
             }
         }
 
         std::map<dCircuit::PinRef, SearchResult> cables; // All wires from the same output are one cable
         for (const auto& [id, wire] : module.wires) {
-            if (!wire.label.empty() && util::Contains_ignoring_case(wire.label, text)) {
+            if (!wire.label.empty() && fits(wire.label)) {
                 SearchResult& cable = cables.try_emplace(wire.from, SearchResult{module.id, {}, wire.label, std::nullopt}).first->second;
                 cable.items.wires.insert(id);
             }
@@ -65,10 +67,11 @@ namespace editor {
         if (text.find_first_not_of(' ') == std::string::npos) {
             return results;
         }
+        const std::string lower_text = util::To_lower(text);
         std::vector<const Module*> modules = circuit::Sort_by_name(project.modules);
         std::stable_partition(modules.begin(), modules.end(), [first_module](const Module* module) { return module->id == first_module; });
         for (const Module* module : modules) {
-            Find_in_module(project, *module, text, results);
+            Find_in_module(project, *module, lower_text, results);
             if (results.size() >= MAX_SEARCH_RESULTS) {
                 results.resize(MAX_SEARCH_RESULTS);
                 break;

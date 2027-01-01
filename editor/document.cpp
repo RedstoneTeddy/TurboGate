@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 
 #include "../circuit/editing.hpp"
@@ -33,6 +34,28 @@ namespace {
                 std::filesystem::copy_file(old_folder / path, new_folder / path, std::filesystem::copy_options::skip_existing, ignored);
             }
         }
+    }
+
+    // The module itself, and every module that has it inside, directly or deeper. Also if modules contain each other in a circle.
+    std::unordered_set<dCircuit::ModuleId> Find_containing_modules(const dCircuit::Project& project, dCircuit::ModuleId module_id) {
+        std::unordered_set<dCircuit::ModuleId> found = {module_id};
+        for (bool has_grown = true; has_grown;) { // Until nothing new is found. Usually only a few rounds, as deep as the modules are nested
+            has_grown = false;
+            for (const auto& [id, module] : project.modules) {
+                if (found.contains(id)) {
+                    continue;
+                }
+                const bool contains_found = std::any_of(module.components.begin(), module.components.end(), [&found](const auto& entry) {
+                    const auto* settings = std::get_if<dCircuit::ModuleSettings>(&entry.second.settings);
+                    return settings != nullptr && found.contains(settings->module_id);
+                });
+                if (contains_found) {
+                    found.insert(id);
+                    has_grown = true;
+                }
+            }
+        }
+        return found;
     }
 }
 
@@ -179,9 +202,9 @@ namespace editor {
     }
 
     void Document::Find_problems(dCircuit::ModuleId module_id) {
-        for (const auto& [id, module] : this->project.modules) {
-            if (circuit::Contains_module(this->project, id, module_id)) { // Not only direct instances, because modules could contain each other in a circle
-                this->Find_problems_inside(module);
+        for (const dCircuit::ModuleId id : Find_containing_modules(this->project, module_id)) {
+            if (const auto module = this->project.modules.find(id); module != this->project.modules.end()) {
+                this->Find_problems_inside(module->second);
             }
         }
         this->Collect_problems();

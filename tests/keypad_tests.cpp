@@ -56,6 +56,7 @@ namespace {
         const std::vector<std::string> some_keys{"A", "a", "Enter", "$", "Start"};
         Check("Find a key: the same label", circuit::Find_key(some_keys, "a") == 1 && circuit::Find_key(some_keys, "A") == 0 && circuit::Find_key(some_keys, "$") == 3);
         Check("Find a key: other case", circuit::Find_key({"Q", "enter"}, "q") == 0 && circuit::Find_key({"Q", "enter"}, "Enter") == 1);
+        Check("Find a key: umlauts in both cases", circuit::Find_key({"Ä", "ö"}, "ä") == 0 && circuit::Find_key({"Ä", "ö"}, "Ö") == 1);
         Check("Find a key: not there", !circuit::Find_key(some_keys, "B") && !circuit::Find_key(some_keys, "") && !circuit::Find_key({}, "A"));
         Check("All labels in one list", circuit::Get_key_labels(Make_keypad("1 2\n3", KeyCodes::POSITION)) == std::vector<std::string>{"1", "2", "3"});
 

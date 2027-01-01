@@ -1,7 +1,5 @@
 #include "memory_files.hpp"
 
-#include <algorithm>
-#include <string_view>
 #include <utility>
 
 #include "imgui/imgui.h"
@@ -10,6 +8,7 @@
 #include "../simulation/memory_file.hpp"
 #include "../utilities/file_handler.hpp"
 #include "../utilities/log_handler.hpp"
+#include "../utilities/text.hpp"
 #include "widgets.hpp"
 
 // "Library-private" functions
@@ -60,8 +59,7 @@ namespace ui {
         std::error_code ignored;
         const bool has_memory_folder = !project_folder.empty() && std::filesystem::is_directory(project_folder / "memory", ignored);
         const std::filesystem::path start_folder = engine::Get_start_folder(has_memory_folder ? project_folder / "memory" : project_folder);
-        std::string name = request.name;
-        std::replace_if(name.begin(), name.end(), [](char c) { return std::string_view("/\\:*?\"<>|").contains(c); }, '_'); // Not allowed in a file name
+        const std::string name = util::To_file_name(request.name);
         if (!engine::Can_show_file_dialog()) {
             this->path_error.clear();
             this->path_text = util::Path_to_text(start_folder / util::Text_to_path(name));

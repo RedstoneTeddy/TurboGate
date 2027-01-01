@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <string_view>
 
 namespace util {
 
@@ -36,6 +37,11 @@ namespace util {
             return std::nullopt;
         }
         return lower_name == lower_search ? 0 : 1;
+    }
+
+    std::string To_file_name(std::string name) {
+        std::replace_if(name.begin(), name.end(), [](char c) { return std::string_view("/\\:*?\"<>|").contains(c); }, '_');
+        return name;
     }
 
     std::string Format_hex(std::uint64_t value, int bit_width) {

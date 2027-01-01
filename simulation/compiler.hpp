@@ -70,6 +70,7 @@ namespace sim {
         bool Can_run() const; // There is no critical problem
 
         std::uint64_t Count_components(dCircuit::ModuleId module_id); // With everything inside, and for every instance
+        const std::vector<const dCircuit::Component*>& Get_sorted_components(dCircuit::ModuleId module_id); // Sorted once per module, not per instance
         void Report_progress();                                         // One more component is done
 
         void Add_instance(dCircuit::ModuleId module_id, InstanceIndex parent, dCircuit::ComponentId component);
@@ -90,6 +91,7 @@ namespace sim {
 
         std::function<void(double)> progress_function;
         std::unordered_map<dCircuit::ModuleId, std::uint64_t> component_counts; // See Count_components
+        std::unordered_map<dCircuit::ModuleId, std::vector<const dCircuit::Component*>> sorted_components;
         std::uint64_t done_steps = 0;
         std::uint64_t total_steps = 1;
 

@@ -1,6 +1,7 @@
 #include "meter_list.hpp"
 
 #include <algorithm>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 
@@ -77,18 +78,27 @@ namespace {
 namespace sim {
 
     std::vector<MeterInfo> Find_meters(const dCircuit::Project& project, const std::vector<ModuleInstance>& instances) {
-        std::unordered_map<dCircuit::ModuleId, std::vector<const Component*>> module_meters; // A module can have thousands of instances, so look only once
+        struct ModuleMeter {
+            const Component* component = nullptr;
+            std::string name;
+        };
+        std::unordered_map<dCircuit::ModuleId, std::vector<ModuleMeter>> module_meters; // A module can have thousands of instances, so look only once
         for (const auto& [id, module] : project.modules) {
-            module_meters[id] = Get_sorted_meters(module);
+            for (const Component* meter : Get_sorted_meters(module)) {
+                module_meters[id].push_back(ModuleMeter{meter, Get_meter_name(module, *meter)});
+            }
         }
 
         std::vector<MeterInfo> meters;
         PlaceNames places(project, instances);
         for (InstanceIndex i = 0; i < instances.size(); i++) {
-            const dCircuit::Module& module = project.modules.at(instances[i].module_id);
-            for (const Component* meter : module_meters.at(module.id)) {
-                const int bit_width = std::get<dCircuit::InteractionSettings>(meter->settings).bit_width;
-                meters.push_back(MeterInfo{instances[i].nodes.at(meter->id), bit_width, Get_meter_name(module, *meter), places.Get(i)});
+            const auto found = module_meters.find(instances[i].module_id);
+            if (found == module_meters.end()) {
+                continue; // No meters in this module
+            }
+            for (const ModuleMeter& meter : found->second) {
+                const int bit_width = std::get<dCircuit::InteractionSettings>(meter.component->settings).bit_width;
+                meters.push_back(MeterInfo{instances[i].nodes.at(meter.component->id), bit_width, meter.name, places.Get(i)});
             }
         }
         return meters;

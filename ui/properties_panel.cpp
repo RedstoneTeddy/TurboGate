@@ -302,14 +302,15 @@ namespace ui {
         Begin_row("");
         ImGui::BeginDisabled(total_width >= dCircuit::MAX_BIT_WIDTH);
         if (ImGui::Button("+ Add Pin")) { // With the same width as the last one, if there is enough space
-            part_widths.push_back(std::clamp(part_widths.back(), 1, std::max(dCircuit::MAX_BIT_WIDTH - total_width, 1)));
+            const int last_width = part_widths.empty() ? 1 : part_widths.back(); // Empty in a broken file
+            part_widths.push_back(std::clamp(last_width, 1, std::max(dCircuit::MAX_BIT_WIDTH - total_width, 1)));
             has_changed = true;
         }
         ImGui::EndDisabled();
         Begin_row("");
         if (ImGui::Button("Equal Pins...")) {
             this->new_part_count = static_cast<int>(part_widths.size());
-            this->new_part_width = std::max(part_widths.front(), 1);
+            this->new_part_width = part_widths.empty() ? 1 : std::max(part_widths.front(), 1);
             ImGui::OpenPopup(EQUAL_PARTS_POPUP);
         }
         ImGui::SetItemTooltip("For example 8 pins with 1 bit each");
