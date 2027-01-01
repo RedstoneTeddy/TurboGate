@@ -120,20 +120,21 @@ namespace sim {
 
                 const bool is_address = token.starts_with('@');
                 std::string digits = token.substr(is_address ? 1 : 0);
-                if (digits.starts_with("0x") || digits.starts_with("0X")) {
+                const bool is_binary = digits.starts_with("0b"); // Only small, because "0B" is the hex number 11, and Memory_to_text writes it like that
+                if (is_binary || digits.starts_with("0x") || digits.starts_with("0X")) {
                     digits = digits.substr(2);
                 }
-                std::erase(digits, '_'); // To group long numbers: FFFF_0000
-                if (digits.empty() || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
-                    fail(std::format("\"{}\" is not a hex number", token));
+                std::erase(digits, '_'); // To group long numbers: FFFF_0000 or 0b1010_0101
+                if (digits.empty() || digits.find_first_not_of(is_binary ? "01" : "0123456789abcdefABCDEF") != std::string::npos) {
+                    fail(std::format("\"{}\" is not a {} number", token, is_binary ? "binary" : "hex"));
                     break;
                 }
                 const std::size_t first_digit = std::min(digits.find_first_not_of('0'), digits.size() - 1);
-                if (digits.size() - first_digit > 16) {
+                if (digits.size() - first_digit > (is_binary ? 64u : 16u)) {
                     fail(std::format("{} is too big", token));
                     break;
                 }
-                const std::uint64_t value = std::stoull(digits, nullptr, 16);
+                const std::uint64_t value = std::stoull(digits.substr(first_digit), nullptr, is_binary ? 2 : 16);
                 if (is_address) {
                     if (value >= word_count) {
                         fail(std::format("the address {} is outside of the memory, the last one is {:X}", token, word_count - 1));

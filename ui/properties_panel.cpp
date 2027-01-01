@@ -19,6 +19,7 @@
 #include "../engine/file_dialog.hpp"
 #include "../simulation/memory_file.hpp"
 #include "../utilities/file_handler.hpp"
+#include "../utilities/text.hpp"
 #include "property_rows.hpp"
 #include "widgets.hpp"
 
@@ -204,11 +205,25 @@ namespace ui {
             if (!ImGui::IsItemActive()) { // While typing it would cover the error message
                 ImGui::SetItemTooltip("You can also type it as 0xABC or 0b101");
             }
-            if (is_advanced || constant->is_hex) {
-                Text_row("Hex", std::format("0x{:X}", constant->value));
+            if (is_advanced || constant->is_hex || constant->is_binary) {
+                Text_row("Hex", util::Format_hex(constant->value, constant->bit_width));
+                if (constant->bit_width <= 16) { // Longer ones do not fit
+                    Text_row("Binary", util::Format_binary(constant->value, constant->bit_width));
+                }
                 Begin_row("Shows");
-                has_changed |= ImGui::Checkbox("Hex", &constant->is_hex);
-                ImGui::SetItemTooltip("Shows the value as 0x..., with one digit per 4 bits");
+                const std::array<const char*, 3> formats = {"Decimal", "Hex", "Binary"};
+                const std::size_t shown = constant->is_binary ? 2 : (constant->is_hex ? 1 : 0);
+                if (ImGui::BeginCombo("##shows", formats[shown])) {
+                    for (std::size_t i = 0; i < formats.size(); i++) {
+                        if (ImGui::Selectable(formats[i], i == shown)) {
+                            constant->is_hex = i == 1;
+                            constant->is_binary = i == 2;
+                            has_changed = true;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                ImGui::SetItemTooltip("How the value looks on the canvas.\nHex: 0x..., one digit per 4 bits. Binary: 0b..., one digit per bit, the box gets wider.");
             }
             Begin_row("Start");
             has_changed |= ImGui::Checkbox("Start at 0", &constant->starts_at_zero);
@@ -224,9 +239,15 @@ namespace ui {
             if (this->component.type == ComponentType::LAMP) {
                 has_changed |= Draw_lamp(*interaction, is_advanced);
             }
+            const dCircuit::Module& module = document.Get_project().modules.at(this->shown_module);
+            const bool follows_cable = dCircuit::Takes_cable_width(this->component.type)
+                && std::any_of(module.wires.begin(), module.wires.end(), [this](const auto& entry) { return entry.second.to.component == this->component.id; });
             if (this->component.type == ComponentType::UNDERGROUND_OUT) { // Always the same as the entrance
                 Text_row("Bit width", std::to_string(interaction->bit_width));
                 ImGui::SetItemTooltip("An exit always has the bit width of its entrance");
+            } else if (follows_cable) {
+                Text_row("Bit width", std::to_string(interaction->bit_width));
+                ImGui::SetItemTooltip("Always the bit width of the cable at its input");
             } else if (this->component.type != ComponentType::BUTTON && !interaction->is_color) { // A button is always only on or off
                 has_changed |= Number_row("Bit width", interaction->bit_width);
                 if (this->component.type == ComponentType::SWITCH) {

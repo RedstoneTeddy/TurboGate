@@ -248,7 +248,11 @@ namespace render {
         switch (component.type) {
             case ComponentType::CONSTANT: {
                 const auto& constant = std::get<dCircuit::ConstantSettings>(component.settings);
-                text = constant.is_hex ? util::Format_hex(constant.value, constant.bit_width) : std::to_string(constant.value);
+                if (constant.is_binary) {
+                    text = util::Format_binary(constant.value, constant.bit_width); // The box is wide enough, see circuit/pins
+                } else {
+                    text = constant.is_hex ? util::Format_hex(constant.value, constant.bit_width) : std::to_string(constant.value);
+                }
                 break;
             }
             case ComponentType::CLOCK: text = "Clock"; break;

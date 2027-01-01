@@ -70,7 +70,8 @@ namespace {
                 } else if (auto* cable = std::get_if<dCircuit::CableSettings>(&settings)) {
                     cable->part_widths.assign(static_cast<std::size_t>(random_int(1, 10)), random_int(1, 6));
                 } else if (auto* constant = std::get_if<dCircuit::ConstantSettings>(&settings)) {
-                    *constant = {64, random(), random() % 2 == 0, random() % 2 == 0};
+                    const bool is_hex = random() % 2 == 0;
+                    *constant = {64, random(), is_hex, random() % 2 == 0, !is_hex && random() % 2 == 0};
                 } else if (auto* clock = std::get_if<dCircuit::ClockSettings>(&settings)) {
                     clock->half_period = random();
                 } else if (auto* memory = std::get_if<dCircuit::MemorySettings>(&settings)) {

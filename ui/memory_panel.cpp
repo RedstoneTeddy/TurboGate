@@ -115,7 +115,11 @@ namespace ui {
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f); // Otherwise it is white on white
             this->Draw_toolbar(window, memory);
             ImGui::PopStyleVar();
+            this->Draw_looked_up_word(simulation, window, memory);
             this->Draw_words(simulation, window, memory);
+            if (window.is_marked) { // After the range of the table, because Get_memory_view only finds the first one
+                this->visible_ranges.push_back(dSim::MemoryRange{memory.node, window.marked_address, 1});
+            }
         }
         ImGui::End();
     }
@@ -127,15 +131,17 @@ namespace ui {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
         const bool pressed_enter = Input_text("##address", window.address_text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-        ImGui::SetItemTooltip("The address to look for, for example 12, 0xC or 0b1100");
+        ImGui::SetItemTooltip("The address to look up, for example 12, 0xC or 0b1100");
         ImGui::SameLine();
         std::string error;
         const std::optional<std::uint64_t> address = Text_to_value(window.address_text, settings.address_bits, error);
         ImGui::BeginDisabled(!address);
-        const bool is_clicked = ImGui::Button("Go to Address");
+        const bool is_clicked = ImGui::Button("Look Up");
         ImGui::EndDisabled();
         if (!error.empty() && !window.address_text.empty()) {
             ImGui::SetItemTooltip("%s", error.c_str());
+        } else {
+            ImGui::SetItemTooltip("Shows the word at this address below, and marks it blue in the table. Enter does the same.");
         }
         if ((is_clicked || pressed_enter) && address) {
             window.follow_address = false;
@@ -155,6 +161,24 @@ namespace ui {
         ImGui::SetItemTooltip("Saves the content it has right now. The file can be loaded in the properties of a RAM or ROM.");
         ImGui::SameLine();
         ImGui::TextDisabled("%s", sim::Get_memory_size_text(settings.address_bits, settings.data_bits).c_str());
+    }
+
+    // The answer to "Look Up": the word at that address, always up to date
+    void MemoryPanel::Draw_looked_up_word(const sim::Simulation& simulation, const MemoryWindow& window, const FoundMemory& memory) {
+        if (!window.is_marked) {
+            ImGui::TextDisabled("Type an address and press Enter to see its word. Yellow = the word at the address input right now.");
+            return;
+        }
+        const auto& settings = std::get<dCircuit::MemorySettings>(memory.component->settings);
+        const std::string address = std::format("Address {} (0x{}):", window.marked_address, Format_address(window.marked_address, settings.address_bits));
+        const std::optional<std::uint64_t> word = simulation.Get_memory_word(memory.node, window.marked_address);
+        std::string value = word ? util::Format_value(*word, settings.data_bits) : std::string("..."); // The simulation sends it in a moment
+        for (std::size_t line_end = value.find('\n'); line_end != std::string::npos; line_end = value.find('\n', line_end)) {
+            value.replace(line_end, 1, "   =   ");
+        }
+        ImGui::TextDisabled("%s", address.c_str());
+        ImGui::SameLine();
+        ImGui::TextUnformatted(value.c_str());
     }
 
     // One cell of the table

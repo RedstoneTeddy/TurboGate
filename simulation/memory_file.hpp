@@ -20,7 +20,7 @@ namespace sim {
     void Save_memory_file(const std::filesystem::path& file_path, const dSim::MemoryBlock& memory);
     void Save_memory_words(const std::filesystem::path& file_path, const std::vector<std::uint64_t>& words, int data_bits);
 
-    // The text of the memory editor: hex numbers, one per word, separated by spaces, commas or new lines. "0x" is allowed.
+    // The text of the memory editor: hex numbers, one per word, separated by spaces, commas or new lines. "0x" is allowed, a small "0b" means binary.
     // "@1F" continues at address 0x1F. "#" and "//" start a comment until the end of the line.
     struct MemoryText {
         std::vector<std::uint64_t> words; // Until the last word in the text. The rest of the memory is 0

@@ -232,6 +232,28 @@ namespace {
         const ComponentId cable_node = Place(document, editor, ComponentType::CABLE_NODE, {20, 30});
         Draw_wire(document, editor, Output_pin(source), Input_pin(cable_node));
         Check_equal("A cable node too", std::get<dCircuit::InteractionSettings>(editor.Get_module().components.at(cable_node).settings).bit_width, 8);
+
+        // When the cable gets wider later, everything that follows it gets wider too, also in a chain
+        const ComponentId second_node = Place(document, editor, ComponentType::CABLE_NODE, {30, 30});
+        const ComponentId entrance = Place(document, editor, ComponentType::UNDERGROUND_IN, {40, 30});
+        const ComponentId exit = Place(document, editor, ComponentType::UNDERGROUND_OUT, {50, 30});
+        const ComponentId last_node = Place(document, editor, ComponentType::CABLE_NODE, {60, 30});
+        Draw_wire(document, editor, Output_pin(cable_node), Input_pin(second_node));
+        Draw_wire(document, editor, Output_pin(second_node), Input_pin(entrance));
+        Draw_wire(document, editor, Output_pin(exit), Input_pin(last_node));
+        dCircuit::Component wider = editor.Get_module().components.at(source);
+        wider.settings = dCircuit::GateSettings{16, 1};
+        Check("The source gets wider", editor.Change_component(wider));
+        bool all_follow = true;
+        for (const ComponentId id : {meter, null_output, cable_node, second_node, entrance, exit, last_node}) {
+            all_follow = all_follow && std::get<dCircuit::InteractionSettings>(editor.Get_module().components.at(id).settings).bit_width == 16;
+        }
+        Check("Everything along the cable follows", all_follow);
+        document.Update();
+        const std::vector<dCircuit::Problem> problems = circuit::Find_problems(document.Get_project(), editor.Get_module());
+        Check("No broken wires", std::none_of(problems.begin(), problems.end(), [](const dCircuit::Problem& problem) { return problem.level == dCircuit::ProblemLevel::CRITICAL; }));
+        editor.Undo();
+        Check_equal("Undo makes them narrow again in one step", std::get<dCircuit::InteractionSettings>(editor.Get_module().components.at(last_node).settings).bit_width, 8);
     }
 
     void Test_selecting_and_moving() {
@@ -273,6 +295,20 @@ namespace {
             editor.Rotate();
         }
         Check("4 rotations change nothing", editor.Get_module().components == before.components && Get_connections(editor.Get_module()) == Get_connections(before));
+        editor.Rotate();
+        const auto turned = editor.Get_module().components;
+        editor.Rotate(true);
+        Check("Rotating back changes nothing", editor.Get_module().components == before.components && editor.Get_module().wires == before.wires);
+        editor.Rotate(true);
+        editor.Rotate(true);
+        editor.Rotate(true);
+        Check("3 times back is 1 time forward", editor.Get_module().components == turned);
+        const auto before_back = editor.Get_module().components;
+        editor.Rotate(true);
+        editor.Undo();
+        Check("Rotating back is one undo step", editor.Get_module().components == before_back);
+        editor.Rotate(true); // Back to the start, for the rest of the test
+        Check("At the start again", editor.Get_module().components == before.components);
 
         const dEditor::Fragment copy = editor.Copy_selected();
         editor.Start_floating(copy);

@@ -41,10 +41,7 @@ namespace {
     std::optional<int> Get_meter_width(const dCircuit::Project& project, const Module& module, const dCircuit::PinRef& from, const dCircuit::PinRef& to) {
         const auto target = module.components.find(to.component);
         const auto source = module.components.find(from.component);
-        if (target == module.components.end() || (target->second.type != dCircuit::ComponentType::METER && target->second.type != dCircuit::ComponentType::NULL_OUTPUT
-                                                     && target->second.type != dCircuit::ComponentType::CABLE_NODE
-                                                     && target->second.type != dCircuit::ComponentType::UNDERGROUND_IN)
-            || source == module.components.end() || !circuit::Check_settings(source->second).empty()) {
+        if (target == module.components.end() || !dCircuit::Takes_cable_width(target->second.type) || source == module.components.end() || !circuit::Check_settings(source->second).empty()) {
             return std::nullopt;
         }
         const auto pin = circuit::Find_pin(project, module, from);

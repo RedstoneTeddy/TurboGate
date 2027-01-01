@@ -71,6 +71,9 @@ namespace {
         if (const std::string error = Check_bit_width(constant.bit_width); !error.empty()) {
             return error;
         }
+        if (constant.is_hex && constant.is_binary) {
+            return "A Constant shows its value in hex or in binary, not in both";
+        }
         if (constant.bit_width < 64 && (constant.value >> constant.bit_width) != 0) { // A shift by 64 is not allowed in C++
             return "The value " + std::to_string(constant.value) + " needs more than " + std::to_string(constant.bit_width) + " bits";
         }

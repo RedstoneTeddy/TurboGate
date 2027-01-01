@@ -8,6 +8,7 @@ namespace ui {
 
     struct ContextMenuAction { // What the menu can not do alone
         dCircuit::ModuleId open_module = 0;
+        dCircuit::ModuleId find_uses = 0; // Show where it is placed, in the Module Uses panel
         bool edit_comment = false; // The selected one
         bool make_module = false;  // Out of the selection
     };

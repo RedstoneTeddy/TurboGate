@@ -16,6 +16,7 @@ namespace ui {
         std::optional<dEditor::Fragment> new_component; // Should hang on the mouse now
         dCircuit::ModuleId open_module = 0;             // 0 = nothing
         dCircuit::ModuleId delete_module = 0;
+        dCircuit::ModuleId find_uses = 0; // Show where it is placed, in the Module Uses panel
         bool create_module = false;
         std::optional<std::vector<dCircuit::ModuleFolder>> new_folders; // The user has changed the folders
     };

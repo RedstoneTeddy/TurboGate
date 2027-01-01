@@ -186,6 +186,10 @@ namespace ui {
                 if (ImGui::MenuItem("Open")) {
                     action.open_module = other_module->id;
                 }
+                if (ImGui::MenuItem("Find All Uses")) {
+                    action.find_uses = other_module->id;
+                }
+                ImGui::SetItemTooltip("Where this module is placed in the project, in the Module Uses panel");
                 const bool is_main = other_module->id == project.main_module;
                 const auto folder = circuit::Find_folder(folders, other_module->id);
                 if (!is_main && project.advanced_mode && ImGui::BeginMenu("Move to folder")) {

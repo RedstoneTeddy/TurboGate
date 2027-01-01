@@ -26,6 +26,9 @@ namespace circuit {
     const dCircuit::Component* Find_underground_entrance(const dCircuit::Module& module, const std::string& name);
     // Every exit gets the bit width of its entrance. Returns true if something changed
     bool Sync_underground_widths(dCircuit::Module& module);
+    // Cable Nodes, Meters, Null Outputs and Underground Cables get the width of the cable at their input, along whole chains of them.
+    // Returns true if something changed
+    bool Sync_cable_widths(const dCircuit::Project& project, dCircuit::Module& module);
 
     dCircuit::PinRef Input_pin(dCircuit::ComponentId component, std::uint32_t pin = 0);
     dCircuit::PinRef Output_pin(dCircuit::ComponentId component, std::uint32_t pin = 0);

@@ -35,7 +35,7 @@ namespace ui {
             NumberFormat format = NumberFormat::HEXADECIMAL;
             std::string address_text;
             std::optional<std::uint64_t> wanted_address; // Scroll there in the next frame
-            std::uint64_t marked_address = 0;            // The one the user was searching
+            std::uint64_t marked_address = 0;            // The one the user looked up. Its value is shown below the toolbar
             bool is_marked = false;
             bool follow_address = false; // Always show the word which is used right now
             bool is_open = true;
@@ -51,6 +51,7 @@ namespace ui {
         static std::optional<FoundMemory> Find_memory(sim::Simulation& simulation, const dCircuit::Project& project, const MemoryWindow& window);
         void Draw_window(const sim::Simulation& simulation, MemoryWindow& window, const FoundMemory& memory);
         void Draw_toolbar(MemoryWindow& window, const FoundMemory& memory);
+        void Draw_looked_up_word(const sim::Simulation& simulation, const MemoryWindow& window, const FoundMemory& memory);
         void Draw_words(const sim::Simulation& simulation, MemoryWindow& window, const FoundMemory& memory);
         static void Draw_word(const MemoryWindow& window, const FoundMemory& memory, const dSim::MemoryView* view, std::uint64_t address); // "view" can be nullptr
 

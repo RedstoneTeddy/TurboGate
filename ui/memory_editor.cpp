@@ -167,7 +167,7 @@ namespace ui {
             ImGui::TextColored(ERROR_TEXT_COLOR, "%s", this->parsed.error.c_str());
         } else {
             const std::size_t count = this->parsed.words.size();
-            ImGui::TextDisabled("%zu %s, the rest is 0.   Hex numbers separated by spaces or lines.   @20 = continue at address 20.   # = comment",
+            ImGui::TextDisabled("%zu %s, the rest is 0.   Hex numbers (or binary like 0b1010) separated by spaces or lines.   @20 = continue at address 20.   # = comment",
                                 count, count == 1 ? "word" : "words");
         }
         Error_text(this->file_error);

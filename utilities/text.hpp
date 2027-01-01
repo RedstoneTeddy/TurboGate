@@ -12,6 +12,7 @@ namespace util {
     std::optional<int> Get_match_rank(const std::string& name, const std::string& search);
     std::string To_file_name(std::string name); // Replaces the letters that Windows or Linux do not allow in a file name with _
     std::string Format_hex(std::uint64_t value, int bit_width); // "0x0F8": one digit per 4 bits, with leading zeros
+    std::string Format_binary(std::uint64_t value, int bit_width); // "0b00101": one digit per bit, with leading zeros
     // Decimal, hexadecimal and binary in 3 lines. With "(signed: -3)" if the highest bit is set. Only decimal for 1 bit.
     std::string Format_value(std::uint64_t value, int bit_width);
 }

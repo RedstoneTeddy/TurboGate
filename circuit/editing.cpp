@@ -4,7 +4,9 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
+#include "pins.hpp"
 #include "validation.hpp"
 
 using dCircuit::ComponentType;
@@ -140,6 +142,40 @@ namespace circuit {
             if (entrance_settings != nullptr && entrance_settings->bit_width != settings->bit_width) {
                 settings->bit_width = entrance_settings->bit_width;
                 changed = true;
+            }
+        }
+        return changed;
+    }
+
+    bool Sync_cable_widths(const dCircuit::Project& project, dCircuit::Module& module) {
+        // The wires into components that take the width of their cable. Only these are looked at, Find_pin is not free.
+        std::vector<const dCircuit::Wire*> wires;
+        for (const auto& [id, wire] : module.wires) {
+            const auto target = module.components.find(wire.to.component);
+            if (target != module.components.end() && dCircuit::Takes_cable_width(target->second.type)) {
+                wires.push_back(&wire);
+            }
+        }
+        bool changed = false;
+        // A chain of n nodes needs up to n rounds. The limit stops a loop of nodes, which never settles if the widths disagree
+        for (std::size_t round = 0; round <= module.components.size(); round++) {
+            bool changed_now = false;
+            for (const dCircuit::Wire* wire : wires) {
+                auto* settings = std::get_if<dCircuit::InteractionSettings>(&module.components.at(wire->to.component).settings);
+                const auto source = module.components.find(wire->from.component);
+                if (settings == nullptr || source == module.components.end() || !Check_settings(source->second).empty()) {
+                    continue; // The validation reports this
+                }
+                const auto pin = Find_pin(project, module, wire->from);
+                if (pin && pin->bit_width != settings->bit_width && pin->bit_width >= 1 && pin->bit_width <= dCircuit::MAX_BIT_WIDTH) {
+                    settings->bit_width = pin->bit_width;
+                    changed_now = true;
+                }
+            }
+            changed_now |= Sync_underground_widths(module);
+            changed |= changed_now;
+            if (!changed_now) {
+                break;
             }
         }
         return changed;

@@ -69,12 +69,16 @@ namespace {
         if (settings.starts_at_zero) {
             json["starts_at_zero"] = true;
         }
+        if (settings.is_binary) {
+            json["is_binary"] = true;
+        }
     }
     void Load_settings(const Json& json, dCircuit::ConstantSettings& settings) {
         json.at("bit_width").get_to(settings.bit_width);
         json.at("value").get_to(settings.value);
         settings.is_hex = json.value("is_hex", false);
         settings.starts_at_zero = json.value("starts_at_zero", false);
+        settings.is_binary = json.value("is_binary", false);
     }
 
     void Save_settings(Json& json, const dCircuit::ClockSettings& settings) {

@@ -37,6 +37,7 @@ namespace ui {
 
         dCircuit::ModuleId Get_module_id() const { return this->module_id; }
         dCircuit::ModuleId Get_double_clicked_module() const { return this->double_clicked_module; } // 0 = nothing
+        dCircuit::ModuleId Get_uses_request() const { return this->uses_request; } // "Find All Uses" of this module. 0 = nothing
         std::optional<sim::InstanceIndex> Get_instance() const { return this->live_view.Get_instance(); } // Which one is visible. Only valid while the simulation is active
         std::optional<sim::InstanceIndex> Get_requested_instance() const { return this->requested_instance; } // The user wants to look into this one
         std::optional<dCircuit::ComponentId> Get_requested_memory() const { return this->requested_memory; } // The user wants to see the content of this RAM or ROM
@@ -44,6 +45,7 @@ namespace ui {
         bool Wants_to_make_module() const { return this->wants_to_make_module; } // Out of the selection
         bool Wants_focus() const { return this->focus_next_frame; }
         bool Is_open() const { return this->is_open; }
+        void Close() { this->is_open = false; } // It is removed at the end of the frame
         bool Is_focused() const { return this->is_focused; }
         bool Is_hovered() const { return this->is_hovered; } // The mouse is on the canvas
         const render::Camera& Get_camera() const { return this->camera; }
@@ -99,6 +101,7 @@ namespace ui {
         Minimap minimap;
         ContextMenu context_menu;
         dCircuit::ModuleId double_clicked_module = 0;
+        dCircuit::ModuleId uses_request = 0;
         bool wants_to_make_module = false;
         bool wants_to_edit_comment = false;
         bool is_open = true;

@@ -206,6 +206,7 @@ namespace ui {
 
     void CanvasTab::Start_frame() {
         this->double_clicked_module = 0;
+        this->uses_request = 0;
         this->wants_to_make_module = false;
         this->wants_to_edit_comment = false;
         this->requested_instance.reset();
@@ -267,6 +268,9 @@ namespace ui {
             const ContextMenuAction action = this->context_menu.Draw(document, module_editor);
             if (action.open_module != 0) {
                 this->double_clicked_module = action.open_module;
+            }
+            if (action.find_uses != 0) {
+                this->uses_request = action.find_uses;
             }
             this->wants_to_edit_comment = this->wants_to_edit_comment || action.edit_comment;
             this->wants_to_make_module = action.make_module;

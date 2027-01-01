@@ -243,9 +243,18 @@ namespace {
         Check("Leading zeros do not count", parse("00000000000000000000001", 4, 8) == Words{1});
         Check("64 bits", parse("FFFFFFFFFFFFFFFF", 1, 64) == Words{~std::uint64_t{0}});
         Check("Full memory", parse("1 2 3 4", 2, 8) == Words{1, 2, 3, 4});
+        Check("Binary", parse("0b101 0b1111_0000 A", 4, 8) == Words{5, 0xF0, 0xA});
+        Check("A big 0B is hex", parse("0B 0B1", 4, 16) == Words{0xB, 0xB1});
+        Check("Binary addresses", parse("@0b11 7", 4, 8) == Words{0, 0, 0, 7});
+        Check("64 binary bits", parse("0b" + std::string(64, '1'), 1, 64) == Words{~std::uint64_t{0}});
+        Check("Binary leading zeros do not count", parse("0b" + std::string(70, '0') + "1", 1, 8) == Words{1});
 
         Check_text("Not hex", error("1 2\n3 G4", 4, 8), "Line 2: \"G4\" is not a hex number");
         Check_text("Only 0x", error("0x", 4, 8), "Line 1: \"0x\" is not a hex number");
+        Check_text("Not binary", error("0b102", 4, 8), "Line 1: \"0b102\" is not a binary number");
+        Check_text("Only 0b", error("0b_", 4, 8), "Line 1: \"0b_\" is not a binary number");
+        Check_text("Binary too big", error("0b1" + std::string(64, '0'), 4, 64), "Line 1: 0b1" + std::string(64, '0') + " is too big");
+        Check_text("Binary too wide", error("0b10000", 4, 4), "Line 1: 0b10000 has more than 4 bits");
         Check_text("Too many bits", error("F 10", 4, 4), "Line 1: 10 has more than 4 bits");
         Check_text("One bit", error("2", 4, 1), "Line 1: 2 has more than 1 bit");
         Check_text("More than 64 bits", error("1FFFFFFFFFFFFFFFF", 4, 64), "Line 1: 1FFFFFFFFFFFFFFFF is too big");
@@ -377,6 +386,9 @@ namespace {
         Check_text("Hex with leading zeros", util::Format_hex(0xF8, 12), "0x0F8");
         Check_text("Hex of 1 bit", util::Format_hex(1, 1), "0x1");
         Check_text("Hex of 64 bits", util::Format_hex(~std::uint64_t{0}, 64), "0xFFFFFFFFFFFFFFFF");
+        Check_text("Binary with leading zeros", util::Format_binary(5, 6), "0b000101");
+        Check_text("Binary of 1 bit", util::Format_binary(0, 1), "0b0");
+        Check_text("Binary of 64 bits", util::Format_binary(~std::uint64_t{0}, 64), "0b" + std::string(64, '1'));
         Check_text("1 bit", util::Format_value(1, 1), "1");
         Check_text("A small number", util::Format_value(5, 8), "5\n0x05\n0b0000 0101");
         Check_text("Negative if signed", util::Format_value(0xFE, 8), "254 (signed: -2)\n0xFE\n0b1111 1110");

@@ -41,7 +41,7 @@ namespace editor {
         void Select(const dEditor::Selection& new_selection);
         void Select_all();
         void Delete_selected();
-        void Rotate(); // What hangs on the mouse, or the selection
+        void Rotate(bool is_counterclockwise = false); // What hangs on the mouse, or the selection. Clockwise, or the other way (Shift+R)
         void Move_selected(const dCircuit::GridPos& offset);
         // A selected group stands for everything inside of it, except for Delete_selected
         std::unordered_set<dCircuit::ComponentId> Get_selected_with_contents();

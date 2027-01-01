@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -22,4 +23,21 @@ namespace circuit {
 
     // Which modules directly contain instances of this one? Sorted by name
     std::vector<ModuleUser> Find_users(const dCircuit::Project& project, dCircuit::ModuleId module_id);
+
+    // How often this module is in the circuit of the main module: the main module itself is there once, a module in 2 instances of it twice.
+    // 0 = the main module does not use it. Very big numbers stop at the biggest uint64.
+    std::uint64_t Count_copies(const dCircuit::Project& project, dCircuit::ModuleId module_id);
+
+    struct ModuleUse { // One instance of a module, somewhere in the project
+        dCircuit::ModuleId module_id = 0; // Where it is placed
+        dCircuit::ComponentId component = 0;
+        std::string title;         // "Adder #2", like in Get_instance_title
+        std::uint64_t copies = 0;  // How often this place is in the circuit, see Count_copies of module_id
+    };
+
+    // Every instance of the module, sorted by the name of the module they are in, and then by their number
+    std::vector<ModuleUse> Find_uses(const dCircuit::Project& project, dCircuit::ModuleId module_id);
+
+    // All modules that contain this one, also through other modules, without the module itself. Sorted by name
+    std::vector<dCircuit::ModuleId> Find_all_users(const dCircuit::Project& project, dCircuit::ModuleId module_id);
 }

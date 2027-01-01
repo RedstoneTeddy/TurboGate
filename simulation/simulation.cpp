@@ -286,6 +286,15 @@ namespace sim {
         return found == this->snapshot.memories.end() ? nullptr : &*found;
     }
 
+    std::optional<std::uint64_t> Simulation::Get_memory_word(dSim::NodeIndex node, std::uint64_t address) const {
+        for (const dSim::MemoryView& view : this->snapshot.memories) {
+            if (view.node == node && address >= view.first_address && address - view.first_address < view.words.size()) {
+                return view.words[address - view.first_address];
+            }
+        }
+        return std::nullopt;
+    }
+
     dSim::MemoryBlock Simulation::Copy_memory(dSim::NodeIndex node) const {
         if (this->thread == nullptr) {
             throw std::logic_error("Copy_memory: the simulation is not active");

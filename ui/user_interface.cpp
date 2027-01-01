@@ -29,6 +29,7 @@ namespace {
     const char* const PROPERTIES_TITLE = "Properties";
     const char* const TESTS_TITLE = "Tests";
     const char* const METERS_TITLE = "Signal Meters";
+    const char* const USES_TITLE = "Module Uses";
     const char* const SETTINGS_TITLE = "Settings";
     const std::size_t MAX_PLACES = 50; // For back and forward
 
@@ -201,6 +202,16 @@ namespace ui {
         }
         ImGui::SetNextWindowDockID(this->problems.Get_dock_id(), ImGuiCond_FirstUseEver);
         this->meters.Draw(METERS_TITLE, this->simulation);
+        ImGui::SetNextWindowDockID(this->problems.Get_dock_id(), ImGuiCond_FirstUseEver); // For layouts from before this panel
+        const ModuleUsesAction uses_action = this->module_uses.Draw(USES_TITLE, this->document, this->current_module);
+        if (uses_action.open_module != 0) {
+            this->Open_module(uses_action.open_module);
+        }
+        if (uses_action.show_module != 0) {
+            dEditor::Selection selection;
+            selection.components.insert(uses_action.show_component);
+            this->Show_items(uses_action.show_module, selection);
+        }
     }
 
     // The tabs, the windows of the memories in front of them, and what the user drags from the library to the canvas
@@ -272,12 +283,25 @@ namespace ui {
         ImGui::DockBuilderDockWindow(PROBLEMS_WINDOW, bottom);
         ImGui::DockBuilderDockWindow(TESTS_TITLE, bottom);
         ImGui::DockBuilderDockWindow(METERS_TITLE, bottom);
+        ImGui::DockBuilderDockWindow(USES_TITLE, bottom);
         ImGui::DockBuilderFinish(dock_space);
     }
 
 
 
     // Tabs
+    // Every tab can be closed with Ctrl+W, except the one of the main module, which is where the user always starts
+    bool UserInterface::Can_close_current_tab() {
+        const CanvasTab* tab = this->Get_current_tab();
+        return tab != nullptr && tab->Get_module_id() != this->document.Get_project().main_module && !this->controls.Is_full_window();
+    }
+
+    void UserInterface::Close_current_tab() {
+        if (this->Can_close_current_tab()) {
+            this->Get_current_tab()->Close();
+        }
+    }
+
     void UserInterface::Draw_tabs() {
         dCircuit::ModuleId double_clicked_module = 0;
         std::optional<sim::InstanceIndex> requested_instance;
@@ -296,6 +320,9 @@ namespace ui {
                 tab->Draw_full_window(this->document, this->simulation, this->renderer, this->settings.show_grid);
             } else {
                 continue;
+            }
+            if (tab->Get_uses_request() != 0) {
+                this->module_uses.Show(tab->Get_uses_request());
             }
             if (tab->Get_double_clicked_module() != 0) {
                 double_clicked_module = tab->Get_double_clicked_module();
@@ -480,6 +507,9 @@ namespace ui {
         if (is_pressed(ImGuiKey_F) && !this->keyboard.Catches("F")) { // A keypad can have the key F
             tab->Fit_to_view();
         }
+        if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_W)) {
+            this->Close_current_tab();
+        }
         if (!this->simulation.Can_edit()) {
             return; // Everything below changes the circuit
         }
@@ -509,6 +539,8 @@ namespace ui {
             module_editor->Delete_selected();
         } else if (is_pressed(ImGuiKey_R)) {
             module_editor->Rotate();
+        } else if (is_pressed(ImGuiMod_Shift | ImGuiKey_R)) {
+            module_editor->Rotate(true);
         } else if (is_pressed(ImGuiKey_LeftArrow)) {
             module_editor->Move_selected({-1, 0});
         } else if (is_pressed(ImGuiKey_RightArrow)) {
@@ -556,6 +588,9 @@ namespace ui {
             CanvasTab* tab = this->Get_current_tab();
             if (ImGui::MenuItem("Show Whole Circuit", "F", false, tab != nullptr)) {
                 tab->Fit_to_view();
+            }
+            if (ImGui::MenuItem("Close Tab", "Ctrl+W", false, this->Can_close_current_tab())) {
+                this->Close_current_tab();
             }
             if (ImGui::MenuItem("Find...", "Ctrl+F")) {
                 this->search_popup.Open();
@@ -669,6 +704,9 @@ namespace ui {
         if (ImGui::MenuItem("Rotate", "R", false, has_components)) {
             module_editor->Rotate();
         }
+        if (ImGui::MenuItem("Rotate Back", "Shift+R", false, has_components)) {
+            module_editor->Rotate(true);
+        }
         if (ImGui::MenuItem("Delete", "Del", false, !module_editor->Get_selection().Is_empty())) {
             module_editor->Delete_selected();
         }
@@ -721,6 +759,9 @@ namespace ui {
         if (action.delete_module != 0) {
             this->module_popups.Ask_to_delete(action.delete_module);
         }
+        if (action.find_uses != 0) {
+            this->module_uses.Show(action.find_uses);
+        }
         if (action.new_folders) {
             this->document.Set_module_folders(*action.new_folders);
         }
@@ -756,6 +797,7 @@ namespace ui {
         this->tabs.clear();
         this->memories.Close_all();
         this->meters.Reset();
+        this->module_uses.Reset();
         this->simulation.Forget_meters();
         this->is_dragging_from_library = false;
         this->back_places.clear();

@@ -22,6 +22,10 @@ namespace {
             if (ImGui::MenuItem("Open Module", "Double-click")) {
                 action.open_module = settings->module_id;
             }
+            if (ImGui::MenuItem("Find All Uses")) {
+                action.find_uses = settings->module_id;
+            }
+            ImGui::SetItemTooltip("Where this module is placed in the project, in the Module Uses panel");
             ImGui::Separator();
         } else if (component.type == dCircuit::ComponentType::COMMENT) {
             if (ImGui::MenuItem("Edit Text", "Double-click")) {
@@ -56,6 +60,9 @@ namespace {
     void Draw_components(editor::Document& document, editor::ModuleEditor& module_editor, ContextMenuAction& action) {
         if (ImGui::MenuItem("Rotate", "R")) {
             module_editor.Rotate();
+        }
+        if (ImGui::MenuItem("Rotate Back", "Shift+R")) {
+            module_editor.Rotate(true);
         }
         Draw_type_changes(module_editor);
         if (ImGui::MenuItem("Duplicate", "Ctrl+D")) {

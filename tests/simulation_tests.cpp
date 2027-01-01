@@ -291,6 +291,12 @@ namespace {
         simulation.Step();
         Wait_until("the step", simulation, [&] { return simulation.Get_tick() == 1; });
         Check("the new word is visible", simulation.Get_memory_view(node)->words == std::vector<std::uint64_t>{0, 200});
+        Check("one word: in the range", simulation.Get_memory_word(node, 15) == std::optional<std::uint64_t>{200});
+        Check("one word: outside of the range", !simulation.Get_memory_word(node, 3).has_value());
+        simulation.Watch_memories({{node, 14, 2}, {node, 3, 1}}); // Like the memory window: the table and the looked up word
+        Wait_until("the second range", simulation, [&] { return simulation.Get_memory_word(node, 3).has_value(); });
+        Check("one word: from the second range", simulation.Get_memory_word(node, 3) == std::optional<std::uint64_t>{0}
+            && simulation.Get_memory_word(node, 15) == std::optional<std::uint64_t>{200});
 
         simulation.Run();
         const dSim::MemoryBlock memory = simulation.Copy_memory(node);

@@ -13,10 +13,6 @@ using dCircuit::PinRef;
 
 // "Library-private" functions
 namespace {
-    bool Takes_any_width(ComponentType type) { // It gets the width of the cable when it is connected, see Get_meter_width
-        return type == ComponentType::METER || type == ComponentType::NULL_OUTPUT || type == ComponentType::CABLE_NODE || type == ComponentType::UNDERGROUND_IN;
-    }
-
     // The same pin of every selected component that has it, from top to bottom and then from left to right
     std::vector<PinInfo> Get_column(const dCircuit::Project& project, const dCircuit::Module& module, const PinRef& pin,
                                     const std::unordered_set<dCircuit::ComponentId>& selected) {
@@ -78,7 +74,7 @@ namespace editor {
             const PinInfo& from = starts_at_input ? ends[i] : starts[i];
             const PinInfo& to = starts_at_input ? starts[i] : ends[i];
             const bool fits = from.ref.direction == dCircuit::PinDirection::OUTPUT && to.ref.direction == dCircuit::PinDirection::INPUT
-                && (from.bit_width == to.bit_width || Takes_any_width(module.components.at(to.ref.component).type));
+                && (from.bit_width == to.bit_width || dCircuit::Takes_cable_width(module.components.at(to.ref.component).type));
             if (fits) {
                 plan.wires.emplace_back(from.ref, to.ref);
                 plan.lines.emplace_back(from.pos, to.pos);

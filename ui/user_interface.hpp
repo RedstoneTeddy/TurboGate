@@ -18,6 +18,7 @@
 #include "memory_files.hpp"
 #include "memory_panel.hpp"
 #include "meters_panel.hpp"
+#include "module_uses_panel.hpp"
 #include "module_popups.hpp"
 #include "problems_panel.hpp"
 #include "project_files.hpp"
@@ -65,6 +66,8 @@ namespace ui {
         void Handle_library();
         void Draw_canvas();
         void Draw_tabs();
+        bool Can_close_current_tab(); // Not the tab of the main module
+        void Close_current_tab();
         void Draw_settings_window();
         void Draw_popups();
         void Draw_breakpoint_popup(); // When a lamp with "pause when on" has paused the simulation
@@ -112,6 +115,7 @@ namespace ui {
         TestsPanel tests;
         MemoryPanel memories;
         MetersPanel meters;
+        ModuleUsesPanel module_uses;
         SearchPopup search_popup;
         QuickPlace quick_place;
         KeyboardCapture keyboard;

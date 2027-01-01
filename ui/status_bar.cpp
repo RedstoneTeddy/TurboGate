@@ -15,7 +15,7 @@ namespace {
             return "Click on a module in the library to open it";
         }
         switch (module_editor->Get_mode()) {
-            case Mode::FLOATING: return "Click: place    Shift+Click: place more than one    R: rotate    Esc: cancel";
+            case Mode::FLOATING: return "Click: place    Shift+Click: place more than one    R, Shift+R: rotate    Esc: cancel";
             case Mode::WIRE:
                 return module_editor->Is_advanced() ? "Click on a pin: connect    Ctrl+Click: connect the next pins too    Click somewhere else: add a corner    Esc: cancel"
                                                     : "Click on a pin: connect    Click somewhere else: add a corner    Esc: cancel";

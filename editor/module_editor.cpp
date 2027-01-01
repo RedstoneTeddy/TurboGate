@@ -44,7 +44,7 @@ namespace editor {
     }
 
     void ModuleEditor::Finish_edit(Module before) {
-        circuit::Sync_underground_widths(this->Get_editable_module()); // After renaming an exit or changing an entrance
+        circuit::Sync_cable_widths(this->project, this->Get_editable_module()); // Cable Nodes and others follow their cable, also after a change somewhere else
         this->Module_changed();
         if (this->Get_module() == before) {
             return;
@@ -141,9 +141,12 @@ namespace editor {
         }
     }
 
-    void ModuleEditor::Rotate() {
+    void ModuleEditor::Rotate(bool is_counterclockwise) {
+        const int turns = is_counterclockwise ? 3 : 1; // 4 turns change nothing, so 3 turns are 1 turn the other way
         if (this->mode == Mode::FLOATING) {
-            Rotate_fragment(this->project, this->floating);
+            for (int i = 0; i < turns; i++) {
+                Rotate_fragment(this->project, this->floating);
+            }
             this->floating_middle = Get_fragment_middle(this->project, this->floating);
             this->floating_revision++;
             return;
@@ -151,7 +154,11 @@ namespace editor {
         this->Cancel();
         if (!this->selection.components.empty()) {
             const std::unordered_set<dCircuit::ComponentId> components = this->Get_selected_with_contents();
-            this->Edit([&](Module& module) { Rotate_components(this->project, module, components); });
+            this->Edit([&](Module& module) {
+                for (int i = 0; i < turns; i++) {
+                    Rotate_components(this->project, module, components);
+                }
+            });
         }
     }
 

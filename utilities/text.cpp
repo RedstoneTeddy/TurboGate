@@ -48,6 +48,10 @@ namespace util {
         return std::format("0x{:0{}X}", value, std::clamp((bit_width + 3) / 4, 1, 16));
     }
 
+    std::string Format_binary(std::uint64_t value, int bit_width) {
+        return std::format("0b{:0{}b}", value, std::clamp(bit_width, 1, 64));
+    }
+
     std::string Format_value(std::uint64_t value, int bit_width) {
         if (bit_width <= 1) {
             return std::to_string(value);

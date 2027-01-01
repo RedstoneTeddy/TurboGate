@@ -84,7 +84,8 @@ namespace sim {
         // RAM and ROM
         std::optional<dSim::NodeIndex> Get_memory_node(InstanceIndex instance, const dCircuit::Component& component) const; // Nothing for everything else
         void Watch_memories(const std::vector<dSim::MemoryRange>& ranges); // Call it as often as you want. It takes a moment until the new words are there
-        const dSim::MemoryView* Get_memory_view(dSim::NodeIndex node) const; // nullptr = not watched, or not there yet
+        const dSim::MemoryView* Get_memory_view(dSim::NodeIndex node) const; // The first watched range of this memory. nullptr = not watched, or not there yet
+        std::optional<std::uint64_t> Get_memory_word(dSim::NodeIndex node, std::uint64_t address) const; // From any watched range. Nothing = not watched, or not there yet
         dSim::MemoryBlock Copy_memory(dSim::NodeIndex node) const;           // Everything. Waits for the simulation, usually a few ms
 
         // What a screen shows. nullptr = not a screen, or not there yet

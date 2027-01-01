@@ -11,6 +11,7 @@ Build digital circuits, from a D-Latch up to your own CPU, and watch the signals
 - Run the simulation, step it tick by tick, and hover over any wire to see its value.
 - Record signals over time with **Meters**, like a waveform viewer.
 - The **Problems** panel tells you what's wrong, and often fixes it with one click.
+- The **Module Uses** panel lists every place a module is used, so after changing one you know what to check.
 
 New projects start in **Easy Mode**, which shows only the basics. For RAM, screens, keypads and the other big-project tools, turn on *File > Advanced Mode*.
 
@@ -22,7 +23,7 @@ Start `TurboGate.exe`. The start page lets you create a new project or open the 
 |---|---|
 | Drag from the library onto the canvas | Place a component |
 | Drag from pin to pin | Draw a wire |
-| `R` / `Del` | Rotate / delete |
+| `R` / `Shift` + `R` / `Del` | Rotate / rotate back / delete |
 | `Ctrl` + `Z` / `Ctrl` + `Y` | Undo / redo |
 | `Ctrl` + `G` | Make a module from the selection |
 | Double-click a module | Look inside |

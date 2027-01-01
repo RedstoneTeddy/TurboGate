@@ -120,6 +120,8 @@ namespace {
             {ComponentType::CONSTANT, ConstantSettings{4, 16}, "more than 4 bits"},
             {ComponentType::CONSTANT, ConstantSettings{64, biggest}, ""},
             {ComponentType::CONSTANT, ConstantSettings{0, 0}, "bit width is 0"},
+            {ComponentType::CONSTANT, ConstantSettings{4, 5, false, false, true}, ""},
+            {ComponentType::CONSTANT, ConstantSettings{4, 5, true, false, true}, "hex or in binary"},
             {ComponentType::CLOCK, ClockSettings{0}, "half period"},
             {ComponentType::CLOCK, ClockSettings{biggest}, ""},
             {ComponentType::RAM, MemorySettings{MAX_ADDRESS_BITS, 64, ""}, ""},
@@ -951,12 +953,32 @@ namespace {
         const std::vector<circuit::ModuleUser> users = circuit::Find_users(project, d);
         Check("B and C use D", users.size() == 2 && users[0].module_id == b && users[0].instance_count == 1 && users[1].module_id == c && users[1].instance_count == 2);
         Check("Nobody uses this one", circuit::Find_users(project, unused).empty());
+
+        // For the Module Uses panel
+        project.main_module = a;
+        Check_equal("Copies of D in the circuit: once in B, twice in C", circuit::Count_copies(project, d), 3);
+        Check_equal("The main module is there once", circuit::Count_copies(project, a), 1);
+        Check_equal("Not in the circuit", circuit::Count_copies(project, unused), 0);
+        const std::vector<circuit::ModuleUse> uses = circuit::Find_uses(project, d);
+        Check_equal("Every instance of D", uses.size(), 3);
+        Check("Sorted by module, then by number", uses.size() == 3 && uses[0].module_id == b && uses[1].module_id == c && uses[2].module_id == c);
+        Check("Titles like on the canvas", uses.size() == 3 && uses[0].title == "D" && uses[1].title == "D #1" && uses[2].title == "D #2");
+        Check("Copies of the place", std::all_of(uses.begin(), uses.end(), [](const circuit::ModuleUse& use) { return use.copies == 1; }));
+        std::vector<dCircuit::ModuleId> users_of_d = {a, b, c};
+        Check("Everything that contains D", circuit::Find_all_users(project, d) == users_of_d);
+        Check("Nothing contains A", circuit::Find_all_users(project, a).empty() && circuit::Find_uses(project, a).empty());
+        project.main_module = 0;
+
         const ComponentId lost = place(a, 12345);
         Check_text("Title of a lost module", circuit::Get_instance_title(project, project.modules.at(a).components.at(lost), 0), "Missing module");
 
         // Recursion over several modules
         place(d, a);
         Check("D contains itself now", circuit::Contains_module(project, d, d) && circuit::Contains_module(project, d, b));
+        project.main_module = unused;
+        Check_equal("A loop does not hang, and is not in the circuit", circuit::Count_copies(project, d), 0);
+        users_of_d = {a, b, c};
+        Check("Users in a loop, without D itself", circuit::Find_all_users(project, d) == users_of_d);
         project.main_module = a;
         sim::Compiler compiler;
         Check("This can not run", !compiler.Compile(project, ""));

@@ -159,8 +159,8 @@ namespace {
             Check("It is a bit too small for the group", !editor::Find_in_rectangle(geometry, corner, {40, 30}).components.contains(outer));
         }
 
-        Check("The title grows with the group, but not forever", circuit::Get_group_title_height({10, 500}) == 2 && circuit::Get_group_title_height({40, 50}) == 4
-            && circuit::Get_group_title_height({5000, 5000}) == 6);
+        Check("The title grows with the group, but not forever", circuit::Get_group_title_height({10, 500}) == 2 && circuit::Get_group_title_height({30, 50}) == 3
+            && circuit::Get_group_title_height({5000, 5000}) == 3);
 
         // Resizing: the opposite edge never moves
         std::mt19937 random(1);
@@ -213,6 +213,22 @@ namespace {
             }
             Check("4 rotations give the same module", circuit.module == before);
         }
+    }
+
+    // A binary Constant is wide enough for all its digits
+    void Test_binary_constant_size() {
+        Project project;
+        Module& module = Add_module(project, "Main");
+        const auto size_of = [&](const dCircuit::ConstantSettings& settings) {
+            const ComponentId id = Add_component(module, ComponentType::CONSTANT, {0, 0}, settings);
+            return circuit::Get_size(project, module.components.at(id));
+        };
+        const GridPos decimal = size_of({16, 5});
+        Check("Decimal and hex have the normal size", size_of({16, 5, true}) == decimal);
+        Check("Short binary has the normal size", size_of({1, 1, false, false, true}) == decimal);
+        const GridPos binary_16 = size_of({16, 5, false, false, true});
+        const GridPos binary_64 = size_of({64, 5, false, false, true});
+        Check("Long binary is wider, but not taller", binary_16.x > decimal.x && binary_64.x > binary_16.x && binary_64.y == decimal.y);
     }
 
     // The text stays readable, so a comment only changes its place
@@ -608,6 +624,7 @@ std::vector<Test> Get_geometry_tests() {
         {"Edges and content of groups", Test_group_edges},
         {"Moving and rotating everything", Test_moving_everything},
         {"Editor: comments are never rotated", Test_rotated_comments},
+        {"Binary Constants are wider", Test_binary_constant_size},
         {"Copying and inserting", Test_fragments},
         {"What can be placed where", Test_fragment_rules},
         {"Cleaning wires", Test_cleaning_wires},

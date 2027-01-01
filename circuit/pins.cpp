@@ -7,6 +7,7 @@
 #include <tuple>
 #include <utility>
 
+#include "../utilities/text.hpp"
 #include "keypad.hpp"
 
 using dCircuit::ComponentType;
@@ -23,6 +24,7 @@ namespace {
     const int SCREEN_PIN_SPACE = 3;  // For the names of the pins, left of the picture
     const int SCREEN_BORDER = 1;     // On the other sides
     const int SCREEN_PIN_COUNT = 5;
+    const float CONSTANT_TEXT_SIZE = 0.99f; // Like in renderer/component_painter
 
     bool Is_gate(const dCircuit::Component& component) { // Everything with a sprite
         return std::holds_alternative<dCircuit::GateSettings>(component.settings) || component.type == ComponentType::METER;
@@ -238,7 +240,11 @@ namespace {
             return circuit::Get_keypad_size(*keypad);
         }
         int width = SMALL_BLOCK_WIDTH;
-        if (std::holds_alternative<dCircuit::CableSettings>(component.settings) || component.type == ComponentType::CABLE_NODE || dCircuit::Is_underground(component.type)) {
+        if (const auto* constant = std::get_if<dCircuit::ConstantSettings>(&component.settings); constant != nullptr && constant->is_binary) {
+            // Wide enough for all the digits, with the size of the text in renderer/component_painter
+            const float text_width = Estimate_text_width(util::Format_binary(constant->value, constant->bit_width)) * CONSTANT_TEXT_SIZE;
+            width = std::max(SMALL_BLOCK_WIDTH, static_cast<int>(std::ceil(text_width)) + 2);
+        } else if (std::holds_alternative<dCircuit::CableSettings>(component.settings) || component.type == ComponentType::CABLE_NODE || dCircuit::Is_underground(component.type)) {
             width = CABLE_WIDTH;
         } else if (dCircuit::Is_memory(component.type) || component.type == ComponentType::MODULE) {
             width = BIG_BLOCK_WIDTH;
@@ -285,7 +291,7 @@ namespace circuit {
     }
 
     int Get_group_title_height(const GridPos& size) {
-        return std::clamp(std::min(size.x, size.y) / 10, 2, 6); // Big groups have a big title, so you can read it from far away
+        return std::clamp(std::min(size.x, size.y) / 10, 2, 3); // Big groups have a bigger title, but not so big that it looks strange
     }
 
     ScreenPicture Get_screen_picture(const dCircuit::ScreenSettings& settings) {

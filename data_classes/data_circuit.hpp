@@ -176,6 +176,7 @@ namespace dCircuit {
         std::uint64_t value = 0;
         bool is_hex = false;         // Shows the value as 0x...
         bool starts_at_zero = false; // 0 until the simulation starts, so the circuit sees it turn on. Normally it was always on, also in the settle phase
+        bool is_binary = false;      // Shows the value as 0b..., then the box gets wider. Not together with is_hex
         bool operator==(const ConstantSettings& other) const = default;
     };
 
@@ -271,6 +272,11 @@ namespace dCircuit {
 
     inline bool Is_underground(ComponentType type) {
         return type == ComponentType::UNDERGROUND_IN || type == ComponentType::UNDERGROUND_OUT;
+    }
+
+    // These have no own width: they take the width of the cable at their input, also when it changes later
+    inline bool Takes_cable_width(ComponentType type) {
+        return type == ComponentType::METER || type == ComponentType::NULL_OUTPUT || type == ComponentType::CABLE_NODE || type == ComponentType::UNDERGROUND_IN;
     }
 
     // Easy Mode does not offer these. Components that are already there still work and can be edited.
