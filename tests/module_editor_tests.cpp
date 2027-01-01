@@ -397,8 +397,9 @@ namespace {
         editor.Change_type(ComponentType::XOR);
         Check("Now it is a XOR", bench.Get_module().components.at(gate).type == ComponentType::XOR && bench.Get_module().wires.size() == 2);
         editor.Change_type(ComponentType::NOT);
-        Check("A NOT has only one input, the wire of the other one is gone", bench.Get_module().components.at(gate).type == ComponentType::NOT
-            && bench.Get_module().wires.size() == 1 && std::get<dCircuit::GateSettings>(bench.Get_module().components.at(gate).settings).input_count == 1);
+        Check("A NOT has only one input, the wire moves there because the other input was free", bench.Get_module().components.at(gate).type == ComponentType::NOT
+            && bench.Get_module().wires.size() == 2 && std::get<dCircuit::GateSettings>(bench.Get_module().components.at(gate).settings).input_count == 1
+            && std::any_of(bench.Get_module().wires.begin(), bench.Get_module().wires.end(), [&](const auto& entry) { return entry.second.to == Input_pin(gate, 0); }));
         editor.Change_type(ComponentType::LAMP);
         Check("A gate can not become a lamp", bench.Get_module().components.at(gate).type == ComponentType::NOT);
         editor.Undo();

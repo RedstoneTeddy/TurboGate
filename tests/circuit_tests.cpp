@@ -74,7 +74,7 @@ namespace {
             }
         };
 
-        // These positions have to fit to the sprites
+        // These positions have to fit to the gate shapes in assets/shaders/gate_fragment.glsl
         check_positions(Add_component(main, ComponentType::NOT, {0, 0}, GateSettings{1, 1}), {{0, 2}, {4, 2}});
         check_positions(Add_component(main, ComponentType::AND, {0, 0}, GateSettings{1, 3}), {{0, 1}, {0, 2}, {0, 3}, {4, 2}});
         check_positions(Add_component(main, ComponentType::AND, {0, 0}, GateSettings{1, 4}), {{0, 0}, {0, 1}, {0, 3}, {0, 4}, {4, 2}});

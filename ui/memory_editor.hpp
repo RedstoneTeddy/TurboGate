@@ -42,5 +42,6 @@ namespace ui {
         std::string text;
         sim::MemoryText parsed;
         std::string file_error; // Of loading or saving
+        std::string text_note;  // Why the saved text with the comments is not shown
     };
 }

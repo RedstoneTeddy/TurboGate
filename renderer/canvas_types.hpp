@@ -47,10 +47,16 @@ namespace render {
         return ShapeInstance{middle - size * 0.5f, glm::vec2(size), size * 0.5f, border_width, fill_color, border_color, signal};
     }
 
+    // How the user wants to see the circuit. Changing these needs a new scene.
+    struct SceneOptions {
+        bool delay_inside_buffers = false; // A buffer with a longer delay shows the number of ticks inside of it, and not above it
+        bool operator==(const SceneOptions& other) const = default;
+    };
+
     struct SpriteInstance {
         glm::vec2 pos;
         glm::vec2 size;
-        std::uint32_t sprite;   // See sprites.hpp
+        std::uint32_t sprite;   // See sprites.hpp. For a texture: the layer.
         std::uint32_t rotation; // Same numbers as dCircuit::Rotation
     };
 

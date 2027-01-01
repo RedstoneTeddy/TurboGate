@@ -148,7 +148,7 @@ namespace {
     }
 
     // A fragment is not part of a module yet. To draw it, we just put it into a new one.
-    render::CanvasScene Build_fragment_scene(const dCircuit::Project& project, const dEditor::Fragment& fragment, const render::Font& font) {
+    render::CanvasScene Build_fragment_scene(const dCircuit::Project& project, const dEditor::Fragment& fragment, const render::Font& font, const render::SceneOptions& options) {
         dCircuit::Module module;
         for (const dCircuit::Component& component : fragment.components) {
             module.components.emplace(component.id, component);
@@ -156,7 +156,7 @@ namespace {
         for (const dCircuit::Wire& wire : fragment.wires) {
             module.wires.emplace(wire.id, wire);
         }
-        return render::Build_scene(project, module, font);
+        return render::Build_scene(project, module, font, options);
     }
 }
 
@@ -509,12 +509,12 @@ namespace ui {
     // Drawing
     void CanvasTab::Update_meshes(editor::Document& document, editor::ModuleEditor& module_editor, const render::Font& font) {
         const std::uint64_t new_revision = document.Get_revision();
-        const bool has_changed = this->circuit_revision != new_revision;
+        const bool has_changed = this->circuit_revision != new_revision || this->options_changed;
         if (has_changed) {
             if (this->circuit_revision != 0) {
                 this->keep_fitted = false; // The circuit must not jump around while editing
             }
-            render::CanvasScene scene = render::Build_scene(document.Get_project(), module_editor.Get_module(), font);
+            render::CanvasScene scene = render::Build_scene(document.Get_project(), module_editor.Get_module(), font, this->scene_options);
             this->circuit_mesh.Upload(scene);
             this->scene_min = scene.min;
             this->scene_max = scene.max;
@@ -527,21 +527,22 @@ namespace ui {
             if (is_new_drag) {
                 this->drag_number = module_editor.Get_drag_number();
                 this->keep_fitted = false;
-                this->circuit_mesh.Upload(render::Build_scene_without(document.Get_project(), module_editor.Get_module(), font, module_editor.Get_moving_parts()));
+                this->circuit_mesh.Upload(render::Build_scene_without(document.Get_project(), module_editor.Get_module(), font, module_editor.Get_moving_parts(), this->scene_options));
             }
             if (is_new_drag || this->moving_revision != module_editor.Get_revision()) {
                 this->moving_revision = module_editor.Get_revision();
-                this->moving_mesh.Upload(render::Build_moving_scene(document.Get_project(), module_editor.Get_module(), font, module_editor.Get_moving_parts()));
+                this->moving_mesh.Upload(render::Build_moving_scene(document.Get_project(), module_editor.Get_module(), font, module_editor.Get_moving_parts(), this->scene_options));
             }
         }
         if (has_changed || this->selection_revision != module_editor.Get_selection_revision()) {
             this->selection_mesh.Upload(Build_selection_scene(module_editor.Get_geometry(), module_editor.Get_selection()));
             this->selection_revision = module_editor.Get_selection_revision();
         }
-        if (this->floating_revision != module_editor.Get_floating_revision()) {
-            this->floating_mesh.Upload(Build_fragment_scene(document.Get_project(), module_editor.Get_floating(), font));
+        if (this->floating_revision != module_editor.Get_floating_revision() || this->options_changed) {
+            this->floating_mesh.Upload(Build_fragment_scene(document.Get_project(), module_editor.Get_floating(), font, this->scene_options));
             this->floating_revision = module_editor.Get_floating_revision();
         }
+        this->options_changed = false;
     }
 
     void CanvasTab::Update_camera(editor::ModuleEditor& module_editor) {

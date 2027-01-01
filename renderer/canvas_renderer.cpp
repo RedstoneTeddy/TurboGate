@@ -75,7 +75,7 @@ namespace render {
 
 
     CanvasRenderer::CanvasRenderer()
-        : grid_shader("grid"), line_shader("line"), shape_shader("shape"), sprite_shader("sprite"), text_shader("text"),
+        : grid_shader("grid"), line_shader("line"), shape_shader("shape"), sprite_shader("sprite"), gate_shader("gate"), text_shader("text"),
           font("fonts/Roboto-Medium.ttf"), grid_quad(sizeof(float)) {
         this->grid_quad.Upload(std::vector<float>{0.0f});
     }
@@ -124,10 +124,8 @@ namespace render {
         this->shape_shader.Set_int("uSignalCount", signal_count);
         mesh.shapes.Draw();
 
-        this->Use_shader(this->sprite_shader, camera, target);
-        this->sprite_shader.Set_int("uSprites", 0);
-        this->sprite_texture.Bind();
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // The colors of the sprites are already multiplied with alpha
+        this->Use_shader(this->gate_shader, camera, target);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // The colors of the gates are already multiplied with alpha
         mesh.sprites.Draw();
         Use_normal_blending();
 

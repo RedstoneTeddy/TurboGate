@@ -67,12 +67,24 @@ namespace ui {
         this->path_text = settings.file_path.empty() ? Get_default_path(memory) : settings.file_path;
         this->text.clear();
         this->file_error.clear();
+        this->text_note.clear();
 
         const std::filesystem::path path = this->Get_full_path();
         std::error_code ignored;
         if (!settings.file_path.empty() && !path.empty() && std::filesystem::exists(path, ignored)) {
             try {
-                this->text = sim::Memory_to_text(sim::Load_memory_file(path, settings.address_bits, settings.data_bits), settings.address_bits, settings.data_bits);
+                const std::vector<std::uint64_t> words = sim::Load_memory_file(path, settings.address_bits, settings.data_bits);
+                const std::filesystem::path text_path = sim::Get_memory_text_path(path);
+                const std::optional<std::string> saved_text = util::Try_read_file(text_path);
+                if (saved_text && sim::Has_same_words(*saved_text, words, settings.address_bits, settings.data_bits)) {
+                    this->text = *saved_text; // With the comments and the lines of the user
+                } else {
+                    this->text = sim::Memory_to_text(words, settings.address_bits, settings.data_bits);
+                    if (saved_text) { // For example a RAM has written to the file, or another program
+                        this->text_note = std::format("The file has changed since the last save here, so this is its content without your comments. "
+                                                      "Your old text is still in {}.", util::Path_to_text(text_path.filename()));
+                    }
+                }
             } catch (const std::exception& e) {
                 this->file_error = e.what();
             }
@@ -97,6 +109,12 @@ namespace ui {
         } catch (const std::exception& e) {
             this->file_error = e.what();
             return;
+        }
+        try { // The text with the comments. The memory works without it, so a problem here is only a note.
+            util::Write_file(sim::Get_memory_text_path(path), this->text);
+            this->text_note.clear();
+        } catch (const std::exception& e) {
+            this->file_error = std::string("The words are saved, but not the text with the comments: ") + e.what();
         }
 
         // The memory uses this file from now on
@@ -157,6 +175,11 @@ namespace ui {
         }
         ImGui::SetItemTooltip("Loads the file that the memory uses now. Your changes here are lost.");
 
+        if (!this->text_note.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, WARNING_TEXT_COLOR);
+            ImGui::TextWrapped("%s", this->text_note.c_str());
+            ImGui::PopStyleColor();
+        }
         const float bottom_height = ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() * 2.0f;
         const ImVec2 text_size(-1.0f, std::max(ImGui::GetContentRegionAvail().y - bottom_height, font_size * 5.0f));
         if (Input_text_lines("##content", this->text, text_size, ImGuiInputTextFlags_AllowTabInput)) {
@@ -175,6 +198,7 @@ namespace ui {
         if (ImGui::Button("Save")) {
             this->Save(*memory, can_edit);
         }
+        ImGui::SetItemTooltip("Writes the words into the file of the memory,\nand this text with your comments next to it (the same name with .txt at the end)");
         ImGui::EndDisabled();
         ImGui::End();
     }

@@ -29,4 +29,9 @@ namespace sim {
     MemoryText Parse_memory_text(const std::string& text, int address_bits, int data_bits);
     std::size_t Count_used_words(const std::vector<std::uint64_t>& words); // Without the zeros at the end
     std::string Memory_to_text(const std::vector<std::uint64_t>& words, int address_bits, int data_bits); // Without the zeros at the end
+
+    // The memory editor keeps its text, with the comments and the lines of the user, next to the file: "Program.bin" -> "Program.bin.txt".
+    // The .bin file stays the one that counts, the text is only used again if it still gives the same words.
+    std::filesystem::path Get_memory_text_path(const std::filesystem::path& file_path);
+    bool Has_same_words(const std::string& text, const std::vector<std::uint64_t>& words, int address_bits, int data_bits); // Zeros at the end do not count
 }

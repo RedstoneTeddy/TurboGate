@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <numeric>
 #include <optional>
 #include <unordered_map>
 #include <utility>
@@ -279,6 +280,52 @@ namespace editor {
             return ref.component == id && std::none_of(pins.begin(), pins.end(), [&ref](const dCircuit::PinInfo& pin) { return pin.ref == ref; });
         };
         std::erase_if(module.wires, [&](const auto& entry) { return is_lost(entry.second.from) || is_lost(entry.second.to); });
+    }
+
+    void Keep_connected_inputs(const Project& project, Module& module, const Component& old_component) {
+        const auto* old_gate = std::get_if<dCircuit::GateSettings>(&old_component.settings);
+        const auto* new_gate = std::get_if<dCircuit::GateSettings>(&module.components.at(old_component.id).settings);
+        if (old_gate == nullptr || new_gate == nullptr || new_gate->input_count >= old_gate->input_count || new_gate->input_count < 1) {
+            return;
+        }
+        const auto is_input_of_gate = [&old_component](const dCircuit::PinRef& pin) {
+            return pin.component == old_component.id && pin.direction == dCircuit::PinDirection::INPUT;
+        };
+        std::vector<bool> is_connected(static_cast<std::size_t>(old_gate->input_count), false);
+        for (const auto& [id, wire] : module.wires) {
+            if (is_input_of_gate(wire.to) && wire.to.pin < is_connected.size()) {
+                is_connected[wire.to.pin] = true;
+            }
+        }
+        // Which old inputs stay: remove free ones from the bottom, then connected ones from the bottom
+        std::vector<std::uint32_t> staying(is_connected.size());
+        std::iota(staying.begin(), staying.end(), 0u);
+        const std::size_t wanted = static_cast<std::size_t>(new_gate->input_count);
+        for (const bool remove_connected : {false, true}) {
+            for (std::size_t i = staying.size(); i-- > 0 && staying.size() > wanted;) {
+                if (is_connected[staying[i]] == remove_connected) {
+                    staying.erase(staying.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+            }
+        }
+        std::vector<dCircuit::WireId> moved;
+        for (auto& [id, wire] : module.wires) {
+            if (!is_input_of_gate(wire.to)) {
+                continue;
+            }
+            const auto found = std::find(staying.begin(), staying.end(), wire.to.pin);
+            const std::uint32_t new_pin = found == staying.end() ? static_cast<std::uint32_t>(is_connected.size()) // Does not exist: Remove_lost_wires deletes it
+                                                                 : static_cast<std::uint32_t>(found - staying.begin());
+            if (new_pin != wire.to.pin) {
+                wire.to.pin = new_pin;
+                moved.push_back(id);
+            }
+        }
+        for (const dCircuit::WireId id : moved) {
+            if (module.wires.contains(id) && module.wires.at(id).to.pin < wanted) {
+                Clean_wire(project, module, id); // Its end moved, so some corners may be useless now
+            }
+        }
     }
 
     void Remove_cable_part(Module& module, ComponentId id, std::size_t part) {

@@ -1,6 +1,7 @@
 #include "component_painter.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -21,7 +22,7 @@ using render::To_vec2;
 
 // "Library-private" functions
 namespace {
-    const render::Color DARK = {48, 44, 46}; // Same color as the outline of the sprites
+    const render::Color DARK = {48, 44, 46}; // Same color as the outline of the gates in gate_fragment.glsl
     const render::Color PIN_COLOR = {255, 255, 255};
     const render::Color PIN_TEXT_COLOR = {95, 95, 110};
     const render::Color BLOCK_COLOR = {240, 241, 245};
@@ -49,12 +50,45 @@ namespace {
     const float TEXT_SIZE = 1.1f;
     const float PIN_TEXT_SIZE = 0.75f;
 
-    // The bubble of NAND, NOR, XNOR and NOT in the sprites: pixel 27 to 32, with 8 pixels per grid unit
-    const glm::vec2 BUBBLE_POS(3.6875f, 2.0f);
-    const float BUBBLE_SIZE = 0.4f;
+    // The shapes of the gates, like in assets/shaders/gate_fragment.glsl. The gate is 4 x 4 grid units.
+    const float GATE_BORDER = 0.18f;
+    const float GATE_BACK = 0.5f;      // Of AND, NAND, NOT, BUFFER and the meter
+    const float GATE_FRONT = 3.36f;    // The tip, or where the bubble starts
+    const float OR_BACK_EDGE = 0.3f;   // The curved back of OR, NOR, XOR and XNOR: its corners...
+    const float OR_BACK_DEPTH = 0.95f; // ...and its middle
+    const float GATE_HALF_HEIGHT = 1.5f;
+    const float BUBBLE_RADIUS = 0.36f;
+    const float BUBBLE_BORDER = 0.15f;
+    const float LEAD_WIDTH = 0.2f;     // The lines from the pins to the gate. As thick as a wire.
+
+    // The delay inside of a buffer: in the widest part of the triangle that still has room for text
+    const float BUFFER_TEXT_X = 1.5f;
+    const float BUFFER_TEXT_SIZE = 1.0f;
+    const float BUFFER_TEXT_WIDTH = 1.5f;
+    const render::Color BUFFER_TEXT_COLOR = {255, 255, 255};
+
+    // The inside of the bubble of NAND, NOR, XNOR and NOT. It gets the color of the output while the simulation runs.
+    const glm::vec2 BUBBLE_POS(4.0f - BUBBLE_RADIUS, 2.0f);
+    const float BUBBLE_SIZE = 2.0f * (BUBBLE_RADIUS - BUBBLE_BORDER);
 
     bool Has_bubble(ComponentType type) {
         return type == ComponentType::NAND || type == ComponentType::NOR || type == ComponentType::XNOR || type == ComponentType::NOT;
+    }
+
+    bool Has_curved_back(ComponentType type) {
+        return type == ComponentType::OR || type == ComponentType::NOR || type == ComponentType::XOR || type == ComponentType::XNOR;
+    }
+
+    // Where the outside of the back of the gate is, at this height. Above and below the gate it is where the back ends.
+    float Get_gate_back_x(ComponentType type, float y) {
+        if (!Has_curved_back(type)) {
+            return GATE_BACK;
+        }
+        // The back is a part of a circle through the two corners and the middle. A XOR has its extra curve there.
+        const float depth = OR_BACK_DEPTH - OR_BACK_EDGE;
+        const float radius = (depth * depth + GATE_HALF_HEIGHT * GATE_HALF_HEIGHT) / (2.0f * depth);
+        const float height = std::min(std::abs(y - 2.0f), GATE_HALF_HEIGHT);
+        return OR_BACK_DEPTH - radius + std::sqrt(radius * radius - height * height);
     }
 
     // Where is this position of an unrotated component on the canvas?
@@ -121,11 +155,12 @@ namespace render {
         std::string title = component.label;
         if (const auto sprite = Get_sprite(component.type)) {
             const auto* gate = std::get_if<dCircuit::GateSettings>(&component.settings); // nullptr = a meter
-            if (gate != nullptr) {
-                this->Add_gate_lines(component, size);
-            }
+            this->Add_gate_lines(component, size);
             this->scene.sprites.push_back(SpriteInstance{corner, canvas_size, *sprite, static_cast<std::uint32_t>(component.rotation)});
-            if (gate != nullptr && gate->delay != 1) {
+            if (gate != nullptr && gate->delay != 1 && this->options.delay_inside_buffers) { // Only buffers can have another delay
+                const glm::vec2 middle = To_canvas(component, size, {BUFFER_TEXT_X, size.y * 0.5f});
+                this->Add_text(std::to_string(gate->delay), middle, BUFFER_TEXT_SIZE, TextAlignment::CENTER, BUFFER_TEXT_COLOR, BUFFER_TEXT_WIDTH); // Always upright, it is short
+            } else if (gate != nullptr && gate->delay != 1) {
                 const std::string delay_text = std::to_string(gate->delay) + " ticks";
                 title = title.empty() ? delay_text : title + " (" + delay_text + ")";
             }
@@ -191,14 +226,14 @@ namespace render {
         }
     }
 
-    // The sprites only have lines for 1 or 2 inputs. Everything else is drawn here, below the sprite.
+    // The lines from the pins to the gate. The shape itself comes from gate_fragment.glsl and is drawn over them.
     void ComponentPainter::Add_gate_lines(const Component& component, const glm::vec2& size) {
-        const float back_x = 0.5f; // The back of the gate in the sprite
-        const float line_width = 0.25f;
-        const int input_count = std::get<dCircuit::GateSettings>(component.settings).input_count;
-        if (input_count < 3) {
-            return;
-        }
+        const auto* gate = std::get_if<dCircuit::GateSettings>(&component.settings); // nullptr = a meter
+        const int input_count = gate == nullptr ? 1 : gate->input_count;
+        const float overlap = GATE_BORDER * 0.5f; // The lines go into the border, so there is no gap
+        // The extra curve of a XOR is a line with the curve in its middle, and not a border on the inside. The white gap behind it stays free.
+        const bool is_xor = component.type == ComponentType::XOR || component.type == ComponentType::XNOR;
+        const float end_shift = is_xor ? -LEAD_WIDTH * 0.5f : overlap; // Lines are longer by half their width at each end
 
         const int half = input_count / 2;
         const float middle = size.y * 0.5f;
@@ -207,14 +242,20 @@ namespace render {
                 continue; // No pin in the middle
             }
             const float pin_y = middle + static_cast<float>(y);
-            const float end_x = y == 0 ? 1.1f : back_x; // The back of an OR is curved, so this line is longer
-            this->Add_line(To_canvas(component, size, {0.0f, pin_y}), To_canvas(component, size, {end_x, pin_y}), line_width, DARK);
+            const float end_x = Get_gate_back_x(component.type, pin_y) + end_shift;
+            this->Add_line(To_canvas(component, size, {0.0f, pin_y}), To_canvas(component, size, {end_x, pin_y}), LEAD_WIDTH, DARK);
         }
-        if (input_count > 3) { // Make the back longer, so it reaches all inputs
+        if (static_cast<float>(half) > GATE_HALF_HEIGHT) { // The outer pins are above and below the gate, so its back gets longer
+            const float back_x = Get_gate_back_x(component.type, 0.0f) + (is_xor ? 0.0f : LEAD_WIDTH * 0.5f); // Flush with the back
             const float back_top = middle - static_cast<float>(half);
             const float back_bottom = middle + static_cast<float>(half);
-            this->Add_line(To_canvas(component, size, {back_x, back_top}), To_canvas(component, size, {back_x, 0.6f}), line_width, DARK);
-            this->Add_line(To_canvas(component, size, {back_x, size.y - 0.6f}), To_canvas(component, size, {back_x, back_bottom}), line_width, DARK);
+            const float gate_top = middle - GATE_HALF_HEIGHT + GATE_BORDER;
+            const float gate_bottom = middle + GATE_HALF_HEIGHT - GATE_BORDER;
+            this->Add_line(To_canvas(component, size, {back_x, back_top}), To_canvas(component, size, {back_x, gate_top}), LEAD_WIDTH, DARK);
+            this->Add_line(To_canvas(component, size, {back_x, gate_bottom}), To_canvas(component, size, {back_x, back_bottom}), LEAD_WIDTH, DARK);
+        }
+        if (gate != nullptr && !Has_bubble(component.type)) { // With a bubble, the bubble is the output pin
+            this->Add_line(To_canvas(component, size, {GATE_FRONT - overlap, middle}), To_canvas(component, size, {size.x, middle}), LEAD_WIDTH, DARK);
         }
     }
 

@@ -69,7 +69,7 @@ The file format has a version number, and older projects are upgraded when they 
 | `utilities/` | Files, log, text, PNG writer |
 | `tests/`, `test_circuits/` | Tests and the circuits they use |
 | `benchmark/` | Speed test of the simulator |
-| `assets/` | Shaders, gate sprites, icons, font and the example project |
+| `assets/` | Shaders (also the shapes of the gates), icons, font and the example project |
 
 ## Tests
 

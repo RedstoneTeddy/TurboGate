@@ -51,8 +51,9 @@ namespace {
     class SceneBuilder {
     public:
         // Without "moving", everything is built
-        SceneBuilder(const dCircuit::Project& project, const dCircuit::Module& module, const render::Font& font, const dEditor::MovingParts* moving = nullptr)
-            : project(project), module(module), font(font), moving(moving) {}
+        SceneBuilder(const dCircuit::Project& project, const dCircuit::Module& module, const render::Font& font, const render::SceneOptions& options,
+                     const dEditor::MovingParts* moving = nullptr)
+            : project(project), module(module), font(font), moving(moving), painter(project, font, options, scene, bounds) {}
 
         render::CanvasScene Build() {
             const std::size_t wire_count = this->module.wires.size(); // Reserving the space first is a lot faster for huge modules
@@ -289,7 +290,7 @@ namespace {
         const dEditor::MovingParts* moving; // Or nullptr
         render::CanvasScene scene;
         render::Bounds bounds;
-        render::ComponentPainter painter{this->project, this->font, this->scene, this->bounds};
+        render::ComponentPainter painter;
         std::vector<const Component*> groups;
 
         std::unordered_map<dCircuit::ComponentId, int> instance_numbers;
@@ -306,15 +307,17 @@ namespace {
 
 namespace render {
 
-    CanvasScene Build_scene(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font) {
-        return SceneBuilder(project, module, font).Build();
+    CanvasScene Build_scene(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font, const SceneOptions& options) {
+        return SceneBuilder(project, module, font, options).Build();
     }
 
-    CanvasScene Build_scene_without(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font, const dEditor::MovingParts& moving) {
-        return SceneBuilder(project, module, font, &moving).Build();
+    CanvasScene Build_scene_without(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font, const dEditor::MovingParts& moving,
+                                    const SceneOptions& options) {
+        return SceneBuilder(project, module, font, options, &moving).Build();
     }
 
-    CanvasScene Build_moving_scene(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font, const dEditor::MovingParts& moving) {
-        return SceneBuilder(project, module, font, &moving).Build_moving();
+    CanvasScene Build_moving_scene(const dCircuit::Project& project, const dCircuit::Module& module, const Font& font, const dEditor::MovingParts& moving,
+                                   const SceneOptions& options) {
+        return SceneBuilder(project, module, font, options, &moving).Build_moving();
     }
 }

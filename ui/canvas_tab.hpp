@@ -30,6 +30,10 @@ namespace ui {
         void Show_instance(const sim::Simulation& simulation, sim::InstanceIndex instance) { this->live_view.Show_instance(simulation, instance); }
         void Show_pressed_keys(const std::vector<PressedKey>& keys) { this->live_view.Show_pressed_keys(keys); }
         void Show_minimap(bool show) { this->show_minimap = show; } // If the module does not fit into the view
+        void Set_scene_options(const render::SceneOptions& new_options) { // The circuit is built again, if they are new
+            this->options_changed = this->options_changed || new_options != this->scene_options;
+            this->scene_options = new_options;
+        }
         void Set_camera(const render::Camera& new_camera) { this->camera = new_camera; this->keep_fitted = false; }
         void Fit_to_view() { this->keep_fitted = true; }                  // Show the whole circuit
         void Focus() { this->focus_next_frame = true; }                   // Bring this tab to the front
@@ -111,6 +115,8 @@ namespace ui {
         bool is_mouse_down = false; // The left button was pressed on this canvas
         bool is_using_minimap = false; // Then the mouse is not for the canvas
         bool show_minimap = true;
+        render::SceneOptions scene_options;
+        bool options_changed = false;
         bool keep_fitted = true;    // Until the user moves, zooms or edits. So it also fits after changing the size of the window.
         bool focus_next_frame = true;
         bool show_selection_next_frame = false;

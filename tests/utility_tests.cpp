@@ -264,6 +264,15 @@ namespace {
         // From words to text and back
         Check_text("Text of words", sim::Memory_to_text({0xA, 0xFF, 0, 0}, 8, 8), "@00  0A FF");
         Check_text("Nothing", sim::Memory_to_text({0, 0}, 1, 8), "");
+
+        // The text with the comments is kept next to the file, and only used while it fits
+        Check("Name of the text file", sim::Get_memory_text_path("memory/Program.bin") == std::filesystem::path("memory/Program.bin.txt"));
+        const std::string commented = "# Start\n01 02 // two words\n\n@3 0b100\n";
+        Check("Same words", sim::Has_same_words(commented, {1, 2, 0, 4, 0, 0}, 3, 8));
+        Check("Zeros at the end do not count", sim::Has_same_words(commented, {1, 2, 0, 4}, 2, 8) && sim::Has_same_words("", {0, 0}, 1, 8));
+        Check("A RAM has written to it", !sim::Has_same_words(commented, {1, 2, 0, 5}, 3, 8));
+        Check("More words in the file", !sim::Has_same_words(commented, {1, 2, 0, 4, 9}, 3, 8));
+        Check("A text with an error never fits", !sim::Has_same_words("1 G", {1}, 3, 8));
         Check_equal("Used words: without the zeros at the end", sim::Count_used_words({0, 5, 0, 7, 0, 0}), 4);
         Check_equal("Used words: only zeros", sim::Count_used_words({0, 0}), 0);
         Check_equal("Used words: nothing", sim::Count_used_words({}), 0);

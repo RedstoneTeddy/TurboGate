@@ -36,7 +36,8 @@ namespace render {
      */
     class ComponentPainter {
     public:
-        ComponentPainter(const dCircuit::Project& project, const Font& font, CanvasScene& scene, Bounds& bounds) : project(project), font(font), scene(scene), bounds(bounds) {}
+        ComponentPainter(const dCircuit::Project& project, const Font& font, const SceneOptions& options, CanvasScene& scene, Bounds& bounds)
+            : project(project), font(font), options(options), scene(scene), bounds(bounds) {}
 
         // Everything except groups, and without the pins. "instance_number" is for modules, see circuit/instances.hpp
         void Add_component(const dCircuit::Component& component, const std::vector<dCircuit::PinInfo>& pins, int instance_number);
@@ -57,6 +58,7 @@ namespace render {
 
         const dCircuit::Project& project;
         const Font& font;
+        SceneOptions options;
         CanvasScene& scene;
         Bounds& bounds;
     };

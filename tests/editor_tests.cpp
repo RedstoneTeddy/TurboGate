@@ -320,7 +320,7 @@ namespace {
         editor.Delete_selected();
         Check("The copy is gone again", editor.Get_module().components == before.components && editor.Get_module().wires == before.wires);
 
-        // A gate with fewer inputs loses the wires of the others
+        // A gate with fewer inputs removes free inputs first (more in Test_fewer_inputs)
         const ComponentId gate = Place(document, editor, ComponentType::AND, {40, 0});
         dCircuit::Component component = editor.Get_module().components.at(gate);
         component.settings = dCircuit::GateSettings{1, 3};
@@ -328,7 +328,9 @@ namespace {
         Draw_wire(document, editor, Output_pin(left), Input_pin(gate, 2));
         component.settings = dCircuit::GateSettings{1, 2};
         Check("2 inputs are allowed", editor.Change_component(component));
-        Check("The wire of input 3 is gone", Get_connections(editor.Get_module()) == Get_connections(before));
+        std::set<std::vector<std::uint32_t>> expected = Get_connections(before);
+        expected.insert({left, 0, gate, 1});
+        Check("The wire of input 3 is now at input 2, because input 2 was free", Get_connections(editor.Get_module()) == expected);
         component.settings = dCircuit::GateSettings{1, 1};
         Check("1 input is not allowed", !editor.Change_component(component) && !editor.Get_message().empty());
     }
@@ -458,6 +460,46 @@ namespace {
         const ComponentId clock = Place(document, editor, ComponentType::CLOCK, {40, 0});
         const ComponentId other_clock = Place(document, editor, ComponentType::CLOCK, {40, 10});
         Check("Clocks share the half period", editor::Get_shared_settings(editor.Get_module(), {clock, other_clock}) == std::vector{SharedSetting::HALF_PERIOD});
+    }
+
+    // Fewer inputs: the free ones go away first, so no wire is lost
+    void Test_fewer_inputs() {
+        Document document;
+        ModuleEditor& editor = document.Get_editor(document.Get_project().main_module);
+        const ComponentId gate = Place(document, editor, ComponentType::AND, {20, 0});
+        std::vector<ComponentId> switches;
+        for (int i = 0; i < 4; i++) {
+            switches.push_back(Place(document, editor, ComponentType::SWITCH, {0, static_cast<float>(i * 6)}));
+        }
+        const auto set_inputs = [&](int count) {
+            dCircuit::Component component = editor.Get_module().components.at(gate);
+            std::get<dCircuit::GateSettings>(component.settings).input_count = count;
+            Check("Allowed", editor.Change_component(component));
+        };
+        const auto input_of = [&](ComponentId source) { // Which input the switch is connected to, or -1
+            for (const auto& [id, wire] : editor.Get_module().wires) {
+                if (wire.from.component == source && wire.to.component == gate) {
+                    return static_cast<int>(wire.to.pin);
+                }
+            }
+            return -1;
+        };
+
+        set_inputs(3);
+        Draw_wire(document, editor, Output_pin(switches[0]), Input_pin(gate, 0));
+        Draw_wire(document, editor, Output_pin(switches[2]), Input_pin(gate, 2));
+        set_inputs(2);
+        Check("The free middle input went away", input_of(switches[0]) == 0 && input_of(switches[2]) == 1);
+        Check_equal("Both wires stay", editor.Get_module().wires.size(), 2);
+        editor.Undo();
+        Check("Undo brings the old pins back", input_of(switches[0]) == 0 && input_of(switches[2]) == 2);
+
+        set_inputs(4);
+        Draw_wire(document, editor, Output_pin(switches[3]), Input_pin(gate, 3));
+        set_inputs(2); // Connected: 0, 2, 3. One free input is not enough
+        Check("The lowest connected one is lost", input_of(switches[0]) == 0 && input_of(switches[2]) == 1 && input_of(switches[3]) == -1);
+        editor.Undo();
+        Check_equal("Undo brings the lost wire back", editor.Get_module().wires.size(), 3);
     }
 
     void Test_many_wires() {
@@ -996,6 +1038,7 @@ std::vector<Test> Get_editor_tests() {
         {"Quick fixes", Test_quick_fixes},
         {"Many wires at once", Test_many_wires},
         {"Line up, spread, and many settings at once", Test_arrange_and_shared},
+        {"Fewer inputs keep the wires", Test_fewer_inputs},
         {"Cable labels, colors and parts", Test_cables_and_parts},
         {"New modules and saving", Test_document},
         {"Dragging", Test_dragging},

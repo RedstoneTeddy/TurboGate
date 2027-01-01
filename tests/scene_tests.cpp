@@ -285,7 +285,30 @@ namespace {
         }
     }
 
-    // The sprites only have lines for 2 inputs
+    // View > Ticks Inside Buffers
+    void Test_delay_inside_buffers() {
+        Bench bench;
+        const ComponentId buffer = Add_component(bench.main, ComponentType::BUFFER, {0, 0}, dCircuit::GateSettings{1, 1, 4});
+        Add_component(bench.main, ComponentType::BUFFER, {10, 0}, dCircuit::GateSettings{1, 1, 1}, "Fast");
+
+        bench.Build();
+        Check("Normally the delay is above the buffer", Find_text("4 ticks") != nullptr && Find_text("4") == nullptr);
+
+        Get_drawn_texts().clear();
+        render::Build_scene(bench.project, bench.main, bench.font, render::SceneOptions{true});
+        const DrawnText* number = Find_text("4");
+        Check("Now only the number is there", number != nullptr && Find_text("4 ticks") == nullptr);
+        Check("It is inside of the buffer", number != nullptr && number->pos.x > 0.5f && number->pos.x < 3.0f && number->pos.y == 2.0f);
+        Check("A buffer with 1 tick shows nothing", Find_text("1") == nullptr && Find_text("Fast") != nullptr);
+
+        bench.main.components.at(buffer).rotation = Rotation::down;
+        Get_drawn_texts().clear();
+        render::Build_scene(bench.project, bench.main, bench.font, render::SceneOptions{true});
+        number = Find_text("4");
+        Check("It moves with the buffer, but stays upright", number != nullptr && number->rotation == Rotation::right && number->pos.x == 2.0f && number->pos.y > 0.5f && number->pos.y < 3.0f);
+    }
+
+    // The shape of a gate is drawn by a shader. The lines to its pins are normal lines.
     void Test_gate_inputs() {
         for (int input_count = 2; input_count <= 12; input_count++) {
             Bench bench;
@@ -293,6 +316,9 @@ namespace {
             const render::CanvasScene scene = bench.Build();
             std::set<float> pins;
             std::set<float> horizontal_lines;
+            int output_lines = 0;
+            float middle_end = 0.0f;
+            float other_end = 1000.0f; // The shortest of the others
             float back_top = 1000.0f;
             float back_bottom = -1000.0f;
             for (const dCircuit::PinInfo& pin : circuit::Get_pins(bench.project, bench.main.components.at(id))) {
@@ -301,18 +327,26 @@ namespace {
                 }
             }
             for (const render::LineInstance& line : scene.lines) {
-                if (line.start.y == line.end.y) {
-                    Check("The line starts at the pin", line.start.x == 0.0f && line.end.x >= 0.5f && horizontal_lines.insert(line.start.y).second);
-                    Check("Only the one in the middle is longer", (line.end.x > 0.5f) == (line.start.y == 2.0f
-                        || line.start.y == static_cast<float>(circuit::Get_size(bench.project, bench.main.components.at(id)).y) * 0.5f));
+                if (line.start.y == line.end.y && line.start.x > 0.0f) {
+                    Check("The output line goes to the output pin", line.start.y == 2.0f && line.end.x == 4.0f);
+                    output_lines++;
+                } else if (line.start.y == line.end.y) {
+                    Check("The line starts at the pin", line.end.x > 0.0f && line.end.x < 1.5f && horizontal_lines.insert(line.start.y).second);
+                    if (line.start.y == 2.0f) {
+                        middle_end = line.end.x;
+                    } else if (line.start.y > 0.0f && line.start.y < 4.0f) { // Pins next to the gate, not above or below it
+                        other_end = std::min(other_end, line.end.x);
+                    }
                 } else {
                     back_top = std::min({back_top, line.start.y, line.end.y});
                     back_bottom = std::max({back_bottom, line.start.y, line.end.y});
                 }
             }
             const std::string name = std::to_string(input_count) + " inputs";
-            Check(name + ": one line for each, or only the sprite", horizontal_lines == (input_count == 2 ? std::set<float>{} : pins));
-            Check(name + ": the back reaches all pins", input_count <= 3 ? scene.lines.size() == horizontal_lines.size() : back_top == *pins.begin() && back_bottom == *pins.rbegin());
+            Check(name + ": one line for each", horizontal_lines == pins);
+            Check_equal(name + ": one line to the output", output_lines, 1);
+            Check(name + ": the back of an OR is curved", input_count % 2 == 0 || middle_end > other_end);
+            Check(name + ": the back reaches all pins", input_count <= 3 ? scene.lines.size() == horizontal_lines.size() + 1 : back_top == *pins.begin() && back_bottom == *pins.rbegin());
         }
 
         // The bubble of a gate is its output pin
@@ -633,6 +667,7 @@ std::vector<Test> Get_scene_tests() {
         {"Drawing: wires", Test_wires},
         {"Drawing: rotated components", Test_rotations},
         {"Drawing: inputs of gates", Test_gate_inputs},
+        {"Drawing: the delay inside of buffers", Test_delay_inside_buffers},
         {"Drawing: labels and dots of cables", Test_cable_details},
         {"Drawing: free places for labels", Test_label_places},
         {"Drawing: the picture of a screen", Test_screen_picture},

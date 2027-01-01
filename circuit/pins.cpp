@@ -17,7 +17,7 @@ using dCircuit::PinInfo;
 
 // "Library-private" functions
 namespace {
-    const int GATE_SIZE = 4;         // Has to fit to the sprites: 32x32 pixels with 8 pixels per grid unit
+    const int GATE_SIZE = 4;         // Has to fit to the shapes in assets/shaders/gate_fragment.glsl
     const int CABLE_WIDTH = 2;       // SPLITTER, MERGER, CABLE_NODE and the Underground Cable
     const int SMALL_BLOCK_WIDTH = 4; // Switches, lamps, ports...
     const int BIG_BLOCK_WIDTH = 8;   // RAM, ROM and modules

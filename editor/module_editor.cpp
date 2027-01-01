@@ -252,8 +252,10 @@ namespace editor {
         const std::string old_label = old_component->second.label;
         const bool renames_cable = component.type == dCircuit::ComponentType::UNDERGROUND_IN && component.label != old_label
             && circuit::Find_underground_entrance(this->Get_module(), old_label) == &old_component->second;
+        const dCircuit::Component before = old_component->second;
         this->Edit([&](Module& module) {
             module.components.at(component.id) = component;
+            Keep_connected_inputs(this->project, module, before);
             Remove_lost_wires(this->project, module, component.id);
             if (renames_cable) { // The exits keep their entrance
                 for (auto& [id, exit] : module.components) {
@@ -284,7 +286,9 @@ namespace editor {
         }
         this->Edit([&](Module& module) {
             for (const dCircuit::Component& component : components) {
+                const dCircuit::Component before = module.components.at(component.id);
                 module.components.at(component.id) = component;
+                Keep_connected_inputs(this->project, module, before);
                 Remove_lost_wires(this->project, module, component.id);
             }
         });
@@ -314,7 +318,9 @@ namespace editor {
         this->Edit([&](Module& module) {
             for (const dCircuit::ComponentId id : ids) {
                 dCircuit::Component& component = module.components.at(id);
+                const dCircuit::Component before = component;
                 component = Convert_component(component, type);
+                Keep_connected_inputs(this->project, module, before);
                 Remove_lost_wires(this->project, module, id);
             }
         });

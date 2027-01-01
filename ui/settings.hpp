@@ -23,6 +23,7 @@ namespace ui {
         bool show_infos = true;
         int ui_scale = 100; // Percent, on top of the scale of the operating system
         bool show_minimap = true;
+        bool delay_inside_buffers = true; // See render::SceneOptions
         bool show_start_page = true; // When the program starts
         bool operator==(const Settings& other) const = default;
     };

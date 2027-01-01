@@ -8,7 +8,6 @@
 #include "image.hpp"
 #include "screen_texture.hpp"
 #include "shader.hpp"
-#include "sprites.hpp"
 
 namespace render {
 
@@ -59,9 +58,9 @@ namespace render {
         Shader grid_shader;
         Shader line_shader;
         Shader shape_shader;
-        Shader sprite_shader;
+        Shader sprite_shader; // For the screen
+        Shader gate_shader;
         Shader text_shader;
-        SpriteTexture sprite_texture;
         Font font;
         InstanceBuffer grid_quad; // Just one quad without any data
     };

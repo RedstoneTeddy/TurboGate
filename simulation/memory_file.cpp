@@ -160,6 +160,22 @@ namespace sim {
         return result;
     }
 
+    std::filesystem::path Get_memory_text_path(const std::filesystem::path& file_path) {
+        std::filesystem::path text_path = file_path;
+        text_path += ".txt";
+        return text_path;
+    }
+
+    bool Has_same_words(const std::string& text, const std::vector<std::uint64_t>& words, int address_bits, int data_bits) {
+        const MemoryText parsed = Parse_memory_text(text, address_bits, data_bits);
+        if (!parsed.error.empty()) {
+            return false;
+        }
+        const std::size_t count = Count_used_words(words);
+        const std::size_t parsed_count = Count_used_words(parsed.words);
+        return count == parsed_count && std::equal(words.begin(), words.begin() + static_cast<std::ptrdiff_t>(count), parsed.words.begin());
+    }
+
     std::size_t Count_used_words(const std::vector<std::uint64_t>& words) {
         std::size_t count = words.size();
         while (count > 0 && words[count - 1] == 0) {

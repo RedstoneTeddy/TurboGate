@@ -311,6 +311,7 @@ namespace ui {
         for (const auto& tab : this->tabs) {
             tab->Show_pressed_keys(this->keyboard.Get_pressed_keys());
             tab->Show_minimap(this->settings.show_minimap);
+            tab->Set_scene_options(render::SceneOptions{this->settings.delay_inside_buffers});
             if (!this->controls.Is_full_window()) {
                 tab->Draw(this->document, this->simulation, this->renderer, this->settings.show_grid, this->canvas_dock_id);
                 if (tab->Is_focused()) {
@@ -614,6 +615,8 @@ namespace ui {
             ImGui::Separator();
             ImGui::MenuItem("Grid", nullptr, &this->settings.show_grid);
             ImGui::MenuItem("Minimap", nullptr, &this->settings.show_minimap);
+            ImGui::MenuItem("Ticks Inside Buffers", nullptr, &this->settings.delay_inside_buffers);
+            ImGui::SetItemTooltip("A buffer with a longer delay shows its number of ticks inside of it, and not above it");
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Help")) {

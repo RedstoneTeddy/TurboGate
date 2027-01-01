@@ -38,6 +38,7 @@ namespace ui {
             settings.show_infos = json.value("show_infos", settings.show_infos);
             settings.ui_scale = std::clamp(json.value("ui_scale", settings.ui_scale), MIN_UI_SCALE, MAX_UI_SCALE);
             settings.show_minimap = json.value("show_minimap", settings.show_minimap);
+            settings.delay_inside_buffers = json.value("delay_inside_buffers", settings.delay_inside_buffers);
             settings.show_start_page = json.value("show_start_page", settings.show_start_page);
             return settings;
         } catch (const std::exception& e) {
@@ -59,6 +60,7 @@ namespace ui {
         json["show_infos"] = settings.show_infos;
         json["ui_scale"] = settings.ui_scale;
         json["show_minimap"] = settings.show_minimap;
+        json["delay_inside_buffers"] = settings.delay_inside_buffers;
         json["show_start_page"] = settings.show_start_page;
         try {
             util::Write_file(path, json.dump(4) + "\n");
@@ -81,6 +83,7 @@ namespace ui {
         ImGui::SetItemTooltip("Ctrl+Click to type a number");
         ImGui::Checkbox("Show the grid", &settings.show_grid);
         ImGui::Checkbox("Show a minimap in big modules", &settings.show_minimap);
+        ImGui::Checkbox("Show the delay of buffers inside of them", &settings.delay_inside_buffers);
         ImGui::SetItemTooltip("A small picture of the whole module in the corner. Click on it to go there");
         ImGui::SetNextItemWidth(number_width);
         const std::string scale_text = std::to_string(settings.ui_scale) + " %";
