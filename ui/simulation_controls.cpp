@@ -21,6 +21,8 @@ namespace {
     const double MIN_PROGRESS_SECONDS = 0.1; // Small circuits are ready before anybody could see the progress bar
     const std::vector<std::uint64_t> speeds = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 100000, 1000000, dSim::UNLIMITED_SPEED}; // Ticks per second
 
+    const std::uint64_t EASY_MAX_SPEED = 1000; // Ticks per second. Faster is too fast to watch, and the Easy Mode is for learning
+
     std::string Format_speed(std::uint64_t speed) {
         return speed == dSim::UNLIMITED_SPEED ? "Unlimited" : ui::Format_number(speed) + " ticks/s";
     }
@@ -164,6 +166,13 @@ namespace ui {
 
 
     // Drawing
+    void SimulationControls::Set_advanced_mode(bool is_on) {
+        this->is_advanced = is_on;
+        if (!is_on && this->simulation.Get_speed() > EASY_MAX_SPEED) {
+            this->simulation.Set_speed(EASY_MAX_SPEED);
+        }
+    }
+
     void SimulationControls::Draw_toolbar() {
         const RunState state = this->simulation.Get_state();
         const bool is_running = state == RunState::RUNNING;
@@ -192,13 +201,16 @@ namespace ui {
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
         if (ImGui::BeginCombo("##speed", Format_speed(this->simulation.Get_speed()).c_str(), ImGuiComboFlags_HeightLargest)) {
             for (const std::uint64_t speed : speeds) {
+                if (!this->is_advanced && speed > EASY_MAX_SPEED) {
+                    break; // The list is sorted
+                }
                 if (ImGui::Selectable(Format_speed(speed).c_str(), speed == this->simulation.Get_speed())) {
                     this->simulation.Set_speed(speed);
                 }
             }
             ImGui::EndCombo();
         }
-        ImGui::SetItemTooltip("Speed. Every gate needs 1 tick.");
+        ImGui::SetItemTooltip("%s", this->is_advanced ? "Speed. Every gate needs 1 tick." : "Speed. Every gate needs 1 tick.\nFaster speeds are in the Advanced Mode (File > Advanced Mode).");
         if (ImGui::Button(this->is_full_window ? "Back (Esc)" : "Full Window")) {
             this->Toggle_full_window();
         }

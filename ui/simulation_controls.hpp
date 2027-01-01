@@ -22,6 +22,7 @@ namespace ui {
         bool Update(bool has_open_tab); // Returns true if a start has just finished, no matter if it worked
         bool Handle_shortcuts(bool can_use_escape); // Returns true if one was pressed. Escape can belong to a keypad
         void Draw_toolbar();            // Into the menu bar
+        void Set_advanced_mode(bool is_on); // The Easy Mode is never faster than EASY_MAX_SPEED
         void Do_requested_action();
         void Draw_start_progress();
 
@@ -51,6 +52,7 @@ namespace ui {
 
         bool has_open_tab = false; // The full window mode has something to show
         bool is_full_window = false;
+        bool is_advanced = true;
         bool full_window_when_ready = false;
 
         render::Icon start_icon{"icons/start.png"};

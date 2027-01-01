@@ -9,6 +9,7 @@ namespace {
     struct Shortcut {
         const char* keys;
         const char* action;
+        bool is_advanced = false; // Only in the Advanced Mode
     };
 
     struct ShortcutGroup {
@@ -18,7 +19,7 @@ namespace {
 
     const std::vector<ShortcutGroup> shortcut_groups = {
         {"Placing", {
-            {"Space", "Type a name, Enter: it hangs on the mouse"},
+            {"Space", "Type a name, Enter: it hangs on the mouse", true},
             {"Drag or click in the library", "It hangs on the mouse"},
             {"Shift + Click", "Place it, and keep placing more"},
             {"R", "Rotate"},
@@ -26,10 +27,10 @@ namespace {
         }},
         {"Wires", {
             {"Drag from pin to pin, or click both", "New wire. Clicks in between add corners"},
-            {"Hold Ctrl at the end of a wire", "Connects the next pins too, in order. Or the same pin of all selected components, from top to bottom"},
+            {"Hold Ctrl at the end of a wire", "Connects the next pins too, in order. Or the same pin of all selected components, from top to bottom", true},
             {"Drag from a wire", "New wire with the same signal"},
             {"Drag a selected wire", "Moves this piece of it"},
-            {"Right click > Find a New Way", "Forgets the old corners and goes around things"},
+            {"Right click > Find a New Way", "Forgets the old corners and goes around things", true},
             {"Mouse on a wire or pin", "Shows the whole cable"},
         }},
         {"Editing", {
@@ -43,7 +44,7 @@ namespace {
             {"R, Del", "Rotate, delete"},
             {"Ctrl + G", "Make a module from the selection"},
             {"Ctrl + Shift + G", "Make a group around the selection"},
-            {"Right click > Change to", "Another type, for example AND to OR. The wires stay"},
+            {"Right click > Change to", "Another type, for example AND to OR. The wires stay", true},
             {"Double-click a comment", "Change its text"},
         }},
         {"Moving around", {
@@ -77,7 +78,7 @@ namespace {
         return ImGui::GetFontSize() * (KEYS_WIDTH + ACTION_WIDTH) + ImGui::GetStyle().CellPadding.x * 4.0f;
     }
 
-    void Draw_group(const ShortcutGroup& group) {
+    void Draw_group(const ShortcutGroup& group, bool is_advanced) {
         ImGui::SeparatorText(group.name);
         const float font_size = ImGui::GetFontSize();
         if (!ImGui::BeginTable(group.name, 2, ImGuiTableFlags_SizingFixedFit, ImVec2(Get_group_width(), 0.0f))) {
@@ -86,6 +87,9 @@ namespace {
         ImGui::TableSetupColumn("keys", ImGuiTableColumnFlags_WidthFixed, font_size * KEYS_WIDTH);
         ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthFixed, font_size * ACTION_WIDTH);
         for (const Shortcut& shortcut : group.shortcuts) {
+            if (shortcut.is_advanced && !is_advanced) {
+                continue;
+            }
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(shortcut.keys);
@@ -99,7 +103,7 @@ namespace {
 
 namespace ui {
 
-    void Draw_shortcuts_window(bool& is_open) {
+    void Draw_shortcuts_window(bool& is_open, bool is_advanced) {
         if (!is_open) {
             return;
         }
@@ -118,7 +122,7 @@ namespace ui {
                     if (i == half) {
                         ImGui::TableNextColumn();
                     }
-                    Draw_group(shortcut_groups[i]);
+                    Draw_group(shortcut_groups[i], is_advanced);
                 }
                 ImGui::EndTable();
             }

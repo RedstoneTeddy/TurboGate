@@ -42,7 +42,7 @@ namespace {
     // For example an AND becomes an OR, and keeps its wires
     void Draw_type_changes(editor::ModuleEditor& module_editor) {
         const std::vector<dCircuit::ComponentType> types = editor::Get_type_changes(module_editor.Get_module(), module_editor.Get_selection().components);
-        if (types.empty() || !ImGui::BeginMenu("Change to")) {
+        if (types.empty() || !module_editor.Is_advanced() || !ImGui::BeginMenu("Change to")) {
             return;
         }
         for (const dCircuit::ComponentType type : types) {
@@ -139,10 +139,12 @@ namespace ui {
             ImGui::CloseCurrentPopup();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem(wires.size() == 1 ? "Find a New Way" : "Find New Ways")) { // Forgets the old corners
-            module_editor.Find_new_ways();
+        if (module_editor.Is_advanced()) {
+            if (ImGui::MenuItem(wires.size() == 1 ? "Find a New Way" : "Find New Ways")) { // Forgets the old corners
+                module_editor.Find_new_ways();
+            }
+            ImGui::Separator();
         }
-        ImGui::Separator();
     }
 
     void ContextMenu::Use_new_label(editor::ModuleEditor& module_editor) {

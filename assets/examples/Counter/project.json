@@ -2,6 +2,7 @@
     "format_version": 1,
     "name": "Counter",
     "main_module": "273d25dd834d782b",
+    "advanced_mode": false,
     "module_files": [
         "Counter Bit.json",
         "Counter.json",

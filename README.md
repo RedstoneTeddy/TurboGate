@@ -13,6 +13,7 @@ You place gates, wires, memories and displays on a canvas, group them into reusa
 - **Modules:** build a part once and place it anywhere as a linked instance. Select some parts and press `Ctrl+G` to turn them into a module.
 - Wires find a free path on their own. Cables can have labels and colors. Hold `Ctrl` when you finish a wire to connect many pins at once, in order.
 - Sort your modules into folders in the library.
+- **Easy Mode** (the default for new projects) hides the advanced parts and tools, so a first circuit like a D-Latch is not buried in options. Switch it per project with File > Advanced Mode.
 - Groups and comments keep big circuits organized.
 - Undo and redo, copy and paste, search across the whole project (`Ctrl+F`), quick place (`Space`), back and forward, a minimap, and PNG export of a module.
 
@@ -77,9 +78,9 @@ Start `output/TurboGate.exe` (or `output/TurboGate`). Give it a project folder a
 
 | Input | Does |
 |---|---|
-| Drag from the library, or `Space` and type a name | Place a component or module |
+| Drag from the library, or `Space` and type a name (Advanced Mode) | Place a component or module |
 | Drag from pin to pin | New wire. Clicks in between add corners |
-| `Ctrl` at the end of a wire | Connect the next pins too, or the same pin of all selected components |
+| `Ctrl` at the end of a wire (Advanced Mode) | Connect the next pins too, or the same pin of all selected components |
 | `R`, `Del`, `Esc`, `F` | Rotate, delete, cancel, show everything |
 | `Ctrl` + `Z` `Y` `C` `X` `V` `D` `A` | Undo, redo, copy, cut, paste, duplicate, select all |
 | `Ctrl` + `G` / `Ctrl` + `Shift` + `G` | Make a module / a group from the selection |

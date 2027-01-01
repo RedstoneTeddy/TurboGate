@@ -420,7 +420,7 @@ namespace editor {
     }
 
     WirePlan ModuleEditor::Get_wire_plan() const {
-        if (this->mode != Mode::WIRE || !this->wire_end_pin) {
+        if (this->mode != Mode::WIRE || !this->wire_end_pin || !this->project.advanced_mode) {
             return {};
         }
         return Plan_many_wires(this->project, this->Get_module(), this->wire_draft.start, this->wire_end_pin->ref, this->selection.components);

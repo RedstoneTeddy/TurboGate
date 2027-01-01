@@ -37,10 +37,10 @@ namespace ui {
 
         // These return true if the user has finished changing something
         bool Draw_settings(const editor::Document& document);
-        bool Draw_parts(std::vector<int>& part_widths);
+        bool Draw_parts(std::vector<int>& part_widths, bool is_advanced);
         bool Draw_equal_parts_popup(std::vector<int>& part_widths);
         bool Draw_screen(dCircuit::ScreenSettings& screen) const;
-        static bool Draw_lamp(dCircuit::InteractionSettings& lamp);
+        static bool Draw_lamp(dCircuit::InteractionSettings& lamp, bool is_advanced);
         bool Draw_underground(editor::ModuleEditor& module_editor);
         bool Draw_keypad(dCircuit::KeypadSettings& keypad) const;
         bool Draw_key_codes(dCircuit::KeypadSettings& keypad) const;

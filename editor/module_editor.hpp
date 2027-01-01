@@ -30,9 +30,10 @@ namespace editor {
         void Mouse_move(const dEditor::Point& new_mouse);
         void Mouse_up(const dEditor::Point& new_mouse, bool keep);
         void Cancel(); // Stops what the mouse is doing, without changing the module
-        // While this is on (the Ctrl key), a new wire connects many pins at once, see many_wires.hpp
+        // While this is on (the Ctrl key), a new wire connects many pins at once, see many_wires.hpp. Only in the Advanced Mode
         void Set_many_wires(bool is_on) { this->many_wires = is_on; }
-        WirePlan Get_wire_plan() const; // What a click would connect now. Empty if the mouse is not on a pin
+        WirePlan Get_wire_plan() const; // What a click would connect now. Empty if the mouse is not on a pin, or in the Easy Mode
+        bool Is_advanced() const { return this->project.advanced_mode; }
 
         // Actions
         void Undo();

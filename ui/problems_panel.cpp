@@ -105,7 +105,8 @@ namespace ui {
                     const auto module = document.Get_project().modules.find(problem->module_id);
                     const bool has_module = module != document.Get_project().modules.end();
                     const std::string text = std::format("{}: {} (in {})###{}", level->name, problem->message, has_module ? module->second.name : "the project", i);
-                    if (const std::string fix = editor::Get_fix_name(problem->fix); !fix.empty() && has_module) {
+                    const bool hides_fix = problem->fix == dCircuit::QuickFix::ADD_NULL_OUTPUT && !document.Get_project().advanced_mode; // Null Outputs are advanced
+                    if (const std::string fix = editor::Get_fix_name(problem->fix); !fix.empty() && has_module && !hides_fix) {
                         ImGui::BeginDisabled(!can_edit);
                         if (ImGui::SmallButton(std::format("{}##fix{}", fix, i).c_str())) {
                             to_fix = *problem;

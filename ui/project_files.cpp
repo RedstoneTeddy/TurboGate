@@ -17,6 +17,7 @@ namespace {
     const char* const OPEN_TITLE = "Open Project";
     const char* const SAVE_TITLE = "Save Project As";
     const char* const UNSAVED_TITLE = "Unsaved Changes";
+    const char* const MODE_TITLE = "New Project";
     const std::size_t MAX_RECENT_PROJECTS = 8;
 
     std::filesystem::path Get_recent_projects_path() {
@@ -95,8 +96,8 @@ namespace ui {
         this->show_open_popup = true;
     }
 
-    void ProjectFiles::New_project() {
-        this->document.New_project();
+    void ProjectFiles::New_project(bool advanced_mode) {
+        this->document.New_project(advanced_mode);
         this->Finish_open();
     }
 
@@ -107,7 +108,7 @@ namespace ui {
     }
 
     void ProjectFiles::Ask_for_new_project() {
-        this->Ask_to_save([this] { this->New_project(); });
+        this->Ask_to_save([this] { this->show_mode_popup = true; }); // The popup creates it
     }
 
     void ProjectFiles::Ask_for_example(const std::filesystem::path& example_folder) {
@@ -311,6 +312,37 @@ namespace ui {
         this->Draw_open_popup();
         this->Draw_save_popup();
         this->Draw_unsaved_popup();
+        this->Draw_mode_popup();
+    }
+
+    void ProjectFiles::Draw_mode_popup() {
+        if (!Begin_popup(MODE_TITLE, this->show_mode_popup)) {
+            return;
+        }
+        ImGui::TextUnformatted("Do you want to enable the Advanced Mode for this project?");
+        ImGui::Spacing();
+        ImGui::TextDisabled("It shows more components and tools, for big projects like a whole computer:\n"
+                            "Underground Cables, RAM, ROM, Disks, Screens, Keypads, module tests, module folders and more.\n"
+                            "For a first circuit like a D-Latch, you do not need them.\n"
+                            "You can switch it at any time in the menu File > Advanced Mode.");
+        ImGui::Spacing();
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere(); // Enter takes "No"
+        }
+        if (ImGui::Button("No, keep it simple")) {
+            ImGui::CloseCurrentPopup();
+            this->New_project(false);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Yes, Advanced Mode")) {
+            ImGui::CloseCurrentPopup();
+            this->New_project(true);
+        }
+        ImGui::SameLine();
+        if (Cancel_button()) {
+            ImGui::CloseCurrentPopup(); // No new project
+        }
+        ImGui::EndPopup();
     }
 
     void ProjectFiles::Draw_open_popup() {

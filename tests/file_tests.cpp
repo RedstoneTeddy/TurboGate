@@ -264,6 +264,34 @@ namespace {
         Check("The project is changed", document.Is_modified() && document.Get_project().module_folders.size() == 1);
     }
 
+    // Easy Mode or Advanced Mode, for each project
+    void Test_project_mode() {
+        editor::Document document;
+        Check("A new project starts in the Easy Mode", !document.Get_project().advanced_mode && !document.Is_modified());
+        document.Set_advanced_mode(true);
+        Check("Switching is a change", document.Get_project().advanced_mode && document.Is_modified());
+        document.New_project(true);
+        Check("A new project can start advanced", document.Get_project().advanced_mode && !document.Is_modified());
+
+        const TemporaryFolder folder;
+        for (const bool mode : {false, true}) {
+            Project project = circuits::Create_counter_project().project;
+            project.advanced_mode = mode;
+            circuit::Save_project(project, folder.path);
+            Check("The mode is saved: " + std::to_string(mode), circuit::Load_project(folder.path).advanced_mode == mode);
+        }
+        // A project from before the modes had everything, so it stays like that
+        std::string text = util::Read_file(folder.path / "project.json");
+        const std::size_t start = text.find("    \"advanced_mode\"");
+        text.erase(start, text.find('\n', start) + 1 - start);
+        Write_file(folder.path / "project.json", text);
+        Check("An old project is advanced", !text.contains("advanced_mode") && circuit::Load_project(folder.path).advanced_mode);
+
+        Check("RAM is advanced", dCircuit::Is_advanced_type(ComponentType::RAM) && dCircuit::Is_advanced_type(ComponentType::UNDERGROUND_IN));
+        Check("Gates and switches are not", !dCircuit::Is_advanced_type(ComponentType::AND) && !dCircuit::Is_advanced_type(ComponentType::SWITCH)
+              && !dCircuit::Is_advanced_type(ComponentType::METER) && !dCircuit::Is_advanced_type(ComponentType::SPLITTER));
+    }
+
     // Every mistake in a file gives a message, and the message contains the name of the file
     void Test_broken_files() {
         const TemporaryFolder folder;
@@ -413,6 +441,7 @@ namespace {
             sim::Compiler compiler;
             Check(name + " can run", compiler.Compile(project, entry.path()));
             Check(name + " has no problems", compiler.Get_problems().empty());
+            Check(name + " is for beginners, so it uses the Easy Mode", !project.advanced_mode);
             editor::Document document;
             document.Open(entry.path());
             Check(name + " does not even have a tip", document.Get_problems().empty());
@@ -443,6 +472,7 @@ std::vector<Test> Get_file_tests() {
         {"Only upper and lower case of a name changes", Test_rename_letter_case},
         {"Broken files", Test_broken_files},
         {"Folders for the modules", Test_module_folders},
+        {"Easy Mode and Advanced Mode", Test_project_mode},
         {"Randomly damaged files", Test_damaged_files},
         {"Saving does not work", Test_failed_save},
         {"Example projects", Test_example}

@@ -25,7 +25,7 @@ namespace editor {
 
         // These throw std::runtime_error if something goes wrong. The old project stays open then.
         // An example is opened without a folder, so saving never changes the example itself.
-        void New_project();
+        void New_project(bool advanced_mode = false);
         void Open(const std::filesystem::path& project_folder, bool is_example = false);
         void Save();
         void Save_as(const std::filesystem::path& new_folder); // The project gets the name of the folder
@@ -48,6 +48,7 @@ namespace editor {
 
         // The folders in the library. This is an edit of the project, but it can not be undone.
         void Set_module_folders(const std::vector<dCircuit::ModuleFolder>& folders);
+        void Set_advanced_mode(bool is_on); // Also an edit of the project
 
         const dCircuit::Project& Get_project() const { return this->project; }
         const std::filesystem::path& Get_folder() const { return this->folder; } // Empty = was never saved

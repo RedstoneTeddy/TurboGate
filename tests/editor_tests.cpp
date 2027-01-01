@@ -367,9 +367,13 @@ namespace {
             });
         };
 
-        // Row to row: a splitter into a merger
+        // Row to row: a splitter into a merger. Only in the Advanced Mode
         const ComponentId splitter = place_cable(ComponentType::SPLITTER, {{1, 1, 1, 1}}, {0, 0});
         const ComponentId merger = place_cable(ComponentType::MERGER, {{1, 1, 1, 1}}, {20, 0});
+        ctrl_drag(Output_pin(splitter, 1), Input_pin(merger, 0));
+        Check_equal("The Easy Mode connects only one", editor.Get_module().wires.size(), 1);
+        editor.Undo();
+        document.Set_advanced_mode(true);
         ctrl_drag(Output_pin(splitter, 1), Input_pin(merger, 0));
         Check_equal("3 wires, from the second output on", editor.Get_module().wires.size(), 3);
         Check("In order", has_wire(Output_pin(splitter, 1), Input_pin(merger, 0)) && has_wire(Output_pin(splitter, 3), Input_pin(merger, 2)));

@@ -18,7 +18,7 @@ namespace circuit {
     //   6: screens
     //   7: keypads
     //   8: tests can wait a number of ticks, constants can start at 0
-    //   9: disks, cable nodes, null outputs, underground cables, module folders
+    //   9: disks, cable nodes, null outputs, underground cables, module folders, easy and advanced mode
     inline constexpr int FORMAT_VERSION = 9;
 
     // Throws std::runtime_error if this program does not know the format of the file. Returns the version

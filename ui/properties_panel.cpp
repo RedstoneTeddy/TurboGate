@@ -186,6 +186,7 @@ namespace ui {
 
     bool PropertiesPanel::Draw_settings(const editor::Document& document) {
         bool has_changed = false;
+        const bool is_advanced = document.Get_project().advanced_mode; // The Easy Mode hides some options, unless they are already on
         if (auto* gate = std::get_if<dCircuit::GateSettings>(&this->component.settings)) {
             has_changed |= Number_row("Bit width", gate->bit_width);
             if (this->component.type != ComponentType::NOT && this->component.type != ComponentType::BUFFER) {
@@ -196,17 +197,19 @@ namespace ui {
                 ImGui::SetItemTooltip("How many ticks the signal needs.\n10 = the same as 10 normal buffers in a row.");
             }
         } else if (auto* cable = std::get_if<dCircuit::CableSettings>(&this->component.settings)) {
-            has_changed |= this->Draw_parts(cable->part_widths);
+            has_changed |= this->Draw_parts(cable->part_widths, is_advanced);
         } else if (auto* constant = std::get_if<dCircuit::ConstantSettings>(&this->component.settings)) {
             has_changed |= Number_row("Bit width", constant->bit_width);
             has_changed |= Number_row("Value", constant->value);
             if (!ImGui::IsItemActive()) { // While typing it would cover the error message
                 ImGui::SetItemTooltip("You can also type it as 0xABC or 0b101");
             }
-            Text_row("Hex", std::format("0x{:X}", constant->value));
-            Begin_row("Shows");
-            has_changed |= ImGui::Checkbox("Hex", &constant->is_hex);
-            ImGui::SetItemTooltip("Shows the value as 0x..., with one digit per 4 bits");
+            if (is_advanced || constant->is_hex) {
+                Text_row("Hex", std::format("0x{:X}", constant->value));
+                Begin_row("Shows");
+                has_changed |= ImGui::Checkbox("Hex", &constant->is_hex);
+                ImGui::SetItemTooltip("Shows the value as 0x..., with one digit per 4 bits");
+            }
             Begin_row("Start");
             has_changed |= ImGui::Checkbox("Start at 0", &constant->starts_at_zero);
             ImGui::SetItemTooltip("Off: the value was always there, so the circuit starts in a state that fits it.\n"
@@ -219,7 +222,7 @@ namespace ui {
             has_changed |= this->Draw_memory(*memory, document.Get_folder());
         } else if (auto* interaction = std::get_if<dCircuit::InteractionSettings>(&this->component.settings)) {
             if (this->component.type == ComponentType::LAMP) {
-                has_changed |= Draw_lamp(*interaction);
+                has_changed |= Draw_lamp(*interaction, is_advanced);
             }
             if (this->component.type == ComponentType::UNDERGROUND_OUT) { // Always the same as the entrance
                 Text_row("Bit width", std::to_string(interaction->bit_width));
@@ -230,7 +233,7 @@ namespace ui {
                     ImGui::SetItemTooltip("1 = a normal switch, on or off.\nMore = a number for a wide cable. Click on it in the simulation to type the number.");
                 }
             }
-            if (this->component.type == ComponentType::NUMBER_DISPLAY) {
+            if (this->component.type == ComponentType::NUMBER_DISPLAY && (is_advanced || interaction->is_hex)) {
                 Begin_row("Shows");
                 has_changed |= ImGui::Checkbox("Hex", &interaction->is_hex);
                 ImGui::SetItemTooltip("Shows the value as 0x..., with one digit per 4 bits");
@@ -301,8 +304,12 @@ namespace ui {
     }
 
     // LAMP: on or off, or a color. And maybe a breakpoint
-    bool PropertiesPanel::Draw_lamp(dCircuit::InteractionSettings& lamp) {
+    // The Easy Mode only shows the color and the breakpoint if they are already on
+    bool PropertiesPanel::Draw_lamp(dCircuit::InteractionSettings& lamp, bool is_advanced) {
         bool has_changed = false;
+        if (!is_advanced && !lamp.is_color && !lamp.pauses) {
+            return false;
+        }
         Begin_row("Shows");
         const std::array<const char*, 2> kinds = {"On or off", "Color 0xRGB"};
         if (ImGui::BeginCombo("##kind", kinds[lamp.is_color ? 1 : 0])) {
@@ -324,7 +331,7 @@ namespace ui {
     }
 
     // SPLITTER and MERGER: one row for every part, to change its width or to remove it
-    bool PropertiesPanel::Draw_parts(std::vector<int>& part_widths) {
+    bool PropertiesPanel::Draw_parts(std::vector<int>& part_widths, bool is_advanced) {
         bool has_changed = false;
         const float remove_width = ImGui::GetFrameHeight();
         const int total_width = std::accumulate(part_widths.begin(), part_widths.end(), 0);
@@ -357,13 +364,15 @@ namespace ui {
             has_changed = true;
         }
         ImGui::EndDisabled();
-        Begin_row("");
-        if (ImGui::Button("Equal Pins...")) {
-            this->new_part_count = static_cast<int>(part_widths.size());
-            this->new_part_width = part_widths.empty() ? 1 : std::max(part_widths.front(), 1);
-            ImGui::OpenPopup(EQUAL_PARTS_POPUP);
+        if (is_advanced) {
+            Begin_row("");
+            if (ImGui::Button("Equal Pins...")) {
+                this->new_part_count = static_cast<int>(part_widths.size());
+                this->new_part_width = part_widths.empty() ? 1 : std::max(part_widths.front(), 1);
+                ImGui::OpenPopup(EQUAL_PARTS_POPUP);
+            }
+            ImGui::SetItemTooltip("For example 8 pins with 1 bit each");
         }
-        ImGui::SetItemTooltip("For example 8 pins with 1 bit each");
         has_changed |= this->Draw_equal_parts_popup(part_widths);
         return has_changed;
     }

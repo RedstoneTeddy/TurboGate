@@ -128,6 +128,7 @@ namespace ui {
             this->window.Set_vsync(this->settings.vsync);
         }
         this->document.Update();
+        this->controls.Set_advanced_mode(this->document.Get_project().advanced_mode);
         if (this->controls.Update(this->Get_current_tab() != nullptr)) {
             this->problems.Refresh();
         }
@@ -153,7 +154,7 @@ namespace ui {
         this->controls.Do_requested_action();
         this->controls.Draw_start_progress();
         this->Draw_settings_window();
-        Draw_shortcuts_window(this->show_shortcuts);
+        Draw_shortcuts_window(this->show_shortcuts, this->document.Get_project().advanced_mode);
 
         const std::string marker = this->document.Is_modified() ? "* " : "";
         this->window.Set_title(marker + this->document.Get_project().name + " - TurboGate");
@@ -193,8 +194,10 @@ namespace ui {
             this->Show_problem(*clicked_problem);
         }
         ImGui::SetNextWindowDockID(this->problems.Get_dock_id(), ImGuiCond_FirstUseEver); // For users with a layout from before there were tests
-        if (const dCircuit::ModuleId module_id = this->tests.Draw(TESTS_TITLE, this->document, this->current_module, can_edit); module_id != 0) {
-            this->Open_module(module_id);
+        if (this->document.Get_project().advanced_mode) { // The tests of modules are not for beginners
+            if (const dCircuit::ModuleId module_id = this->tests.Draw(TESTS_TITLE, this->document, this->current_module, can_edit); module_id != 0) {
+                this->Open_module(module_id);
+            }
         }
         ImGui::SetNextWindowDockID(this->problems.Get_dock_id(), ImGuiCond_FirstUseEver);
         this->meters.Draw(METERS_TITLE, this->simulation);
@@ -480,6 +483,10 @@ namespace ui {
         if (!this->simulation.Can_edit()) {
             return; // Everything below changes the circuit
         }
+        const bool presses_ctrl = ImGui::IsKeyPressed(ImGuiKey_LeftCtrl, false) || ImGui::IsKeyPressed(ImGuiKey_RightCtrl, false);
+        if (presses_ctrl && module_editor->Get_mode() == Mode::WIRE && !module_editor->Is_advanced()) { // Maybe the user knows it from another project
+            this->message.Show("Many wires at once (Ctrl) is part of the Advanced Mode: File > Advanced Mode", false);
+        }
         if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
             module_editor->Undo();
         } else if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_Y) || is_pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) {
@@ -511,7 +518,11 @@ namespace ui {
         } else if (is_pressed(ImGuiKey_DownArrow)) {
             module_editor->Move_selected({0, 1});
         } else if (is_pressed(ImGuiKey_Space) && module_editor->Get_mode() == Mode::IDLE && (tab->Is_hovered() || tab->Is_focused())) {
-            this->quick_place.Open();
+            if (module_editor->Is_advanced()) {
+                this->quick_place.Open();
+            } else {
+                this->message.Show("Quick place (Space) is part of the Advanced Mode: File > Advanced Mode", false);
+            }
         } else if (is_pressed(ImGuiKey_Escape)) {
             if (module_editor->Get_mode() == Mode::IDLE) {
                 module_editor->Select({});
@@ -595,7 +606,7 @@ namespace ui {
         if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) {
             this->project_files.Choose_save_folder();
         }
-        if (ImGui::BeginMenu("Save Picture", this->Get_current_tab() != nullptr)) {
+        if (this->document.Get_project().advanced_mode && ImGui::BeginMenu("Save Picture", this->Get_current_tab() != nullptr)) {
             if (ImGui::MenuItem("Whole Module...")) {
                 this->Save_picture(true);
             }
@@ -607,6 +618,15 @@ namespace ui {
             ImGui::EndMenu();
         }
         ImGui::Separator();
+        const bool is_advanced = this->document.Get_project().advanced_mode;
+        if (ImGui::MenuItem("Advanced Mode", nullptr, is_advanced)) {
+            this->document.Set_advanced_mode(!is_advanced);
+        }
+        ImGui::SetItemTooltip("Only for this project.\n"
+                              "Off: the editor only offers the basic components and tools, so beginners are not confused.\n"
+                              "On: also Underground Cables, Cable Nodes, RAM, ROM, Disks, Screens, Keypads, Null Outputs,\n"
+                              "module tests, module folders, quick place (Space), many wires at once (Ctrl) and more.\n"
+                              "Components that are already there always stay and keep working.");
         if (ImGui::MenuItem("Settings...", "Ctrl+,")) {
             this->show_settings = true;
         }

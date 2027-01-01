@@ -126,7 +126,9 @@ namespace ui {
 
         for (const LibraryGroup& group : library_groups) {
             std::vector<ComponentType> types = group.types;
-            std::erase_if(types, [&state](ComponentType type) { return !util::Contains_ignoring_case(Get_type_name(type), state.search); });
+            std::erase_if(types, [&](ComponentType type) {
+                return !util::Contains_ignoring_case(Get_type_name(type), state.search) || (!project.advanced_mode && dCircuit::Is_advanced_type(type));
+            });
             if (types.empty()) {
                 continue;
             }
@@ -153,7 +155,8 @@ namespace ui {
         std::vector<const dCircuit::Module*> modules = Get_sorted_modules(project);
         std::erase_if(modules, [&state](const dCircuit::Module* other_module) { return !util::Contains_ignoring_case(other_module->name, state.search); });
         has_results = has_results || !modules.empty();
-        const std::vector<dCircuit::ModuleFolder> folders = circuit::Clean_folders(project);
+        // Easy Mode shows all modules in one list. The folders stay in the project for the Advanced Mode.
+        const std::vector<dCircuit::ModuleFolder> folders = project.advanced_mode ? circuit::Clean_folders(project) : std::vector<dCircuit::ModuleFolder>{};
         const auto change_folders = [&](const auto& change) { // On a copy, the document takes it at the end of the frame
             std::vector<dCircuit::ModuleFolder> new_folders = folders;
             change(new_folders);
@@ -185,7 +188,7 @@ namespace ui {
                 }
                 const bool is_main = other_module->id == project.main_module;
                 const auto folder = circuit::Find_folder(folders, other_module->id);
-                if (!is_main && ImGui::BeginMenu("Move to folder")) {
+                if (!is_main && project.advanced_mode && ImGui::BeginMenu("Move to folder")) {
                     for (std::size_t i = 0; i < folders.size(); i++) {
                         if (ImGui::MenuItem(std::format("{}###folder{}", folders[i].name, i).c_str(), nullptr, folder == i)) {
                             change_folders([&](auto& new_folders) { circuit::Move_to_folder(new_folders, other_module->id, i); });
@@ -281,17 +284,23 @@ namespace ui {
                 }
                 ImGui::EndDisabled();
                 ImGui::SameLine();
-                if (ImGui::Button("New Folder")) {
+                if (project.advanced_mode && ImGui::Button("New Folder")) {
                     const std::string folder_name = Get_new_folder_name(folders);
                     change_folders([&folder_name](auto& new_folders) { new_folders.push_back(dCircuit::ModuleFolder{folder_name, {}}); });
                     start_renaming(folders.size(), folder_name);
                 }
-                ImGui::SetItemTooltip("To sort your modules. Right click on a module to move it into a folder.");
+                if (project.advanced_mode) {
+                    ImGui::SetItemTooltip("To sort your modules. Right click on a module to move it into a folder.");
+                }
             }
         }
         Draw_rename_popup(state, folders, action);
         if (!has_results) {
             ImGui::TextDisabled("Nothing found");
+        }
+        if (!project.advanced_mode) { // So the user knows where the rest is
+            ImGui::Spacing();
+            ImGui::TextDisabled("More components: File > Advanced Mode");
         }
         ImGui::End();
         return action;

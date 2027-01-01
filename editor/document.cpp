@@ -66,9 +66,10 @@ namespace editor {
         this->New_project();
     }
 
-    void Document::New_project() {
+    void Document::New_project(bool advanced_mode) {
         dCircuit::Project new_project;
         new_project.name = "New Project";
+        new_project.advanced_mode = advanced_mode;
         new_project.main_module = circuit::Add_module(new_project, "Main").id;
         this->Replace_project(std::move(new_project), {});
     }
@@ -296,6 +297,14 @@ namespace editor {
         this->own_edits++;
         this->revision++;
         return id;
+    }
+
+    void Document::Set_advanced_mode(bool is_on) {
+        if (this->project.advanced_mode != is_on) {
+            this->project.advanced_mode = is_on;
+            this->own_edits++;
+            this->revision++;
+        }
     }
 
     void Document::Set_module_folders(const std::vector<dCircuit::ModuleFolder>& folders) {

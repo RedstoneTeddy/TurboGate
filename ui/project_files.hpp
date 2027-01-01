@@ -51,7 +51,7 @@ namespace ui {
 
     private:
         void Ask_to_save(const std::function<void()>& next_action); // Does the action now, or after the user has decided
-        void New_project();
+        void New_project(bool advanced_mode);
         void Choose_project();
         void Finish_open();
         void Save();        // Asks for a folder if there is none
@@ -62,6 +62,7 @@ namespace ui {
         void Draw_open_popup();
         void Draw_save_popup();
         void Draw_unsaved_popup();
+        void Draw_mode_popup(); // For a new project: Easy or Advanced Mode?
         void Show_error(const std::string& text, const std::filesystem::path& path); // For the next popup
         void Forget_path(); // What was typed in the last popup, and its error
 
@@ -79,6 +80,7 @@ namespace ui {
         bool show_open_popup = false;
         bool show_save_popup = false;
         bool show_unsaved_popup = false;
+        bool show_mode_popup = false;
         std::string path_text; // What the user typed in a popup
         std::string path_error;
     };

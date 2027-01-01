@@ -132,6 +132,7 @@ namespace circuit {
         project_json["format_version"] = FORMAT_VERSION;
         project_json["name"] = project.name;
         project_json["main_module"] = Module_id_to_text(project.main_module);
+        project_json["advanced_mode"] = project.advanced_mode;
         project_json["module_files"] = Json::array();
         for (const auto& [file_name, text] : module_files) {
             project_json["module_files"].push_back(file_name);
@@ -168,6 +169,7 @@ namespace circuit {
             dCircuit::Project project;
             json.at("name").get_to(project.name);
             project.main_module = Text_to_module_id(json.at("main_module").get<std::string>());
+            project.advanced_mode = json.value("advanced_mode", true); // Older projects were made with everything
 
             for (const std::string file_name : json.at("module_files")) {
                 Check_file_name(file_name);

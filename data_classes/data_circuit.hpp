@@ -273,6 +273,24 @@ namespace dCircuit {
         return type == ComponentType::UNDERGROUND_IN || type == ComponentType::UNDERGROUND_OUT;
     }
 
+    // Easy Mode does not offer these. Components that are already there still work and can be edited.
+    inline bool Is_advanced_type(ComponentType type) {
+        switch (type) {
+            case ComponentType::CABLE_NODE:
+            case ComponentType::UNDERGROUND_IN:
+            case ComponentType::UNDERGROUND_OUT:
+            case ComponentType::RAM:
+            case ComponentType::ROM:
+            case ComponentType::DISK:
+            case ComponentType::KEYPAD:
+            case ComponentType::NULL_OUTPUT:
+            case ComponentType::SCREEN:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     inline bool Is_memory(ComponentType type) {
         return type == ComponentType::RAM || type == ComponentType::ROM || type == ComponentType::DISK;
     }
@@ -358,6 +376,7 @@ namespace dCircuit {
         std::unordered_map<ModuleId, Module> modules;
         ModuleId main_module = 0;
         std::vector<ModuleFolder> module_folders; // Modules that are in none of them are shown without a folder
+        bool advanced_mode = false; // Easy Mode hides some components and tools in the editor, see Is_advanced_type. Projects from before version 9 are advanced.
         bool operator==(const Project& other) const = default;
     };
 
