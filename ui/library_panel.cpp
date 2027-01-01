@@ -38,6 +38,107 @@ namespace {
         {"Organization", {ComponentType::GROUP, ComponentType::COMMENT}}
     };
 
+    // One or two sentences for the tooltip in the library
+    std::string Get_type_explanation(ComponentType type) {
+        switch (type) { // Without a default case, so the compiler warns if a type is missing
+            case ComponentType::AND: return "1 only if all inputs are 1.";
+            case ComponentType::OR: return "1 if at least one input is 1.";
+            case ComponentType::XOR: return "1 if an odd number of inputs is 1. With 2 inputs: 1 if they are different.";
+            case ComponentType::NAND: return "The opposite of AND: 0 only if all inputs are 1.";
+            case ComponentType::NOR: return "The opposite of OR: 1 only if all inputs are 0.";
+            case ComponentType::XNOR: return "The opposite of XOR. With 2 inputs: 1 if they are the same.";
+            case ComponentType::NOT: return "Turns 1 into 0, and 0 into 1.";
+            case ComponentType::BUFFER: return "The output is the same as the input, but later: after 1 tick, or as many as you set. Good for delays.";
+            case ComponentType::SPLITTER: return "Splits a wide cable into smaller ones, for example 8 bits into two cables with 4 bits. The lowest bits come first.";
+            case ComponentType::MERGER: return "The opposite of a Splitter: puts several cables together into one wide cable.";
+            case ComponentType::CABLE_NODE: return "One cable in, as many out as you want. Only to keep the wires tidy, the simulation does not see it.";
+            case ComponentType::UNDERGROUND_IN: return "The cable goes under the ground here, and comes out at every Underground Exit with the same name in this module.";
+            case ComponentType::UNDERGROUND_OUT: return "Where an Underground Cable comes out again. Choose the name of its entrance.";
+            case ComponentType::CONSTANT: return "Always the same value, for example 1, or 42 on an 8-bit cable.";
+            case ComponentType::CLOCK:
+                return std::format("Turns on and off by itself, every {} ticks. You can change how fast.", dCircuit::ClockSettings{}.half_period);
+            case ComponentType::RAM: return "Memory that the circuit can read and write. The address chooses the word.";
+            case ComponentType::ROM: return "Memory that the circuit can only read. Its content comes from a file, or from the Memory Editor.";
+            case ComponentType::DISK: return "Like a RAM, but every access takes some ticks, and the content stays in its file.";
+            case ComponentType::SWITCH: return "Click on it in the simulation to turn it on or off. A wide switch holds a number that you type.";
+            case ComponentType::BUTTON: return "On only while you hold the mouse button down on it.";
+            case ComponentType::KEYPAD: return "Many keys. A click, or the real keyboard, puts the code of the key into a buffer that the circuit reads.";
+            case ComponentType::LAMP: return "Lights up when its input is not 0.";
+            case ComponentType::NUMBER_DISPLAY: return "Shows the number at its input.";
+            case ComponentType::METER: return "Records its input over time. Look at it in the Signal Meters panel, like a waveform viewer.";
+            case ComponentType::NULL_OUTPUT: return "Does nothing with its input. Connect outputs that you do not need, so they give no hint.";
+            case ComponentType::SCREEN: return "Many pixels. Each one keeps its color until it gets a new one.";
+            case ComponentType::MODULE_INPUT: return "A pin on the left side of this module, where a signal comes in.";
+            case ComponentType::MODULE_OUTPUT: return "A pin on the right side of this module, where a signal goes out.";
+            case ComponentType::MODULE: return "An instance of another module.";
+            case ComponentType::GROUP: return "A colored rectangle with a name, to keep a big circuit organized. Moving it moves everything inside.";
+            case ComponentType::COMMENT: return "A box with text, for notes.";
+            case ComponentType::COUNT: break;
+        }
+        return "";
+    }
+
+    // Which output a gate with these inputs has, for the truth table
+    int Get_gate_output(ComponentType type, int a, int b) {
+        switch (type) {
+            case ComponentType::AND: return a & b;
+            case ComponentType::OR: return a | b;
+            case ComponentType::XOR: return a ^ b;
+            case ComponentType::NAND: return 1 - (a & b);
+            case ComponentType::NOR: return 1 - (a | b);
+            case ComponentType::XNOR: return 1 - (a ^ b);
+            case ComponentType::NOT: return 1 - a;
+            default: return a;
+        }
+    }
+
+    void Draw_truth_table(ComponentType type) {
+        const bool has_two_inputs = type != ComponentType::NOT;
+        const ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX;
+        if (!ImGui::BeginTable("truth_table", has_two_inputs ? 3 : 2, flags)) {
+            return;
+        }
+        ImGui::TableSetupColumn("A");
+        if (has_two_inputs) {
+            ImGui::TableSetupColumn("B");
+        }
+        ImGui::TableSetupColumn("Out");
+        ImGui::TableHeadersRow();
+        for (int row = 0; row < (has_two_inputs ? 4 : 2); row++) {
+            const int a = has_two_inputs ? row / 2 : row;
+            const int b = row % 2;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::Text("%d", a);
+            if (has_two_inputs) {
+                ImGui::TableNextColumn();
+                ImGui::Text("%d", b);
+            }
+            ImGui::TableNextColumn();
+            ImGui::Text("%d", Get_gate_output(type, a, b));
+        }
+        ImGui::EndTable();
+    }
+
+    void Draw_type_tooltip(ComponentType type, bool can_place) {
+        if (!ImGui::BeginItemTooltip()) {
+            return;
+        }
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 22.0f);
+        ImGui::TextUnformatted(Get_type_explanation(type).c_str());
+        ImGui::PopTextWrapPos();
+        if (type <= ComponentType::NOT) { // The gates, but not the Buffer
+            Draw_truth_table(type);
+            if (type != ComponentType::NOT) {
+                ImGui::TextDisabled("More inputs and wider cables: in the properties");
+            }
+        }
+        if (can_place) {
+            ImGui::TextDisabled("Drag it to the canvas, or click and then click on the canvas");
+        }
+        ImGui::EndTooltip();
+    }
+
     // By name, but the main module is always the first one
     std::vector<const dCircuit::Module*> Get_sorted_modules(const dCircuit::Project& project) {
         std::vector<const dCircuit::Module*> modules = circuit::Sort_by_name(project.modules);
@@ -144,6 +245,7 @@ namespace ui {
             ImGui::BeginDisabled(!can_place);
             for (const ComponentType type : types) {
                 ImGui::Selectable(std::format("  {}", Get_type_name(type)).c_str());
+                Draw_type_tooltip(type, can_place);
                 // Already when the button goes down, so it can be dragged to the canvas
                 if (can_place && (ImGui::IsItemActivated() || std::exchange(wants_first, false))) {
                     action.new_component = editor::Create_fragment(module->second, type);

@@ -1,6 +1,7 @@
 #include "context_menu.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <unordered_set>
 #include <vector>
 
@@ -65,6 +66,19 @@ namespace {
             module_editor.Rotate(true);
         }
         Draw_type_changes(module_editor);
+        if (module_editor.Is_advanced() && module_editor.Get_selection().components.size() >= 2 && ImGui::BeginMenu("Line Up")) {
+            for (int i = 0; i < std::to_underlying(editor::Arrangement::COUNT); i++) {
+                const auto arrangement = static_cast<editor::Arrangement>(i);
+                if (i == std::to_underlying(editor::Arrangement::TOP) || i == std::to_underlying(editor::Arrangement::SPREAD_ACROSS)) {
+                    ImGui::Separator();
+                }
+                const bool is_possible = static_cast<int>(module_editor.Get_selection().components.size()) >= editor::Get_minimum_count(arrangement);
+                if (ImGui::MenuItem(editor::Get_arrangement_name(arrangement), nullptr, false, is_possible)) {
+                    module_editor.Arrange(arrangement);
+                }
+            }
+            ImGui::EndMenu();
+        }
         if (ImGui::MenuItem("Duplicate", "Ctrl+D")) {
             module_editor.Start_floating(module_editor.Copy_selected());
         }

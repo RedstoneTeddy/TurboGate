@@ -66,6 +66,23 @@ namespace ui {
         return has_changed;
     }
 
+    bool Shared_number_row(const char* name, std::optional<std::uint64_t>& value) {
+        Begin_row(name);
+        ImGui::PushID(name);
+        ImGui::BeginGroup();
+        std::string text = value ? std::to_string(*value) : std::string(); // While the user is typing, ImGui remembers the text itself
+        std::string error;
+        if (Input_text_with_hint("##value", "different", text, ImGuiInputTextFlags_AutoSelectAll)) {
+            const std::optional<std::uint64_t> typed = Text_to_value(text, 64, error);
+            value = typed ? typed : value;
+        }
+        const bool has_changed = ImGui::IsItemDeactivatedAfterEdit() && value.has_value();
+        Error_text(error);
+        ImGui::EndGroup();
+        ImGui::PopID();
+        return has_changed;
+    }
+
     bool Input_row(const char* name, std::string& value) {
         Begin_row(name);
         Input_text((std::string("##") + name).c_str(), value);

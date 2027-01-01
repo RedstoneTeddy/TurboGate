@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../editor/document.hpp"
+#include "../editor/shared_settings.hpp"
 #include "port_list.hpp"
 
 namespace ui {
@@ -34,6 +35,8 @@ namespace ui {
         void Draw_component_rows(const editor::Document& document, editor::ModuleEditor& module_editor);
         void Draw_comment(editor::ModuleEditor& module_editor);
         void Draw_cables(const dCircuit::Project& project, editor::ModuleEditor& module_editor);
+        void Draw_many(const dCircuit::Project& project, editor::ModuleEditor& module_editor); // Several components are selected
+        static void Draw_arrange_buttons(editor::ModuleEditor& module_editor);
 
         // These return true if the user has finished changing something
         bool Draw_settings(const editor::Document& document);
@@ -53,6 +56,12 @@ namespace ui {
         std::string module_name;
         std::string cable_label;
         PortList ports;
+        struct SharedValue { // Of many selected components. Nothing = they have different values
+            editor::SharedSetting setting;
+            std::optional<std::uint64_t> value;
+        };
+        std::vector<SharedValue> shared_values;
+        std::string selected_types; // "5 AND, 3 OR"
 
         std::optional<std::size_t> removed_part; // Of a Splitter or Merger
         int new_part_count = 8;                  // In the popup to create many parts at once

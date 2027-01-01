@@ -34,6 +34,7 @@ namespace ui {
         void Fit_to_view() { this->keep_fitted = true; }                  // Show the whole circuit
         void Focus() { this->focus_next_frame = true; }                   // Bring this tab to the front
         void Show_selection() { this->show_selection_next_frame = true; } // Move the camera to what is selected
+        void Fit_selection() { this->fit_selection_next_frame = true; }   // Zoom so the selection fills the view (Shift+F)
 
         dCircuit::ModuleId Get_module_id() const { return this->module_id; }
         dCircuit::ModuleId Get_double_clicked_module() const { return this->double_clicked_module; } // 0 = nothing
@@ -113,5 +114,6 @@ namespace ui {
         bool keep_fitted = true;    // Until the user moves, zooms or edits. So it also fits after changing the size of the window.
         bool focus_next_frame = true;
         bool show_selection_next_frame = false;
+        bool fit_selection_next_frame = false;
     };
 }

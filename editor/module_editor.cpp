@@ -266,6 +266,44 @@ namespace editor {
         return true;
     }
 
+    bool ModuleEditor::Change_components(const std::vector<dCircuit::Component>& components) {
+        this->Cancel();
+        for (const dCircuit::Component& component : components) {
+            const auto old_component = this->Get_module().components.find(component.id);
+            if (old_component == this->Get_module().components.end() || old_component->second.type != component.type) {
+                return false;
+            }
+            if (const std::string problem = circuit::Check_settings(component); !problem.empty()) {
+                this->message = problem;
+                return false;
+            }
+        }
+        this->message.clear();
+        if (components.empty()) {
+            return true;
+        }
+        this->Edit([&](Module& module) {
+            for (const dCircuit::Component& component : components) {
+                module.components.at(component.id) = component;
+                Remove_lost_wires(this->project, module, component.id);
+            }
+        });
+        return true;
+    }
+
+    void ModuleEditor::Arrange(Arrangement arrangement) {
+        this->Cancel();
+        const std::unordered_map<dCircuit::ComponentId, GridPos> offsets = Plan_arrangement(this->Get_geometry(), this->selection.components, arrangement);
+        if (offsets.empty()) {
+            return; // Everything is already in place
+        }
+        this->Edit([&](Module& module) {
+            for (const auto& [id, offset] : offsets) { // One after the other, so the wires between them are adjusted each time
+                Move_components(this->project, module, {id}, offset);
+            }
+        });
+    }
+
     void ModuleEditor::Change_type(dCircuit::ComponentType type) {
         this->Cancel();
         const std::vector<dCircuit::ComponentType> types = Get_type_changes(this->Get_module(), this->selection.components);

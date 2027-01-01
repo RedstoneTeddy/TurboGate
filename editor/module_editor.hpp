@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../data_classes/data_editor.hpp"
+#include "arrange.hpp"
 #include "geometry.hpp"
 #include "many_wires.hpp"
 #include "module_extraction.hpp"
@@ -51,6 +52,8 @@ namespace editor {
         void Start_floating(const dEditor::Fragment& fragment); // Hangs it on the mouse. The next click places it.
         void Place_floating(bool keep);
         bool Change_component(dCircuit::Component component); // Same id, new settings. Returns false if they are not allowed.
+        bool Change_components(const std::vector<dCircuit::Component>& components); // The same for many, in one step. If one is not allowed, nothing changes.
+        void Arrange(Arrangement arrangement); // Of the selected components, see arrange.hpp
         void Change_type(dCircuit::ComponentType type);       // Of all selected components, see Get_type_changes. The wires stay.
         void Find_new_ways();                                 // For the selected wires
         void Remove_cable_part(dCircuit::ComponentId id, std::size_t part); // Of a Splitter or Merger

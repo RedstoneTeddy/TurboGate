@@ -437,12 +437,15 @@ namespace ui {
         // Everything else with the left button is done by the editor
         const ImGuiIO& io = ImGui::GetIO();
         module_editor.Set_many_wires(io.KeyCtrl);
+        // Ctrl adds to the selection like Shift, as in a file explorer. But only Shift places the same component again, and Ctrl on a pin draws many wires.
+        const bool is_placing = module_editor.Get_mode() == Mode::FLOATING;
+        const bool keep = io.KeyShift || (io.KeyCtrl && !is_placing);
         if (this->is_hovered && ImGui::IsItemActive() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             this->is_mouse_down = true;
-            module_editor.Mouse_down(mouse, wire_reach, io.KeyShift);
+            module_editor.Mouse_down(mouse, wire_reach, keep);
         } else if (this->is_mouse_down && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             this->is_mouse_down = false;
-            module_editor.Mouse_up(mouse, io.KeyShift);
+            module_editor.Mouse_up(mouse, keep);
         } else if (this->is_mouse_down || this->is_hovered) {
             module_editor.Mouse_move(mouse);
         }
@@ -549,6 +552,16 @@ namespace ui {
                 this->keep_fitted = false;
                 this->camera.center = glm::dvec2(To_vec2(area.min) + To_vec2(area.max)) * 0.5;
                 this->camera.zoom = std::max(this->camera.zoom, render::Camera{}.zoom);
+            }
+        }
+        if (this->fit_selection_next_frame) {
+            this->fit_selection_next_frame = false;
+            const dEditor::Rectangle area = editor::Get_area(module_editor.Get_geometry(), module_editor.Get_selection());
+            if (!area.Is_empty()) {
+                this->keep_fitted = false;
+                const glm::dvec2 size = glm::dvec2(To_vec2(area.max) - To_vec2(area.min)) + 4.0; // With some space around it, like F
+                this->camera.center = glm::dvec2(To_vec2(area.min) + To_vec2(area.max)) * 0.5;
+                this->camera.zoom = std::clamp(std::min(this->framebuffer.Get_width() / size.x, this->framebuffer.Get_height() / size.y), render::MIN_ZOOM, 40.0);
             }
         }
         if (this->keep_fitted) {

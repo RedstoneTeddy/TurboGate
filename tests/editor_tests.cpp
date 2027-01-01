@@ -13,6 +13,8 @@
 #include "../circuit/validation.hpp"
 #include "../circuit/wire_path.hpp"
 #include "../editor/actions.hpp"
+#include "../editor/arrange.hpp"
+#include "../editor/shared_settings.hpp"
 #include "../editor/document.hpp"
 #include "../circuit/hints.hpp"
 #include "../editor/geometry.hpp"
@@ -382,6 +384,82 @@ namespace {
     }
 
     // With Ctrl, one wire connects many pins in order
+    // Line up and spread evenly, and the settings of many components at once
+    void Test_arrange_and_shared() {
+        Document document;
+        ModuleEditor& editor = document.Get_editor(document.Get_project().main_module);
+        const ComponentId a = Place(document, editor, ComponentType::AND, {0, 0});
+        const ComponentId b = Place(document, editor, ComponentType::AND, {3, 10});
+        const ComponentId c = Place(document, editor, ComponentType::AND, {9, 30});
+        Draw_wire(document, editor, Output_pin(a), Input_pin(b, 0));
+        const auto box = [&editor](ComponentId id) {
+            const auto& shapes = editor.Get_geometry().components;
+            return *std::find_if(shapes.begin(), shapes.end(), [id](const dEditor::ComponentShape& shape) { return shape.id == id; });
+        };
+        const auto positions = [&editor] {
+            std::map<ComponentId, GridPos> result;
+            for (const auto& [id, component] : editor.Get_module().components) {
+                result[id] = component.pos;
+            }
+            return result;
+        };
+        const std::map<ComponentId, GridPos> start = positions();
+        editor.Select(dEditor::Selection{{a, b, c}, {}});
+        const int left = box(a).min.x; // The leftmost one
+        const int top = box(a).min.y;
+        const int b_top = box(b).min.y;
+
+        editor.Arrange(editor::Arrangement::LEFT);
+        Check("Left edges in one line", box(a).min.x == left && box(b).min.x == left && box(c).min.x == left);
+        Check("Only across", box(b).min.y == b_top);
+        Check_equal("The wire stays", editor.Get_module().wires.size(), 1);
+        editor.Undo();
+        Check("One undo step", positions() == start);
+        editor.Arrange(editor::Arrangement::RIGHT);
+        Check("Right edges in one line", box(a).max.x == box(c).max.x && box(b).max.x == box(c).max.x);
+        editor.Undo();
+        editor.Arrange(editor::Arrangement::SPREAD_DOWN);
+        const int gap_1 = box(b).min.y - box(a).max.y;
+        const int gap_2 = box(c).min.y - box(b).max.y;
+        Check("The same space between them", std::abs(gap_1 - gap_2) <= 1 && gap_1 > 0);
+        Check("The first and the last one stay", box(a).min.y == top && editor.Get_module().components.at(c).pos == start.at(c));
+        editor.Undo();
+        editor.Select(dEditor::Selection{{a, b}, {}});
+        editor.Arrange(editor::Arrangement::SPREAD_ACROSS);
+        Check("Spreading needs 3", positions() == start);
+        Check("Nothing to do: no undo step", editor::Plan_arrangement(editor.Get_geometry(), {a}, editor::Arrangement::TOP).empty());
+
+        // Many settings at once
+        const ComponentId not_gate = Place(document, editor, ComponentType::NOT, {30, 0});
+        const std::unordered_set<ComponentId> gates = {a, b, c};
+        using editor::SharedSetting;
+        Check("3 AND gates share the bit width and the inputs", editor::Get_shared_settings(editor.Get_module(), gates) == std::vector{SharedSetting::BIT_WIDTH, SharedSetting::INPUT_COUNT});
+        Check("With a NOT only the bit width", editor::Get_shared_settings(editor.Get_module(), {a, b, not_gate}) == std::vector{SharedSetting::BIT_WIDTH});
+        Check("One component is not many", editor::Get_shared_settings(editor.Get_module(), {a}).empty());
+        Check("The same width", editor::Get_shared_value(editor.Get_module(), gates, SharedSetting::BIT_WIDTH) == std::optional<std::uint64_t>{1});
+        Check("Change all of them", editor.Change_components(editor::Set_shared_value(editor.Get_module(), gates, SharedSetting::BIT_WIDTH, 8)));
+        Check("All are 8 bits", std::all_of(gates.begin(), gates.end(), [&](ComponentId id) {
+            return std::get<dCircuit::GateSettings>(editor.Get_module().components.at(id).settings).bit_width == 8;
+        }));
+        editor.Undo();
+        Check("One undo step for all", editor::Get_shared_value(editor.Get_module(), gates, SharedSetting::BIT_WIDTH) == std::optional<std::uint64_t>{1});
+        editor.Change_components(editor::Set_shared_value(editor.Get_module(), {a}, SharedSetting::INPUT_COUNT, 3));
+        Check("Different values", !editor::Get_shared_value(editor.Get_module(), gates, SharedSetting::INPUT_COUNT).has_value());
+        Check("Only the changed ones", editor::Set_shared_value(editor.Get_module(), gates, SharedSetting::INPUT_COUNT, 3).size() == 2);
+        const Module before = editor.Get_module();
+        Check("0 inputs are not allowed", !editor.Change_components(editor::Set_shared_value(editor.Get_module(), gates, SharedSetting::INPUT_COUNT, 0)));
+        Check("... then nothing changes, and it says why", editor.Get_module() == before && !editor.Get_message().empty());
+
+        const ComponentId meter = Place(document, editor, ComponentType::METER, {30, 10});
+        const ComponentId lamp = Place(document, editor, ComponentType::LAMP, {30, 20});
+        Check("A free meter and a lamp share the bit width", editor::Get_shared_settings(editor.Get_module(), {meter, lamp}) == std::vector{SharedSetting::BIT_WIDTH});
+        Draw_wire(document, editor, Output_pin(not_gate), Input_pin(meter, 0));
+        Check("A meter at a cable does not", editor::Get_shared_settings(editor.Get_module(), {meter, lamp}).empty());
+        const ComponentId clock = Place(document, editor, ComponentType::CLOCK, {40, 0});
+        const ComponentId other_clock = Place(document, editor, ComponentType::CLOCK, {40, 10});
+        Check("Clocks share the half period", editor::Get_shared_settings(editor.Get_module(), {clock, other_clock}) == std::vector{SharedSetting::HALF_PERIOD});
+    }
+
     void Test_many_wires() {
         Document document;
         ModuleEditor& editor = document.Get_editor(document.Get_project().main_module);
@@ -917,6 +995,7 @@ std::vector<Test> Get_editor_tests() {
         {"Underground Cables", Test_underground_editing},
         {"Quick fixes", Test_quick_fixes},
         {"Many wires at once", Test_many_wires},
+        {"Line up, spread, and many settings at once", Test_arrange_and_shared},
         {"Cable labels, colors and parts", Test_cables_and_parts},
         {"New modules and saving", Test_document},
         {"Dragging", Test_dragging},

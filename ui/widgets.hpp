@@ -27,6 +27,7 @@ namespace ui {
 
     // Like ImGui::InputText, but for a std::string
     bool Input_text(const char* label, std::string& text, ImGuiInputTextFlags flags = 0);
+    bool Input_text_with_hint(const char* label, const char* hint, std::string& text, ImGuiInputTextFlags flags = 0); // "hint" is visible while it is empty
     bool Input_text_lines(const char* label, std::string& text, const ImVec2& size, ImGuiInputTextFlags flags = 0); // With more than one line
 
     bool Search_field(const char* hint, std::string& text); // "hint" is visible while it is empty. Returns true if the user pressed enter.

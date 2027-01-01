@@ -42,6 +42,10 @@ namespace ui {
         return ImGui::InputText(label, text.data(), text.capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, Resize_text, &text);
     }
 
+    bool Input_text_with_hint(const char* label, const char* hint, std::string& text, ImGuiInputTextFlags flags) {
+        return ImGui::InputTextWithHint(label, hint, text.data(), text.capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, Resize_text, &text);
+    }
+
     bool Input_text_lines(const char* label, std::string& text, const ImVec2& size, ImGuiInputTextFlags flags) {
         return ImGui::InputTextMultiline(label, text.data(), text.capacity() + 1, size, flags | ImGuiInputTextFlags_CallbackResize, Resize_text, &text);
     }

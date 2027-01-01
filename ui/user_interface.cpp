@@ -506,6 +506,8 @@ namespace ui {
         }
         if (is_pressed(ImGuiKey_F) && !this->keyboard.Catches("F")) { // A keypad can have the key F
             tab->Fit_to_view();
+        } else if (is_pressed(ImGuiMod_Shift | ImGuiKey_F) && this->document.Get_project().advanced_mode && !this->keyboard.Catches("F")) {
+            tab->Fit_selection();
         }
         if (is_pressed(ImGuiMod_Ctrl | ImGuiKey_W)) {
             this->Close_current_tab();
@@ -588,6 +590,13 @@ namespace ui {
             CanvasTab* tab = this->Get_current_tab();
             if (ImGui::MenuItem("Show Whole Circuit", "F", false, tab != nullptr)) {
                 tab->Fit_to_view();
+            }
+            if (this->document.Get_project().advanced_mode) {
+                const editor::ModuleEditor* module_editor = this->Get_current_editor();
+                const bool has_selection = tab != nullptr && module_editor != nullptr && !module_editor->Get_selection().Is_empty();
+                if (ImGui::MenuItem("Zoom to Selection", "Shift+F", false, has_selection)) {
+                    tab->Fit_selection();
+                }
             }
             if (ImGui::MenuItem("Close Tab", "Ctrl+W", false, this->Can_close_current_tab())) {
                 this->Close_current_tab();

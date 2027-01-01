@@ -23,6 +23,7 @@ Start `TurboGate.exe`. The start page lets you create a new project or open the 
 |---|---|
 | Drag from the library onto the canvas | Place a component |
 | Drag from pin to pin | Draw a wire |
+| `Ctrl` + click | Select several things |
 | `R` / `Shift` + `R` / `Del` | Rotate / rotate back / delete |
 | `Ctrl` + `Z` / `Ctrl` + `Y` | Undo / redo |
 | `Ctrl` + `G` | Make a module from the selection |

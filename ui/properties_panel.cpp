@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <map>
 #include <numeric>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -79,7 +81,7 @@ namespace ui {
             Error_text(module_editor.Get_message());
         } else {
             if (!selection.components.empty()) {
-                ImGui::Text("%zu components", selection.components.size());
+                this->Draw_many(document.Get_project(), module_editor);
             }
             if (!selection.wires.empty()) {
                 this->Draw_cables(document.Get_project(), module_editor);
@@ -105,8 +107,103 @@ namespace ui {
         if (selected_component != 0) {
             this->component = module.components.at(selected_component);
         }
+        const std::unordered_set<dCircuit::ComponentId>& selected = module_editor.Get_selection().components;
+        this->shared_values.clear();
+        for (const editor::SharedSetting setting : editor::Get_shared_settings(module, selected)) {
+            this->shared_values.push_back(SharedValue{setting, editor::Get_shared_value(module, selected, setting)});
+        }
+        std::map<std::string, int> type_counts;
+        for (const dCircuit::ComponentId id : selected) {
+            type_counts[Get_type_name(module.components.at(id).type)]++;
+        }
+        std::vector<std::pair<int, std::string>> sorted_counts; // The most common type first
+        for (const auto& [name, count] : type_counts) {
+            sorted_counts.emplace_back(-count, name);
+        }
+        std::sort(sorted_counts.begin(), sorted_counts.end());
+        this->selected_types.clear();
+        for (const auto& [count, name] : sorted_counts) {
+            this->selected_types += std::format("{}{} {}", this->selected_types.empty() ? "" : ", ", -count, name);
+        }
         if (const auto& wires = module_editor.Get_selection().wires; !wires.empty()) {
             this->cable_label = module.wires.at(*std::min_element(wires.begin(), wires.end())).label;
+        }
+    }
+
+    // Several components: the settings they all have can be changed for all of them in one step
+    void PropertiesPanel::Draw_many(const dCircuit::Project& project, editor::ModuleEditor& module_editor) {
+        const std::size_t count = module_editor.Get_selection().components.size();
+        ImGui::Text("%zu components selected", count);
+        ImGui::TextDisabled("%s", this->selected_types.c_str());
+
+        if (!project.advanced_mode) { // Changing many at once is not for beginners
+            return;
+        }
+        if (!this->shared_values.empty()) {
+            // Very visible, so nobody changes 8 gates when they wanted to change one
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 0.93f, 0.78f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Border, WARNING_TEXT_COLOR);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 2.0f);
+            if (ImGui::BeginChild("##many", ImVec2(-1.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
+                ImGui::PushStyleColor(ImGuiCol_Text, WARNING_TEXT_COLOR);
+                ImGui::TextWrapped("Editing ALL %zu components at once. A change here changes every one of them.", count);
+                ImGui::PopStyleColor();
+                std::optional<std::pair<editor::SharedSetting, std::uint64_t>> change;
+                if (Begin_property_table("shared")) {
+                    for (SharedValue& shared : this->shared_values) {
+                        const std::string name = std::format("{} (all {})", editor::Get_setting_name(shared.setting), count);
+                        if (shared.setting == editor::SharedSetting::STARTS_AT_ZERO) {
+                            Begin_row(name.c_str());
+                            bool is_on = shared.value == std::optional<std::uint64_t>{1};
+                            if (ImGui::Checkbox(shared.value ? "##start" : "(different)##start", &is_on)) {
+                                change = std::pair(shared.setting, is_on ? 1 : 0);
+                            }
+                        } else if (Shared_number_row(name.c_str(), shared.value)) {
+                            change = std::pair(shared.setting, *shared.value);
+                        }
+                        if (!shared.value) {
+                            ImGui::SetItemTooltip("They have different values now. A new value is used for all of them.");
+                        }
+                    }
+                    ImGui::EndTable();
+                }
+                if (change) {
+                    module_editor.Change_components(editor::Set_shared_value(module_editor.Get_module(), module_editor.Get_selection().components, change->first, change->second));
+                }
+                Error_text(module_editor.Get_message());
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(2);
+        } else {
+            ImGui::TextDisabled("They have no setting in common. Select components of one type to change them together.");
+        }
+        Draw_arrange_buttons(module_editor);
+    }
+
+    // Line up and spread evenly, also in the right-click menu
+    void PropertiesPanel::Draw_arrange_buttons(editor::ModuleEditor& module_editor) {
+        ImGui::Spacing();
+        ImGui::TextDisabled("Line up");
+        const std::array<std::pair<editor::Arrangement, const char*>, 8> buttons = {{
+            {editor::Arrangement::LEFT, "Left"}, {editor::Arrangement::CENTER, "Center"}, {editor::Arrangement::RIGHT, "Right"},
+            {editor::Arrangement::TOP, "Top"}, {editor::Arrangement::MIDDLE, "Middle"}, {editor::Arrangement::BOTTOM, "Bottom"},
+            {editor::Arrangement::SPREAD_ACROSS, "Spread Across"}, {editor::Arrangement::SPREAD_DOWN, "Spread Down"}
+        }};
+        for (std::size_t i = 0; i < buttons.size(); i++) {
+            const auto& [arrangement, label] = buttons[i];
+            if (i == 6) {
+                ImGui::TextDisabled("Same space between them");
+            } else if (i % 3 != 0) {
+                ImGui::SameLine();
+            }
+            if (i == 7) {
+                ImGui::SameLine();
+            }
+            if (ImGui::Button(label)) {
+                module_editor.Arrange(arrangement);
+            }
+            ImGui::SetItemTooltip("%s: %s", i < 6 ? "Line up" : "Spread", editor::Get_arrangement_name(arrangement));
         }
     }
 
