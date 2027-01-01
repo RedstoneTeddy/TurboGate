@@ -8,10 +8,11 @@ You place gates, wires, memories and displays on a canvas, group them into reusa
 
 **Building circuits**
 - Gates (AND, OR, XOR, NAND, NOR, XNOR, NOT, Buffer). Each one can be up to 64 bits wide, so one gate can work on a whole bus.
-- Splitters and Mergers, constants, clocks, RAM and ROM (up to 24 address bits, loaded from and saved to files).
+- Splitters, Mergers, Cable Nodes and **Underground Cables** (a named entrance and any number of exits in the same module, with no wire in between), constants, clocks, RAM and ROM (up to 24 address bits, loaded from and saved to files), and Disks that keep their content in a file.
 - Things to interact with: switches, buttons, lamps (including color lamps and breakpoint lamps), number displays, keypads (which can also be driven by your real keyboard) and pixel screens up to 1024 × 1024.
 - **Modules:** build a part once and place it anywhere as a linked instance. Select some parts and press `Ctrl+G` to turn them into a module.
-- Wires find a free path on their own. Cables can have labels and colors.
+- Wires find a free path on their own. Cables can have labels and colors. Hold `Ctrl` when you finish a wire to connect many pins at once, in order.
+- Sort your modules into folders in the library.
 - Groups and comments keep big circuits organized.
 - Undo and redo, copy and paste, search across the whole project (`Ctrl+F`), quick place (`Space`), back and forward, a minimap, and PNG export of a module.
 
@@ -22,7 +23,7 @@ You place gates, wires, memories and displays on a canvas, group them into reusa
 - **Signal meters** record a cable over time, like the waveform view of a Verilog simulator.
 - Memory viewer for RAM and ROM while the simulation runs.
 - **Module tests:** a table of inputs and expected outputs per module, run in the background.
-- The Problems panel lists errors, warnings (such as unconnected inputs) and hints while you build.
+- The Problems panel lists errors, warnings (such as unconnected inputs) and hints while you build. Many of them have a quick-fix button, like "Delete the wire", "Connect to 0" or "Add a Null Output".
 
 **Speed** (`make benchmark`, a small test CPU):
 
@@ -78,6 +79,7 @@ Start `output/TurboGate.exe` (or `output/TurboGate`). Give it a project folder a
 |---|---|
 | Drag from the library, or `Space` and type a name | Place a component or module |
 | Drag from pin to pin | New wire. Clicks in between add corners |
+| `Ctrl` at the end of a wire | Connect the next pins too, or the same pin of all selected components |
 | `R`, `Del`, `Esc`, `F` | Rotate, delete, cancel, show everything |
 | `Ctrl` + `Z` `Y` `C` `X` `V` `D` `A` | Undo, redo, copy, cut, paste, duplicate, select all |
 | `Ctrl` + `G` / `Ctrl` + `Shift` + `G` | Make a module / a group from the selection |

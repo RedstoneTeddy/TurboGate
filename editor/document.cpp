@@ -298,6 +298,14 @@ namespace editor {
         return id;
     }
 
+    void Document::Set_module_folders(const std::vector<dCircuit::ModuleFolder>& folders) {
+        if (this->project.module_folders != folders) {
+            this->project.module_folders = folders;
+            this->own_edits++;
+            this->revision++;
+        }
+    }
+
     std::string Document::Make_module(dCircuit::ModuleId module_id, const std::string& name) {
         ModuleEditor& module_editor = this->Get_editor(module_id);
         module_editor.Cancel();

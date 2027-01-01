@@ -16,7 +16,6 @@
 #include "../utilities/log_handler.hpp"
 #include "../utilities/png_file.hpp"
 #include "../utilities/text.hpp"
-#include "library_panel.hpp"
 #include "shortcuts_window.hpp"
 #include "start_page.hpp"
 #include "status_bar.hpp"
@@ -190,7 +189,7 @@ namespace ui {
 
         const std::vector<dCircuit::Problem> no_problems;
         const auto& start_problems = this->controls.Is_start_current() ? this->simulation.Get_problems() : no_problems;
-        if (const auto clicked_problem = this->problems.Draw(this->document, start_problems, this->settings)) {
+        if (const auto clicked_problem = this->problems.Draw(this->document, start_problems, this->settings, can_edit)) {
             this->Show_problem(*clicked_problem);
         }
         ImGui::SetNextWindowDockID(this->problems.Get_dock_id(), ImGuiCond_FirstUseEver); // For users with a layout from before there were tests
@@ -691,7 +690,7 @@ namespace ui {
     // Panels
     void UserInterface::Handle_library() {
         const LibraryAction action = Draw_library(LIBRARY_TITLE, this->document.Get_project(), this->document.Get_unused_modules(), this->current_module,
-                                                  this->simulation.Can_edit(), this->library_search);
+                                                  this->simulation.Can_edit(), this->library);
         if (action.new_component) {
             this->Start_floating(*action.new_component);
             this->is_dragging_from_library = ImGui::IsMouseDown(ImGuiMouseButton_Left); // It can also be taken with the keyboard
@@ -701,6 +700,9 @@ namespace ui {
         }
         if (action.delete_module != 0) {
             this->module_popups.Ask_to_delete(action.delete_module);
+        }
+        if (action.new_folders) {
+            this->document.Set_module_folders(*action.new_folders);
         }
         if (action.create_module) {
             this->Open_module(this->document.Add_module("New Module"));

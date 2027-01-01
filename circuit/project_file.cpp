@@ -7,11 +7,13 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../utilities/file_handler.hpp"
 #include "../utilities/text.hpp"
 #include "editing.hpp"
+#include "module_folders.hpp"
 #include "module_json.hpp"
 #include "sorting.hpp"
 
@@ -134,6 +136,16 @@ namespace circuit {
         for (const auto& [file_name, text] : module_files) {
             project_json["module_files"].push_back(file_name);
         }
+        if (const std::vector<dCircuit::ModuleFolder> folders = Clean_folders(project); !folders.empty()) {
+            Json& folders_json = project_json["module_folders"] = Json::array();
+            for (const dCircuit::ModuleFolder& module_folder : folders) {
+                Json modules_json = Json::array();
+                for (const dCircuit::ModuleId id : module_folder.modules) {
+                    modules_json.push_back(Module_id_to_text(id));
+                }
+                folders_json.push_back(Json{{"name", module_folder.name}, {"modules", modules_json}});
+            }
+        }
         const std::string project_text = project_json.dump(4) + "\n";
 
         const std::filesystem::path project_path = folder / "project.json";
@@ -169,6 +181,17 @@ namespace circuit {
             current_path = folder / "project.json";
             if (!project.modules.contains(project.main_module)) {
                 throw std::runtime_error("The main module does not exist");
+            }
+            if (json.contains("module_folders")) {
+                for (const Json& folder_json : json.at("module_folders")) {
+                    dCircuit::ModuleFolder module_folder;
+                    folder_json.at("name").get_to(module_folder.name);
+                    for (const Json& id : folder_json.at("modules")) {
+                        module_folder.modules.push_back(Text_to_module_id(id.get<std::string>()));
+                    }
+                    project.module_folders.push_back(std::move(module_folder));
+                }
+                project.module_folders = Clean_folders(project);
             }
             Upgrade_project(project, version);
             return project;

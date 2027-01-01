@@ -49,6 +49,8 @@ namespace dCircuit {
         SPLITTER,
         MERGER,
         CABLE_NODE, // One signal in, as many cables out as you want. Only to organize the cables, the simulation does not see it
+        UNDERGROUND_IN,  // An Underground Cable starts here. The label is its name
+        UNDERGROUND_OUT, // ... and comes out here, at every exit with the same name in the same module
         // Sources
         CONSTANT,
         CLOCK,
@@ -78,7 +80,7 @@ namespace dCircuit {
     // This needs (!) to line up with ComponentType. The names are also used in the save files.
     constexpr std::array<std::string_view, std::to_underlying(ComponentType::COUNT)> component_type_names = {
         "AND", "OR", "XOR", "NAND", "NOR", "XNOR", "NOT", "BUFFER",
-        "SPLITTER", "MERGER", "CABLE_NODE",
+        "SPLITTER", "MERGER", "CABLE_NODE", "UNDERGROUND_IN", "UNDERGROUND_OUT",
         "CONSTANT", "CLOCK",
         "RAM", "ROM", "DISK",
         "SWITCH", "BUTTON", "KEYPAD", "LAMP", "NUMBER_DISPLAY", "METER", "NULL_OUTPUT", "SCREEN",
@@ -191,7 +193,7 @@ namespace dCircuit {
         bool operator==(const MemorySettings& other) const = default;
     };
 
-    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY, METER, NULL_OUTPUT, CABLE_NODE
+    struct InteractionSettings { // SWITCH, BUTTON, LAMP, NUMBER_DISPLAY, METER, NULL_OUTPUT, CABLE_NODE, UNDERGROUND_IN, UNDERGROUND_OUT
         int bit_width = 1; // Always 1 for a BUTTON. A SWITCH with more bits is a number that the user can type.
         bool is_color = false; // Only for a LAMP: it shows the color 0xRGB, then it has COLOR_LAMP_BITS
         bool pauses = false;   // Only for a LAMP: a breakpoint. The simulation pauses when it turns on
@@ -265,6 +267,10 @@ namespace dCircuit {
 
     inline bool Is_module_pin(ComponentType type) { // Not allowed in the main module, because nothing is outside of it
         return type == ComponentType::MODULE_INPUT || type == ComponentType::MODULE_OUTPUT;
+    }
+
+    inline bool Is_underground(ComponentType type) {
+        return type == ComponentType::UNDERGROUND_IN || type == ComponentType::UNDERGROUND_OUT;
     }
 
     inline bool Is_memory(ComponentType type) {
@@ -341,10 +347,17 @@ namespace dCircuit {
         bool operator==(const Module& other) const = default;
     };
 
+    struct ModuleFolder { // Only to sort the modules in the library
+        std::string name;
+        std::vector<ModuleId> modules; // In the order the user wants
+        bool operator==(const ModuleFolder& other) const = default;
+    };
+
     struct Project {
         std::string name;
         std::unordered_map<ModuleId, Module> modules;
         ModuleId main_module = 0;
+        std::vector<ModuleFolder> module_folders; // Modules that are in none of them are shown without a folder
         bool operator==(const Project& other) const = default;
     };
 
@@ -357,6 +370,17 @@ namespace dCircuit {
         CRITICAL // It can not. (Not called ERROR, because windows.h defines a macro with this name)
     };
 
+    // What the Problems panel can do about a problem with one click, see editor/quick_fixes.cpp
+    enum class QuickFix : std::uint8_t {
+        NONE,
+        DELETE_WIRE,         // A broken wire, or a second wire to the same input
+        CONNECT_ZERO,        // All open inputs of the component get a Constant 0
+        ADD_NULL_OUTPUT,     // All unused outputs of the component get a Null Output
+        NEW_DISK_FILE,       // The Disk gets a file that no other Disk uses
+        NAME_MODULE_PINS,    // Every module pin of the module gets a name, and every name is there only once
+        ADD_UNDERGROUND_EXIT // Next to the entrance
+    };
+
     struct Problem {
         ProblemLevel level = ProblemLevel::CRITICAL;
         std::string message;
@@ -364,5 +388,6 @@ namespace dCircuit {
         ComponentId component = 0; // 0 = not about a component
         WireId wire = 0;           // 0 = not about a wire
         std::vector<ComponentId> more_components = {}; // If several components have the same problem, it is only in the list once
+        QuickFix fix = QuickFix::NONE;
     };
 }

@@ -13,6 +13,7 @@
 #include "../simulation/simulation.hpp"
 #include "canvas_tab.hpp"
 #include "keyboard_capture.hpp"
+#include "library_panel.hpp"
 #include "memory_editor.hpp"
 #include "memory_files.hpp"
 #include "memory_panel.hpp"
@@ -125,7 +126,7 @@ namespace ui {
         std::vector<Place> forward_places;
         bool is_going_to_place = false;
 
-        std::string library_search;
+        LibraryState library;
         bool show_settings = false;
         bool show_shortcuts = false;
         float dpi_scale = 1.0f;   // Of the operating system

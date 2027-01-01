@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "../circuit/editing.hpp"
+#include "../circuit/module_folders.hpp"
 #include "../circuit/project_file.hpp"
 #include "../circuit/validation.hpp"
 #include "../editor/document.hpp"
@@ -218,6 +219,51 @@ namespace {
         Check_equal("The old file is gone", Read_folder(folder.path).size(), project.modules.size() + 1);
     }
 
+    // Folders in the library: changing them, and saving them in project.json
+    void Test_module_folders() {
+        Project project = circuits::Create_counter_project().project;
+        const dCircuit::ModuleId alu = Add_module(project, "ALU").id;
+        const dCircuit::ModuleId adder = Add_module(project, "Adder").id;
+        const dCircuit::ModuleId ram = Add_module(project, "RAM").id;
+        std::vector<dCircuit::ModuleFolder>& folders = project.module_folders;
+        folders = {{"Math", {}}, {"Memory", {}}};
+        circuit::Move_to_folder(folders, alu, 0);
+        circuit::Move_to_folder(folders, adder, 0);
+        circuit::Move_to_folder(folders, ram, 0);
+        circuit::Move_to_folder(folders, ram, 1);
+        Check("RAM moved to the other folder", folders[0].modules == std::vector{alu, adder} && folders[1].modules == std::vector{ram});
+        Check("Found in its folder", circuit::Find_folder(folders, ram) == 1 && !circuit::Find_folder(folders, project.main_module));
+        Check("Moving down", circuit::Move_in_folder(folders, alu, 1) && folders[0].modules == std::vector{adder, alu});
+        Check("Not further than the end", !circuit::Move_in_folder(folders, alu, 1) && !circuit::Move_in_folder(folders, adder, -1));
+        Check("A folder moves", circuit::Move_folder(folders, 1, -1) && folders[0].name == "Memory" && !circuit::Move_folder(folders, 1, 1));
+        circuit::Move_to_folder(folders, ram, std::nullopt);
+        Check("Out of all folders", folders[0].modules.empty() && !circuit::Find_folder(folders, ram));
+        circuit::Move_to_folder(folders, ram, 0);
+
+        const TemporaryFolder folder;
+        circuit::Save_project(project, folder.path);
+        Check("Loading gives the same folders", circuit::Load_project(folder.path) == project);
+        Check("They are in project.json", util::Read_file(folder.path / "project.json").contains("\"module_folders\""));
+
+        // A deleted module disappears from its folder, and a module can only be in one folder
+        project.modules.erase(alu);
+        folders[0].modules.push_back(adder);
+        circuit::Save_project(project, folder.path);
+        const Project loaded = circuit::Load_project(folder.path);
+        Check("Only existing modules, each only once", loaded.module_folders.size() == 2 && loaded.module_folders[0].modules == std::vector{ram, adder}
+              && loaded.module_folders[1].modules.empty());
+
+        // Without folders, nothing changes in the file
+        project.module_folders.clear();
+        circuit::Save_project(project, folder.path);
+        Check("No folders, no entry", !util::Read_file(folder.path / "project.json").contains("module_folders"));
+
+        // The document counts it as a change
+        editor::Document document;
+        document.Set_module_folders({{"Parts", {document.Get_project().main_module}}});
+        Check("The project is changed", document.Is_modified() && document.Get_project().module_folders.size() == 1);
+    }
+
     // Every mistake in a file gives a message, and the message contains the name of the file
     void Test_broken_files() {
         const TemporaryFolder folder;
@@ -396,6 +442,7 @@ std::vector<Test> Get_file_tests() {
         {"Names of the files", Test_file_names},
         {"Only upper and lower case of a name changes", Test_rename_letter_case},
         {"Broken files", Test_broken_files},
+        {"Folders for the modules", Test_module_folders},
         {"Randomly damaged files", Test_damaged_files},
         {"Saving does not work", Test_failed_save},
         {"Example projects", Test_example}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -8,6 +9,7 @@
 
 #include "../data_classes/data_editor.hpp"
 #include "geometry.hpp"
+#include "many_wires.hpp"
 #include "module_extraction.hpp"
 
 namespace editor {
@@ -28,6 +30,9 @@ namespace editor {
         void Mouse_move(const dEditor::Point& new_mouse);
         void Mouse_up(const dEditor::Point& new_mouse, bool keep);
         void Cancel(); // Stops what the mouse is doing, without changing the module
+        // While this is on (the Ctrl key), a new wire connects many pins at once, see many_wires.hpp
+        void Set_many_wires(bool is_on) { this->many_wires = is_on; }
+        WirePlan Get_wire_plan() const; // What a click would connect now. Empty if the mouse is not on a pin
 
         // Actions
         void Undo();
@@ -56,6 +61,7 @@ namespace editor {
         void Set_tests(const std::vector<dCircuit::ModuleTest>& tests);
         void Insert_extracted_module(const ExtractedModule& extracted, dCircuit::ModuleId new_module);
         void Delete_instances(dCircuit::ModuleId other_module); // Does nothing if there are none
+        bool Apply_fix(const dCircuit::Problem& problem, const std::filesystem::path& project_folder); // See quick_fixes.hpp
 
         // What the canvas has to show
         const dCircuit::Module& Get_module() const { return this->project.modules.at(this->module_id); }
@@ -132,6 +138,7 @@ namespace editor {
         std::optional<dEditor::WireHit> wire_end_wire;
         std::vector<dCircuit::GridPos> free_way; // Bend points found by the editor, if the user did not add any
         bool is_first_press = false; // The button is still down since the wire was started
+        bool many_wires = false;
 
         // While placing
         dEditor::Fragment floating;

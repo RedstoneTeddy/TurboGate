@@ -67,6 +67,12 @@ namespace {
         const render::Color color = is_drawing_wire && !module_editor.Get_wire_draft().error.empty() ? render::ERROR_COLOR : SELECTION_COLOR;
         if (is_drawing_wire) {
             Add_path(scene, module_editor.Get_wire_draft_path(), 0.25f, color);
+            if (ImGui::GetIO().KeyCtrl) { // The other wires that Ctrl adds, as straight lines
+                const editor::WirePlan plan = module_editor.Get_wire_plan();
+                for (std::size_t i = 1; i < plan.lines.size(); i++) {
+                    Add_path(scene, {plan.lines[i].first, plan.lines[i].second}, 0.15f, color);
+                }
+            }
         }
         if (const auto& pin = module_editor.Get_hovered_pin()) { // A ring around the pin
             scene.shapes.push_back(render::Make_circle(To_vec2(pin->pos), 1.0f, 0.15f, render::NO_COLOR, color));
@@ -314,6 +320,12 @@ namespace ui {
     void CanvasTab::Draw_pin_tooltip(const editor::ModuleEditor& module_editor) {
         const auto& pin = module_editor.Get_hovered_pin();
         const bool can_show = this->is_hovered && pin && (module_editor.Get_mode() == Mode::IDLE || module_editor.Get_mode() == Mode::WIRE);
+        const editor::WirePlan plan = can_show ? module_editor.Get_wire_plan() : editor::WirePlan{};
+        if (plan.wires.size() > 1 && ImGui::GetIO().KeyCtrl) { // Right away, because the user waits for it
+            const std::string skipped = plan.skipped == 0 ? "" : std::format("\n{} left out, the bit widths do not fit", Format_count(plan.skipped, "pin"));
+            ImGui::SetTooltip("Click: %s at once%s", Format_count(plan.wires.size(), "wire").c_str(), skipped.c_str());
+            return;
+        }
         if (!can_show || this->tooltip_pin != pin->ref) { // Another pin, so start to wait again
             this->tooltip_pin = can_show ? std::optional(pin->ref) : std::nullopt;
             this->tooltip_time = 0.0f;
@@ -322,7 +334,8 @@ namespace ui {
         this->tooltip_time += ImGui::GetIO().DeltaTime;
         if (this->tooltip_time >= PIN_TOOLTIP_DELAY) {
             const std::string bits = Format_count(static_cast<std::size_t>(pin->bit_width), "bit");
-            ImGui::SetTooltip("%s%s%s", pin->name.c_str(), pin->name.empty() ? "" : ": ", bits.c_str());
+            const std::string ctrl_tip = plan.wires.size() > 1 ? std::format("\nHold Ctrl to connect {} at once", Format_count(plan.wires.size(), "pin pair")) : "";
+            ImGui::SetTooltip("%s%s%s%s", pin->name.c_str(), pin->name.empty() ? "" : ": ", bits.c_str(), ctrl_tip.c_str());
         }
     }
 
@@ -419,6 +432,7 @@ namespace ui {
 
         // Everything else with the left button is done by the editor
         const ImGuiIO& io = ImGui::GetIO();
+        module_editor.Set_many_wires(io.KeyCtrl);
         if (this->is_hovered && ImGui::IsItemActive() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             this->is_mouse_down = true;
             module_editor.Mouse_down(mouse, wire_reach, io.KeyShift);

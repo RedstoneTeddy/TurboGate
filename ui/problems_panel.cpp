@@ -9,6 +9,7 @@
 #include "imgui/imgui.h"
 
 #include "../circuit/validation.hpp"
+#include "../editor/quick_fixes.hpp"
 #include "widgets.hpp"
 
 // "Library-private" functions
@@ -34,10 +35,25 @@ namespace ui {
             this->shown_revision = document.Get_revision();
             // The start of the simulation finds a few more problems than the editor, for example a cable that is a loop
             this->problems = circuit::Merge_problems(document.Get_problems(), start_problems);
+            std::erase_if(this->problems, [this](const dCircuit::Problem& problem) {
+                return std::any_of(this->fixed_problems.begin(), this->fixed_problems.end(), [&problem](const dCircuit::Problem& fixed) {
+                    return fixed.module_id == problem.module_id && fixed.component == problem.component && fixed.wire == problem.wire && fixed.message == problem.message;
+                });
+            });
         }
     }
 
-    std::optional<dCircuit::Problem> ProblemsPanel::Draw(editor::Document& document, const std::vector<dCircuit::Problem>& start_problems, Settings& settings) {
+    void ProblemsPanel::Apply_fix(editor::Document& document, const dCircuit::Problem& problem) {
+        if (!document.Get_project().modules.contains(problem.module_id)) {
+            return;
+        }
+        if (document.Get_editor(problem.module_id).Apply_fix(problem, document.Get_folder())) {
+            this->fixed_problems.push_back(problem);
+            this->shown_revision = 0;
+        }
+    }
+
+    std::optional<dCircuit::Problem> ProblemsPanel::Draw(editor::Document& document, const std::vector<dCircuit::Problem>& start_problems, Settings& settings, bool can_edit) {
         this->Update(document, start_problems);
         using enum dCircuit::ProblemLevel;
         const std::array<Level, 3> levels = {{
@@ -76,6 +92,7 @@ namespace ui {
             }
         }
         std::optional<dCircuit::Problem> clicked;
+        std::optional<dCircuit::Problem> to_fix; // After the list, because fixing changes the list
         if (ImGui::BeginChild("##list")) { // So the checkboxes stay at the top
             if (visible.empty()) {
                 ImGui::TextDisabled("%s", this->problems.empty() ? "No problems" : "Everything is hidden or okay");
@@ -88,6 +105,15 @@ namespace ui {
                     const auto module = document.Get_project().modules.find(problem->module_id);
                     const bool has_module = module != document.Get_project().modules.end();
                     const std::string text = std::format("{}: {} (in {})###{}", level->name, problem->message, has_module ? module->second.name : "the project", i);
+                    if (const std::string fix = editor::Get_fix_name(problem->fix); !fix.empty() && has_module) {
+                        ImGui::BeginDisabled(!can_edit);
+                        if (ImGui::SmallButton(std::format("{}##fix{}", fix, i).c_str())) {
+                            to_fix = *problem;
+                        }
+                        ImGui::EndDisabled();
+                        ImGui::SetItemTooltip(can_edit ? "Quick fix. You can undo it in the module." : "Stop the simulation first");
+                        ImGui::SameLine();
+                    }
                     ImGui::PushStyleColor(ImGuiCol_Text, level->color);
                     if (ImGui::Selectable(text.c_str()) && has_module) {
                         clicked = *problem;
@@ -98,6 +124,9 @@ namespace ui {
         }
         ImGui::EndChild();
         ImGui::End();
+        if (to_fix) {
+            this->Apply_fix(document, *to_fix);
+        }
         return clicked;
     }
 }

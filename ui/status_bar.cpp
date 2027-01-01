@@ -16,7 +16,7 @@ namespace {
         }
         switch (module_editor->Get_mode()) {
             case Mode::FLOATING: return "Click: place    Shift+Click: place more than one    R: rotate    Esc: cancel";
-            case Mode::WIRE: return "Click on a pin: connect    Click somewhere else: add a corner    Esc: cancel";
+            case Mode::WIRE: return "Click on a pin: connect    Ctrl+Click: connect the next pins too    Click somewhere else: add a corner    Esc: cancel";
             default: break; // It depends on the selection
         }
         const dEditor::Selection& selection = module_editor->Get_selection();

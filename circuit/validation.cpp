@@ -1,6 +1,7 @@
 #include "validation.hpp"
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -174,6 +175,53 @@ namespace {
         return "";
     }
 
+    bool Is_blank(const std::string& text) {
+        return text.find_first_not_of(" \t") == std::string::npos;
+    }
+
+    // Every exit needs exactly one entrance with its name, and the same bit width
+    void Check_underground(const dCircuit::Module& module, const std::vector<const dCircuit::Component*>& components, std::vector<dCircuit::Problem>& problems) {
+        const auto add_problem = [&](const std::string& message, const std::vector<dCircuit::ComponentId>& ids) {
+            problems.push_back(dCircuit::Problem{ProblemLevel::CRITICAL, message, module.id, ids.front(), 0, {ids.begin() + 1, ids.end()}});
+        };
+        std::map<std::string, std::vector<const dCircuit::Component*>> entrances;
+        for (const dCircuit::Component* component : components) {
+            if (component->type == ComponentType::UNDERGROUND_IN) {
+                if (Is_blank(component->label)) {
+                    add_problem("An Underground Entrance needs a name, so its exits can find it", {component->id});
+                } else {
+                    entrances[component->label].push_back(component);
+                }
+            }
+        }
+        for (const auto& [name, list] : entrances) {
+            if (list.size() > 1) {
+                std::vector<dCircuit::ComponentId> ids;
+                for (const dCircuit::Component* entrance : list) {
+                    ids.push_back(entrance->id);
+                }
+                add_problem(std::to_string(list.size()) + " Underground Entrances have the name \"" + name + "\". Every name can only have one entrance", ids);
+            }
+        }
+        for (const dCircuit::Component* exit : components) {
+            if (exit->type != ComponentType::UNDERGROUND_OUT) {
+                continue;
+            }
+            const auto entrance = entrances.find(exit->label);
+            if (Is_blank(exit->label)) {
+                add_problem("An Underground Exit needs the name of its entrance", {exit->id});
+            } else if (entrance == entrances.end()) {
+                add_problem("There is no Underground Entrance \"" + exit->label + "\" in this module", {exit->id});
+            } else {
+                const int entrance_width = std::get<dCircuit::InteractionSettings>(entrance->second.front()->settings).bit_width;
+                const int exit_width = std::get<dCircuit::InteractionSettings>(exit->settings).bit_width;
+                if (entrance_width != exit_width) {
+                    add_problem("The entrance \"" + exit->label + "\" has " + std::to_string(entrance_width) + " bit, but this exit has " + std::to_string(exit_width) + " bit", {exit->id});
+                }
+            }
+        }
+    }
+
     // Adds everything inside of the module to "found"
     void Collect_modules(const dCircuit::Project& project, dCircuit::ModuleId module_id, std::unordered_set<dCircuit::ModuleId>& found) {
         const auto module = project.modules.find(module_id);
@@ -235,28 +283,33 @@ namespace circuit {
 
     std::vector<dCircuit::Problem> Find_problems(const dCircuit::Project& project, const dCircuit::Module& module) {
         std::vector<dCircuit::Problem> problems;
-        const auto add_problem = [&](ProblemLevel level, const std::string& message, dCircuit::ComponentId component, dCircuit::WireId wire) {
-            problems.push_back(dCircuit::Problem{level, message, module.id, component, wire});
+        const auto add_problem = [&](ProblemLevel level, const std::string& message, dCircuit::ComponentId component, dCircuit::WireId wire,
+                                     dCircuit::QuickFix fix = dCircuit::QuickFix::NONE) {
+            problems.push_back(dCircuit::Problem{level, message, module.id, component, wire, {}, fix});
         };
 
         // Both are sorted, so the list does not jump around in the Problems panel
         std::set<std::pair<dCircuit::ComponentId, std::uint32_t>> connected_inputs; // Without the direction, because a broken wire can have a wrong one
         for (const dCircuit::Wire* wire : Sort_by_id(module.wires)) {
             if (const std::string error = Check_wire(project, module, wire->from, wire->to); !error.empty()) {
-                add_problem(ProblemLevel::CRITICAL, error, 0, wire->id);
+                add_problem(ProblemLevel::CRITICAL, error, 0, wire->id, dCircuit::QuickFix::DELETE_WIRE);
             }
             if (!connected_inputs.insert({wire->to.component, wire->to.pin}).second) {
-                add_problem(ProblemLevel::CRITICAL, "This input is already connected to another wire", wire->to.component, wire->id);
+                add_problem(ProblemLevel::CRITICAL, "This input is already connected to another wire", wire->to.component, wire->id, dCircuit::QuickFix::DELETE_WIRE);
             }
         }
 
         std::unordered_map<dCircuit::ModuleId, bool> contains_this_module; // A module that is placed 50 times is only searched once
+        std::vector<const dCircuit::Component*> valid_underground; // With valid settings
         for (const dCircuit::Component* sorted_component : Sort_by_id(module.components)) {
             const dCircuit::Component& component = *sorted_component;
             const dCircuit::ComponentId id = component.id;
             if (const std::string error = Check_settings(component); !error.empty()) {
                 add_problem(ProblemLevel::CRITICAL, error, id, 0);
                 continue;
+            }
+            if (dCircuit::Is_underground(component.type)) {
+                valid_underground.push_back(&component);
             }
             if (module.id == project.main_module && dCircuit::Is_module_pin(component.type)) {
                 add_problem(ProblemLevel::CRITICAL, MAIN_PIN_ERROR, id, 0);
@@ -279,10 +332,11 @@ namespace circuit {
             for (const dCircuit::PinInfo& pin : Get_pins(project, component)) {
                 if (pin.ref.direction == PinDirection::INPUT && !connected_inputs.contains({id, pin.ref.pin})) {
                     const std::string name = pin.name.empty() ? "An input" : "The input \"" + pin.name + "\"";
-                    add_problem(ProblemLevel::WARNING, name + " is not connected, so it is always 0", id, 0);
+                    add_problem(ProblemLevel::WARNING, name + " is not connected, so it is always 0", id, 0, dCircuit::QuickFix::CONNECT_ZERO);
                 }
             }
         }
+        Check_underground(module, valid_underground, problems);
         return problems;
     }
 

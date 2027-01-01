@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -66,7 +67,7 @@ namespace sim {
         using WireLookup = std::unordered_map<std::uint64_t, dCircuit::PinRef>;
 
         void Reset();
-        void Check_modules(); // Fills "problems" and "wire_lookups"
+        void Check_modules(); // Fills "problems", "wire_lookups" and "underground_entrances"
         bool Can_run() const; // There is no critical problem
 
         std::uint64_t Count_components(dCircuit::ModuleId module_id); // With everything inside, and for every instance
@@ -83,11 +84,12 @@ namespace sim {
         void Follow_output(const PinBits& output, Signal& signal);
 
         const dCircuit::Component& Get_component(InstanceIndex instance, dCircuit::ComponentId component) const;
-        void Add_problem(InstanceIndex instance, dCircuit::ComponentId component, const std::string& message);
+        void Add_problem(InstanceIndex instance, dCircuit::ComponentId component, const std::string& message, dCircuit::QuickFix fix = dCircuit::QuickFix::NONE);
 
         dCircuit::Project project; // A copy, so the editor can not change it while the simulation runs
         std::filesystem::path folder;
         std::unordered_map<dCircuit::ModuleId, WireLookup> wire_lookups; // One per module, not per instance
+        std::unordered_map<dCircuit::ModuleId, std::unordered_map<std::string, dCircuit::ComponentId>> underground_entrances; // Name -> UNDERGROUND_IN
 
         std::function<void(double)> progress_function;
         std::unordered_map<dCircuit::ModuleId, std::uint64_t> component_counts; // See Count_components
@@ -99,7 +101,11 @@ namespace sim {
         std::vector<ModuleInstance> instances;
         std::vector<PinBits> open_outputs; // Where Follow_output currently is, to find loops
         std::vector<dCircuit::Problem> problems;
-        std::map<std::filesystem::path, InstanceIndex> disk_files; // Two disks with the same file would overwrite each other
+        struct DiskUser {
+            InstanceIndex instance = MAIN_INSTANCE;
+            dCircuit::ComponentId component = 0;
+        };
+        std::map<std::filesystem::path, DiskUser> disk_files; // Two disks with the same file would overwrite each other
         dSim::CompiledCircuit circuit;
     };
 }

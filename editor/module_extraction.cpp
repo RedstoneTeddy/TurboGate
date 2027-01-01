@@ -114,6 +114,19 @@ namespace {
             result.content.components.emplace(id, component->second);
             has_gates = has_gates || !dCircuit::Is_decoration(component->second.type);
         }
+        // An Underground Cable only works inside of one module
+        for (const Component* component : circuit::Sort_by_id(module.components)) {
+            if (!dCircuit::Is_underground(component->type) || result.components.contains(component->id)) {
+                continue;
+            }
+            const bool has_inner_part = std::any_of(result.components.begin(), result.components.end(), [&](ComponentId id) {
+                const Component& inner = module.components.at(id);
+                return dCircuit::Is_underground(inner.type) && inner.label == component->label;
+            });
+            if (has_inner_part) {
+                return "This would cut the Underground Cable \"" + component->label + "\" in two. Select its entrance and all its exits, or none of them";
+            }
+        }
         return has_gates ? "" : "Select the gates for the new module first. Switches, lamps and module pins always stay outside";
     }
 

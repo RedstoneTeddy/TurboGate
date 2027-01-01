@@ -17,7 +17,7 @@ using dCircuit::PinInfo;
 // "Library-private" functions
 namespace {
     const int GATE_SIZE = 4;         // Has to fit to the sprites: 32x32 pixels with 8 pixels per grid unit
-    const int CABLE_WIDTH = 2;       // SPLITTER, MERGER and CABLE_NODE
+    const int CABLE_WIDTH = 2;       // SPLITTER, MERGER, CABLE_NODE and the Underground Cable
     const int SMALL_BLOCK_WIDTH = 4; // Switches, lamps, ports...
     const int BIG_BLOCK_WIDTH = 8;   // RAM, ROM and modules
     const int SCREEN_PIN_SPACE = 3;  // For the names of the pins, left of the picture
@@ -123,6 +123,12 @@ namespace {
                 add_output(bit_width, "");
                 break;
             }
+            case ComponentType::UNDERGROUND_IN:
+                add_input(std::get<dCircuit::InteractionSettings>(component.settings).bit_width, "");
+                break;
+            case ComponentType::UNDERGROUND_OUT:
+                add_output(std::get<dCircuit::InteractionSettings>(component.settings).bit_width, "");
+                break;
             case ComponentType::KEYPAD:
                 add_input(1, "read");
                 add_output(circuit::Get_code_bits(std::get<dCircuit::KeypadSettings>(component.settings)), "code");
@@ -232,7 +238,7 @@ namespace {
             return circuit::Get_keypad_size(*keypad);
         }
         int width = SMALL_BLOCK_WIDTH;
-        if (std::holds_alternative<dCircuit::CableSettings>(component.settings) || component.type == ComponentType::CABLE_NODE) {
+        if (std::holds_alternative<dCircuit::CableSettings>(component.settings) || component.type == ComponentType::CABLE_NODE || dCircuit::Is_underground(component.type)) {
             width = CABLE_WIDTH;
         } else if (dCircuit::Is_memory(component.type) || component.type == ComponentType::MODULE) {
             width = BIG_BLOCK_WIDTH;

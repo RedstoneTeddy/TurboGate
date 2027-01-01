@@ -379,6 +379,28 @@ namespace editor {
             component.label = (is_input ? "In " : "Out ") + std::to_string(count + 1);
         } else if (type == dCircuit::ComponentType::COMMENT) {
             component.label = NEW_COMMENT_TEXT;
+        } else if (type == dCircuit::ComponentType::UNDERGROUND_IN) {
+            std::size_t count = 0;
+            for (const auto& [id, other] : module.components) {
+                count += other.type == dCircuit::ComponentType::UNDERGROUND_IN ? 1 : 0;
+            }
+            component.label = Find_unique_name("Cable " + std::to_string(count + 1), [&module](const std::string& name) {
+                return std::any_of(module.components.begin(), module.components.end(), [&name](const auto& entry) {
+                    return entry.second.type == dCircuit::ComponentType::UNDERGROUND_IN && entry.second.label == name;
+                });
+            });
+        } else if (type == dCircuit::ComponentType::UNDERGROUND_OUT) {
+            // Most of the time the user wants an exit for the entrance that was placed last
+            const Component* newest = nullptr;
+            for (const auto& [id, other] : module.components) {
+                if (other.type == dCircuit::ComponentType::UNDERGROUND_IN && (newest == nullptr || id > newest->id)) {
+                    newest = &other;
+                }
+            }
+            if (newest != nullptr) {
+                component.label = newest->label;
+                component.settings = newest->settings;
+            }
         }
         return dEditor::Fragment{{component}, {}};
     }
@@ -452,9 +474,27 @@ namespace editor {
             }
         }
 
+        // A copied Underground Cable gets a new name, so it does not take the exits of the original one. Pasted exits without
+        // their entrance keep the name, so they are more exits of the existing cable.
+        std::unordered_map<std::string, std::string> new_names;
+        for (const Component& component : fragment.components) {
+            if (component.type == dCircuit::ComponentType::UNDERGROUND_IN && !component.label.empty() && !new_names.contains(component.label)) {
+                new_names[component.label] = Find_unique_name(component.label, [&](const std::string& name) {
+                    const bool in_module = std::any_of(module.components.begin(), module.components.end(), [&name](const auto& entry) {
+                        return entry.second.type == dCircuit::ComponentType::UNDERGROUND_IN && entry.second.label == name;
+                    });
+                    const bool is_taken = std::any_of(new_names.begin(), new_names.end(), [&name](const auto& entry) { return entry.second == name; });
+                    return in_module || is_taken;
+                });
+            }
+        }
+
         dEditor::Selection inserted;
         std::unordered_map<ComponentId, ComponentId> new_ids;
         for (Component component : fragment.components) {
+            if (const auto new_name = new_names.find(component.label); new_name != new_names.end() && dCircuit::Is_underground(component.type)) {
+                component.label = new_name->second;
+            }
             const ComponentId old_id = component.id;
             component.id = module.next_id++;
             component.pos = component.pos + offset;

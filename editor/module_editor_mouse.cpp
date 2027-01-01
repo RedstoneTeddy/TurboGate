@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <stdexcept>
+#include <unordered_set>
 #include <utility>
 
 #include "../circuit/editing.hpp"
@@ -34,13 +36,14 @@ namespace {
         return found == geometry.wires.end() ? nullptr : &*found;
     }
 
-    // A meter, a null output or a cable node fits to every cable, because it gets the width of the cable when it is connected.
+    // A meter, a null output, a cable node or an underground entrance fits to every cable, because it gets the width of the cable when it is connected.
     // Returns this width, or nothing if this wire does not go to one of them.
     std::optional<int> Get_meter_width(const dCircuit::Project& project, const Module& module, const dCircuit::PinRef& from, const dCircuit::PinRef& to) {
         const auto target = module.components.find(to.component);
         const auto source = module.components.find(from.component);
         if (target == module.components.end() || (target->second.type != dCircuit::ComponentType::METER && target->second.type != dCircuit::ComponentType::NULL_OUTPUT
-                                                     && target->second.type != dCircuit::ComponentType::CABLE_NODE)
+                                                     && target->second.type != dCircuit::ComponentType::CABLE_NODE
+                                                     && target->second.type != dCircuit::ComponentType::UNDERGROUND_IN)
             || source == module.components.end() || !circuit::Check_settings(source->second).empty()) {
             return std::nullopt;
         }
@@ -369,25 +372,58 @@ namespace editor {
         if (bend_points.empty()) {
             bend_points = this->free_way;
         }
+        WirePlan plan;
+        if (this->many_wires && this->wire_end_pin && this->wire_end_pin->ref == other_pin) {
+            plan = this->Get_wire_plan();
+        }
+        if (plan.wires.empty() || plan.wires.front() != std::pair(from, to)) {
+            plan = WirePlan{{{from, to}}, {}, 0}; // Only the drawn wire
+        }
 
         this->Cancel();
         this->Edit([&](Module& module) {
-            dCircuit::Wire same_cable; // Its label and color are for all wires from this output
-            for (const auto& [id, wire] : module.wires) {
-                if (wire.from == from) {
-                    same_cable = wire;
-                    break;
+            std::unordered_set<dCircuit::WireId> more_wires;
+            for (const auto& [plan_from, plan_to] : plan.wires) {
+                dCircuit::Wire same_cable; // Its label and color are for all wires from this output
+                for (const auto& [id, wire] : module.wires) {
+                    if (wire.from == plan_from) {
+                        same_cable = wire;
+                        break;
+                    }
+                }
+                if (const auto meter_width = Get_meter_width(this->project, module, plan_from, plan_to)) {
+                    module.components.at(plan_to.component).settings = dCircuit::InteractionSettings{*meter_width};
+                }
+                const dCircuit::PinRef& target = plan_to;
+                std::erase_if(module.wires, [&target](const auto& entry) { return entry.second.to == target; }); // The new wire replaces the old one
+                const bool is_drawn = more_wires.empty() && plan_from == from && plan_to == to;
+                dCircuit::WireId id = 0;
+                try {
+                    id = circuit::Add_wire(this->project, module, plan_from, plan_to, is_drawn ? bend_points : std::vector<GridPos>{});
+                } catch (const std::invalid_argument&) {
+                    plan.skipped++; // The plan only looks at the bit widths
+                    continue;
+                }
+                module.wires.at(id).label = same_cable.label;
+                module.wires.at(id).color = same_cable.color;
+                if (is_drawn) {
+                    Clean_wire(this->project, module, id);
+                } else {
+                    more_wires.insert(id);
                 }
             }
-            if (const auto meter_width = Get_meter_width(this->project, module, from, to)) {
-                module.components.at(to.component).settings = dCircuit::InteractionSettings{*meter_width};
-            }
-            std::erase_if(module.wires, [&to](const auto& entry) { return entry.second.to == to; }); // The new wire replaces the old one
-            const dCircuit::WireId id = circuit::Add_wire(this->project, module, from, to, bend_points);
-            module.wires.at(id).label = same_cable.label;
-            module.wires.at(id).color = same_cable.color;
-            Clean_wire(this->project, module, id);
+            editor::Find_new_ways(this->project, module, more_wires); // The others find their own way
         });
+        if (plan.skipped > 0) {
+            this->message = std::to_string(plan.skipped) + (plan.skipped == 1 ? " pin was" : " pins were") + " left out, because the bit widths do not fit";
+        }
+    }
+
+    WirePlan ModuleEditor::Get_wire_plan() const {
+        if (this->mode != Mode::WIRE || !this->wire_end_pin) {
+            return {};
+        }
+        return Plan_many_wires(this->project, this->Get_module(), this->wire_draft.start, this->wire_end_pin->ref, this->selection.components);
     }
 
     std::vector<GridPos> ModuleEditor::Get_wire_draft_path() const {

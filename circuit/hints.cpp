@@ -4,6 +4,7 @@
 #include <compare>
 #include <map>
 #include <numeric>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -91,8 +92,9 @@ namespace {
 
 
 
-    void Add_hint(std::vector<Problem>& hints, const dCircuit::Module& module, ProblemLevel level, const std::string& message, const std::vector<ComponentId>& ids) {
-        hints.push_back(Problem{level, message, module.id, ids.front(), 0, {ids.begin() + 1, ids.end()}});
+    void Add_hint(std::vector<Problem>& hints, const dCircuit::Module& module, ProblemLevel level, const std::string& message, const std::vector<ComponentId>& ids,
+                  dCircuit::QuickFix fix = dCircuit::QuickFix::NONE) {
+        hints.push_back(Problem{level, message, module.id, ids.front(), 0, {ids.begin() + 1, ids.end()}, fix});
     }
 
     // Two keys with the same code still work, but the circuit can not tell them apart
@@ -124,7 +126,7 @@ namespace {
             const std::string name = Is_blank(component.label) ? "" : "\"" + component.label + "\" ";
             Add_hint(hints, module, ProblemLevel::INFO, "The module input " + name + "does nothing", {component.id});
         } else {
-            Add_hint(hints, module, ProblemLevel::INFO, output_count == 1 ? "The output is not used" : "None of the outputs is used", {component.id});
+            Add_hint(hints, module, ProblemLevel::INFO, output_count == 1 ? "The output is not used" : "None of the outputs is used", {component.id}, dCircuit::QuickFix::ADD_NULL_OUTPUT);
         }
     }
 
@@ -143,12 +145,13 @@ namespace {
         for (const auto& [key, ids] : port_names) {
             if (ids.size() > 1) {
                 const std::string kind = key.first == PinDirection::INPUT ? " inputs" : " outputs";
-                Add_hint(hints, module, ProblemLevel::WARNING, std::to_string(ids.size()) + kind + " have the same name \"" + key.second + "\"", ids);
+                Add_hint(hints, module, ProblemLevel::WARNING, std::to_string(ids.size()) + kind + " have the same name \"" + key.second + "\"", ids, dCircuit::QuickFix::NAME_MODULE_PINS);
             }
         }
         if (!ports_without_name.empty()) {
             const std::size_t count = ports_without_name.size();
-            Add_hint(hints, module, ProblemLevel::INFO, count == 1 ? "A module pin has no name" : std::to_string(count) + " module pins have no name", ports_without_name);
+            Add_hint(hints, module, ProblemLevel::INFO, count == 1 ? "A module pin has no name" : std::to_string(count) + " module pins have no name", ports_without_name,
+                     dCircuit::QuickFix::NAME_MODULE_PINS);
         }
     }
 }
@@ -165,6 +168,8 @@ namespace circuit {
 
         std::vector<Box> boxes;
         std::vector<const Component*> ports;
+        std::set<std::string> exit_names;
+        std::vector<const Component*> entrances;
         for (const Component* component : Sort_by_id(module.components)) {
             if (dCircuit::Is_decoration(component->type) || !Check_settings(*component).empty()) { // Wrong settings are already an error
                 continue;
@@ -182,6 +187,11 @@ namespace circuit {
                 }
                 ports.push_back(component);
             }
+            if (component->type == ComponentType::UNDERGROUND_OUT) {
+                exit_names.insert(component->label);
+            } else if (component->type == ComponentType::UNDERGROUND_IN) {
+                entrances.push_back(component);
+            }
             if (!used_components.contains(component->id)) {
                 Add_unused_hint(hints, project, module, *component);
             }
@@ -191,6 +201,11 @@ namespace circuit {
             Add_hint(hints, module, ProblemLevel::WARNING, std::to_string(pile.size()) + " components are on top of each other", pile);
         }
         Add_name_hints(hints, module, ports);
+        for (const Component* entrance : entrances) {
+            if (!Is_blank(entrance->label) && !exit_names.contains(entrance->label)) {
+                Add_hint(hints, module, ProblemLevel::INFO, "The Underground Cable \"" + entrance->label + "\" has no exit yet", {entrance->id}, dCircuit::QuickFix::ADD_UNDERGROUND_EXIT);
+            }
+        }
         return hints;
     }
 

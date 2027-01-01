@@ -4,6 +4,8 @@
 #include <array>
 #include <format>
 #include <numeric>
+#include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -165,6 +167,9 @@ namespace ui {
         bool has_changed = Input_row("Name", this->component.label);
         this->removed_part.reset();
         has_changed |= this->Draw_settings(document);
+        if (dCircuit::Is_underground(this->component.type)) {
+            has_changed |= this->Draw_underground(module_editor);
+        }
 
         if (std::holds_alternative<dCircuit::PortSettings>(this->component.settings) && PortList::Draw_position(module_editor, this->component)) {
             return; // Everything else has to wait, because the module is different now
@@ -216,7 +221,10 @@ namespace ui {
             if (this->component.type == ComponentType::LAMP) {
                 has_changed |= Draw_lamp(*interaction);
             }
-            if (this->component.type != ComponentType::BUTTON && !interaction->is_color) { // A button is always only on or off
+            if (this->component.type == ComponentType::UNDERGROUND_OUT) { // Always the same as the entrance
+                Text_row("Bit width", std::to_string(interaction->bit_width));
+                ImGui::SetItemTooltip("An exit always has the bit width of its entrance");
+            } else if (this->component.type != ComponentType::BUTTON && !interaction->is_color) { // A button is always only on or off
                 has_changed |= Number_row("Bit width", interaction->bit_width);
                 if (this->component.type == ComponentType::SWITCH) {
                     ImGui::SetItemTooltip("1 = a normal switch, on or off.\nMore = a number for a wide cable. Click on it in the simulation to type the number.");
@@ -246,6 +254,48 @@ namespace ui {
         } else if (const auto* settings = std::get_if<dCircuit::ModuleSettings>(&this->component.settings)) {
             const auto module = document.Get_project().modules.find(settings->module_id);
             Text_row("Module", module == document.Get_project().modules.end() ? "does not exist anymore" : module->second.name);
+        }
+        return has_changed;
+    }
+
+    // UNDERGROUND_IN and UNDERGROUND_OUT: the name connects them
+    bool PropertiesPanel::Draw_underground(editor::ModuleEditor& module_editor) {
+        const dCircuit::Module& module = module_editor.Get_module();
+        bool has_changed = false;
+        std::set<std::string> entrance_names;
+        dEditor::Selection whole_cable;
+        for (const auto& [id, other] : module.components) {
+            if (other.type == ComponentType::UNDERGROUND_IN) {
+                entrance_names.insert(other.label);
+            }
+            if (dCircuit::Is_underground(other.type) && other.label == this->component.label) {
+                whole_cable.components.insert(id);
+            }
+        }
+        const std::size_t exit_count = static_cast<std::size_t>(std::count_if(whole_cable.components.begin(), whole_cable.components.end(), [&module](dCircuit::ComponentId id) {
+            return module.components.at(id).type == ComponentType::UNDERGROUND_OUT;
+        }));
+
+        if (this->component.type == ComponentType::UNDERGROUND_OUT) {
+            Begin_row("Entrance");
+            const bool has_entrance = entrance_names.contains(this->component.label);
+            if (ImGui::BeginCombo("##entrance", has_entrance ? this->component.label.c_str() : "(none)")) {
+                for (const std::string& name : entrance_names) {
+                    if (ImGui::Selectable(name.c_str(), name == this->component.label)) {
+                        this->component.label = name;
+                        has_changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("The signal of this entrance comes out here. The name of the exit is the name of the entrance.");
+        } else {
+            Text_row("Exits", std::to_string(exit_count));
+            ImGui::SetItemTooltip("Place an Underground Exit and choose this name. Then the signal comes out there, without a wire.");
+        }
+        Begin_row("Cable");
+        if (ImGui::Button("Select entrance and exits")) {
+            module_editor.Select(whole_cable);
         }
         return has_changed;
     }

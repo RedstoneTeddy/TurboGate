@@ -8,6 +8,7 @@
 #include "../circuit/pins.hpp"
 #include "../circuit/validation.hpp"
 #include "actions.hpp"
+#include "quick_fixes.hpp"
 #include "routing.hpp"
 
 using dCircuit::GridPos;
@@ -43,6 +44,7 @@ namespace editor {
     }
 
     void ModuleEditor::Finish_edit(Module before) {
+        circuit::Sync_underground_widths(this->Get_editable_module()); // After renaming an exit or changing an entrance
         this->Module_changed();
         if (this->Get_module() == before) {
             return;
@@ -87,6 +89,13 @@ namespace editor {
         from.pop_back();
         this->edit_count++;
         this->Module_changed();
+    }
+
+    bool ModuleEditor::Apply_fix(const dCircuit::Problem& problem, const std::filesystem::path& project_folder) {
+        this->Cancel();
+        bool has_changed = false;
+        this->Edit([&](Module& module) { has_changed = editor::Apply_fix(this->project, module, problem, project_folder); });
+        return has_changed;
     }
 
     void ModuleEditor::Undo() {
@@ -233,9 +242,19 @@ namespace editor {
         if (!this->message.empty()) {
             return false;
         }
+        const std::string old_label = old_component->second.label;
+        const bool renames_cable = component.type == dCircuit::ComponentType::UNDERGROUND_IN && component.label != old_label
+            && circuit::Find_underground_entrance(this->Get_module(), old_label) == &old_component->second;
         this->Edit([&](Module& module) {
             module.components.at(component.id) = component;
             Remove_lost_wires(this->project, module, component.id);
+            if (renames_cable) { // The exits keep their entrance
+                for (auto& [id, exit] : module.components) {
+                    if (exit.type == dCircuit::ComponentType::UNDERGROUND_OUT && exit.label == old_label) {
+                        exit.label = component.label;
+                    }
+                }
+            }
         });
         return true;
     }

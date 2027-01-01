@@ -114,6 +114,8 @@ namespace dCircuit {
         SPLITTER,
         MERGER,
         CABLE_NODE, // One signal in, as many cables out as you want. Only to organize the cables, the simulation does not see it
+        UNDERGROUND_IN,  // An Underground Cable starts here. The label is its name
+        UNDERGROUND_OUT, // ... and comes out here, at every exit with the same name in the same module
         // Sources
         CONSTANT,
         CLOCK,
@@ -762,6 +764,12 @@ How it works:
 - **The example** can be changed, but saving asks for a new folder. `make` copies the assets again, so your changes would be lost there.
 - **Make a module from a selection:** the selected parts move into a new module, and an instance of it takes their place. Every signal that crosses the border of the selection becomes one pin, named after the cable label or what it was connected to. Switches, buttons, lamps, displays and module pins stay outside. Undo brings the old parts back, but the new module stays in the library.
 - **Cable Nodes** (library, "Cables") are a small dark box with one input and one output, to bring a signal to a fixed place, for example to the edge of a group, and fan it out from there. They take the width of the cable that is connected to their input, like a Meter. The compiler goes through them like through a Splitter (`Compiler::Follow_output`), so they are no nodes of the simulation and cost nothing.
+- **Underground Cables** (library, "Cables"), like the underground belts in factory games: an **Underground Entrance** takes a signal, and every **Underground Exit** with the same name in the same module gives it out again, without a wire in between. The name is the label of the component.
+    - New entrances get a free name ("Cable 3"), a new exit gets the name of the newest entrance. The exit has a list of all entrances in its properties. Renaming an entrance takes its exits along.
+    - The entrance takes the width of the cable like a Meter. The exits always get the width of their entrance (`circuit::Sync_underground_widths`, after every edit in `ModuleEditor::Finish_edit`).
+    - Errors: an entrance without a name, two entrances with the same name, an exit without an entrance, different widths. An entrance without exits is an info.
+    - The compiler goes from an exit to the input of its entrance, like through a Cable Node, so they cost nothing. Every copy of a module has its own cables.
+    - Copying an entrance gives it a new name, together with the exits that were copied with it. A copied exit alone stays at its cable. "Make module" refuses to cut a cable in two.
 - **Disks** (library, "Memory") are permanent memory. Inputs: address, data in, read, write. Outputs: data out, busy, done.
     - An access starts when read or write turns on (an edge, so a request that stays on until "done" does not start twice; if both are on, it writes). While it is busy, it ignores its inputs.
     - Time: "Seek ticks" (default 20) for a new address, "Next ticks" (default 2) for the same address as the last access or the one after it. Exact ticks, so the simulation stays the same on every computer. Then "done" is on for 1 tick, and data out has the word that was read.
@@ -776,6 +784,9 @@ How it works:
     - **Warning** (yellow): probably a mistake. Inputs that are not connected, components on top of each other (one line for the whole pile), pins with the same name, a ROM without a file, an empty module that is used, and signals that never settle at the start (chapter 5.5).
     - **Info** (gray): normal while you are still building. To silence "The output is not used" on purpose, connect a **Null Output**: it takes the width of the cable like a Meter, and the compiler makes no node for it, so it costs nothing. Modules that the main module never needs (also gray in the library), outputs nobody uses, module inputs that do nothing, pins without a name. An unused module only gets this one info. The number in the title of the panel does not count infos.
     - `circuit/validation` finds the errors and the inputs that are not connected, `circuit/hints` almost everything else.
+    - **Quick fixes:** some problems have a button in front of them (`dCircuit::QuickFix`, done in `editor/quick_fixes`). Delete a broken wire or a second wire to the same input, connect all open inputs of a component to a Constant 0, give all unused outputs a Null Output, give a Disk its own file, name the module pins (and make double names unique), add an exit to an Underground Cable. The new components are placed in front of the pins, turned like the component, every second one further away. Each fix is one undo step in its module. Fixed problems of the last start disappear from the list until the next start.
+- **Many wires at once:** hold `Ctrl` when you finish a wire (`editor/many_wires`). Each end is a *row*, this pin and the next ones of the same component, or a *column*: the same pin of all selected components, from top to bottom, if its component is selected with others and the other one is not. Both start at the pin of the drawn wire. Pairs with different widths are left out, and a message says how many. While drawing with `Ctrl`, the other wires are shown as straight lines, and a tooltip says how many there will be.
+- **Module folders:** in the library, right-click on a module > Move to folder, or the button "New Folder". Folders and their modules have their own order (right click > Move up / Move down), the modules without a folder are sorted by name, the main module is always at the top. While searching, the folders are not shown. They are saved in `project.json` (`module_folders`), without modules that do not exist anymore.
 - **Sort the pins of a module:** drag them in the properties while nothing is selected, or use the arrows or "Sort by Position". The wires on all instances stay connected.
 
 
@@ -793,7 +804,7 @@ MyComputer/
         program.bin       content of ROM and RAM
 ```
 
-- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 8 added wait steps in tests and "Start at 0" for constants, version 7 keypads, version 6 screens, version 5 comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
+- **Modules** are JSON with a version number, so old projects can still be opened after we change something. Version 9 added Disks, Cable Nodes, Null Outputs, Underground Cables and the folders of the modules. Version 8 added wait steps in tests and "Start at 0" for constants, version 7 keypads, version 6 screens, version 5 comments, version 4 groups, version 3 the tests of modules. Version 2 removed the clock of the RAM, module pins in the main module and wide buttons. When an old project is opened, the pins in the main module become switches and lamps, and the clock wire of a RAM is removed.
 - **Settings** of the program (V-Sync, frame limit, grid, minimap, size of the user interface, start page, saving automatically) are in `settings.json` next to the program, because they do not belong to a project.
 - **File dialogs** (`engine/file_dialog`): the normal one of Windows, and `zenity` or `kdialog` on Linux. If none of them is installed, you type the path.
 - **Saving is safe:** a new file is written first and then replaces the old one, so a crash never destroys your project.

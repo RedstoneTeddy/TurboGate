@@ -68,6 +68,7 @@ namespace sim {
 
     void Compiler::Reset() {
         this->wire_lookups.clear();
+        this->underground_entrances.clear();
         this->component_counts.clear();
         this->sorted_components.clear();
         this->done_steps = 0;
@@ -96,6 +97,12 @@ namespace sim {
             WireLookup& lookup = this->wire_lookups[module.id];
             for (const auto& [id, wire] : module.wires) {
                 lookup[dCircuit::Get_pin_key(wire.to)] = wire.from;
+            }
+            auto& entrances = this->underground_entrances[module.id];
+            for (const auto& [id, component] : module.components) {
+                if (component.type == ComponentType::UNDERGROUND_IN) {
+                    entrances[component.label] = id; // The validation makes sure that every name is there only once
+                }
             }
         }
     }
@@ -198,10 +205,17 @@ namespace sim {
             case ComponentType::DISK: {
                 const auto& settings = std::get<dCircuit::MemorySettings>(component.settings);
                 const std::filesystem::path path = std::filesystem::absolute(this->folder / util::Text_to_path(settings.file_path)).lexically_normal();
-                if (const auto [other, is_new] = this->disk_files.emplace(path, instance); !is_new) {
-                    this->Add_problem(instance, component.id, other->second == instance
-                        ? "Another Disk in this module uses the same file. Every Disk needs its own file."
-                        : "Another Disk uses the same file, maybe this Disk in another copy of the module. Every Disk needs its own file.");
+                if (const auto [other, is_new] = this->disk_files.emplace(path, DiskUser{instance, component.id}); !is_new) {
+                    const bool is_same_disk = other->second.component == component.id && this->instances[other->second.instance].module_id == this->instances[instance].module_id;
+                    if (is_same_disk) { // Another file would not help, every copy of the module has the same settings
+                        this->Add_problem(instance, component.id, "This Disk is in another copy of the module too, and all copies use the same file. "
+                                                                  "Every Disk needs its own file, so use the module only once.");
+                    } else {
+                        this->Add_problem(instance, component.id, other->second.instance == instance
+                            ? "Another Disk in this module uses the same file. Every Disk needs its own file."
+                            : "Another Disk in another module uses the same file. Every Disk needs its own file.",
+                            dCircuit::QuickFix::NEW_DISK_FILE);
+                    }
                 }
                 std::vector<std::uint64_t> words;
                 std::error_code ignored;
@@ -233,6 +247,8 @@ namespace sim {
             case ComponentType::SPLITTER: // These are no nodes. Follow_output goes through them, or nobody reads them
             case ComponentType::MERGER:
             case ComponentType::CABLE_NODE:
+            case ComponentType::UNDERGROUND_IN:
+            case ComponentType::UNDERGROUND_OUT:
             case ComponentType::LAMP:
             case ComponentType::NUMBER_DISPLAY:
             case ComponentType::NULL_OUTPUT:
@@ -350,6 +366,11 @@ namespace sim {
             case ComponentType::CABLE_NODE: // The same bits as at its input
                 this->Follow_input({output.instance, output.component, 0, output.first_bit, output.bit_width}, signal);
                 break;
+            case ComponentType::UNDERGROUND_OUT: { // The same bits as at the input of the entrance with the same name
+                const dCircuit::ComponentId entrance = this->underground_entrances.at(current.module_id).at(target.label);
+                this->Follow_input({output.instance, entrance, 0, output.first_bit, output.bit_width}, signal);
+                break;
+            }
             case ComponentType::MODULE: // Go into the module. The pin is the id of the MODULE_OUTPUT inside.
                 this->Follow_input({current.children.at(output.component), output.pin, 0, output.first_bit, output.bit_width}, signal);
                 break;
@@ -392,14 +413,14 @@ namespace sim {
         return this->project.modules.at(this->instances[instance].module_id).components.at(component);
     }
 
-    void Compiler::Add_problem(InstanceIndex instance, ComponentId component, const std::string& message) {
+    void Compiler::Add_problem(InstanceIndex instance, ComponentId component, const std::string& message, dCircuit::QuickFix fix) {
         // Every instance of a module has the same problem, but it should only be in the list once
         const dCircuit::ModuleId module_id = this->instances[instance].module_id;
         const bool is_known = std::any_of(this->problems.begin(), this->problems.end(), [&](const dCircuit::Problem& problem) {
             return problem.module_id == module_id && problem.component == component && problem.message == message;
         });
         if (!is_known) {
-            this->problems.push_back(dCircuit::Problem{dCircuit::ProblemLevel::CRITICAL, message, module_id, component, 0});
+            this->problems.push_back(dCircuit::Problem{dCircuit::ProblemLevel::CRITICAL, message, module_id, component, 0, {}, fix});
         }
     }
 }

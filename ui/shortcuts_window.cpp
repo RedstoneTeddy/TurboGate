@@ -26,6 +26,7 @@ namespace {
         }},
         {"Wires", {
             {"Drag from pin to pin, or click both", "New wire. Clicks in between add corners"},
+            {"Hold Ctrl at the end of a wire", "Connects the next pins too, in order. Or the same pin of all selected components, from top to bottom"},
             {"Drag from a wire", "New wire with the same signal"},
             {"Drag a selected wire", "Moves this piece of it"},
             {"Right click > Find a New Way", "Forgets the old corners and goes around things"},

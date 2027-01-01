@@ -33,6 +33,8 @@ namespace {
 
     const render::Color CABLE_BODY_COLOR = {74, 78, 96}; // Splitter and Merger
     const render::Color CABLE_TEXT_COLOR = {255, 255, 255};
+    const render::Color TUNNEL_COLOR = {24, 25, 32}; // The opening where an Underground Cable goes into the ground
+    const float TUNNEL_DEPTH = 0.8f;
 
     const render::Color COMMENT_COLOR = {255, 247, 196};
     const render::Color COMMENT_BORDER_COLOR = {205, 186, 110};
@@ -260,6 +262,11 @@ namespace render {
             case ComponentType::NUMBER_DISPLAY: text = "Number"; break;
             case ComponentType::NULL_OUTPUT: text = "Null"; break;
             case ComponentType::CABLE_NODE: color = CABLE_BODY_COLOR; break; // Looks like a part of the cables
+            case ComponentType::UNDERGROUND_IN:
+            case ComponentType::UNDERGROUND_OUT:
+                color = CABLE_BODY_COLOR;
+                title = component.label.empty() ? "?" : component.label;
+                break;
             case ComponentType::MODULE_INPUT:
             case ComponentType::MODULE_OUTPUT:
                 text = component.label.empty() ? "?" : component.label;
@@ -285,6 +292,15 @@ namespace render {
         }
 
         this->scene.shapes.push_back(ShapeInstance{corner, size, radius, 0.2f, color, DARK});
+        if (dCircuit::Is_underground(component.type)) {
+            // The dark opening: the entrance has it at the output side, the exit at the input side
+            const glm::vec2 unrotated = is_turned ? glm::vec2(size.y, size.x) : size;
+            const float start = component.type == ComponentType::UNDERGROUND_IN ? unrotated.x - TUNNEL_DEPTH : 0.0f;
+            const glm::vec2 tunnel_corner = To_canvas(component, unrotated, {start, 0.35f});
+            const glm::vec2 other_corner = To_canvas(component, unrotated, {start + TUNNEL_DEPTH, unrotated.y - 0.35f});
+            const glm::vec2 min = glm::min(tunnel_corner, other_corner);
+            this->scene.shapes.push_back(ShapeInstance{min, glm::abs(tunnel_corner - other_corner), 0.25f, 0.0f, TUNNEL_COLOR, TUNNEL_COLOR});
+        }
         if (!text.empty()) {
             this->Add_text(text, corner + size * 0.5f, TEXT_SIZE * 0.9f, TextAlignment::CENTER, TEXT_COLOR, width - 1.0f, component.rotation);
         }

@@ -22,6 +22,11 @@ namespace circuit {
     dCircuit::WireId Add_wire(const dCircuit::Project& project, dCircuit::Module& module, const dCircuit::PinRef& from, const dCircuit::PinRef& to,
                               const std::vector<dCircuit::GridPos>& bend_points = {});
 
+    // Underground Cables: the entrance with this name, or nullptr if there is none or more than one
+    const dCircuit::Component* Find_underground_entrance(const dCircuit::Module& module, const std::string& name);
+    // Every exit gets the bit width of its entrance. Returns true if something changed
+    bool Sync_underground_widths(dCircuit::Module& module);
+
     dCircuit::PinRef Input_pin(dCircuit::ComponentId component, std::uint32_t pin = 0);
     dCircuit::PinRef Output_pin(dCircuit::ComponentId component, std::uint32_t pin = 0);
 }

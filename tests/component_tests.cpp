@@ -395,6 +395,114 @@ namespace {
               && loop.compiler.Get_problems().front().message.contains("loop without any gate"));
     }
 
+    // An Underground Cable: the signal goes from the entrance to every exit with the same name, without a wire
+    void Test_underground() {
+        const dCircuit::InteractionSettings width8{8};
+        Bench bench;
+        const ComponentId input = bench.Add_switch(8);
+        const ComponentId entrance = Add_component(bench.main, ComponentType::UNDERGROUND_IN, {}, width8, "data");
+        const ComponentId exit = Add_component(bench.main, ComponentType::UNDERGROUND_OUT, {}, width8, "data");
+        const ComponentId second_exit = Add_component(bench.main, ComponentType::UNDERGROUND_OUT, {}, width8, "data");
+        const ComponentId splitter = bench.Add(ComponentType::SPLITTER, dCircuit::CableSettings{{4, 4}});
+        const ComponentId display = bench.Add(ComponentType::NUMBER_DISPLAY, width8);
+        const ComponentId high = bench.Add(ComponentType::NUMBER_DISPLAY, dCircuit::InteractionSettings{4});
+        bench.Connect(Output_pin(input), Input_pin(entrance));
+        bench.Connect(Output_pin(exit), Input_pin(display));
+        bench.Connect(Output_pin(second_exit), Input_pin(splitter));
+        bench.Connect(Output_pin(splitter, 1), Input_pin(high));
+        Check("No problems", circuit::Find_problems(bench.project, bench.main).empty());
+        bench.Start();
+        Check_equal("No nodes in the simulation, only the switch", bench.compiler.Get_circuit().nodes.size() - 1, 1);
+        bench.Set(input, 0xA5);
+        Check_equal("At the first exit without a tick", bench.Read(Input_pin(display)), 0xA5);
+        Check_equal("At the second exit, through a splitter", bench.Read(Input_pin(high)), 0xA);
+        Check_equal("The value at the exit itself", bench.Read(Output_pin(second_exit)), 0xA5);
+
+        // Sizes and pins
+        const std::vector<PinInfo> entrance_pins = circuit::Get_pins(bench.project, bench.main.components.at(entrance));
+        const std::vector<PinInfo> exit_pins = circuit::Get_pins(bench.project, bench.main.components.at(exit));
+        Check("The entrance has only an input", entrance_pins.size() == 1 && entrance_pins[0].ref.direction == PinDirection::INPUT && entrance_pins[0].bit_width == 8);
+        Check("The exit has only an output", exit_pins.size() == 1 && exit_pins[0].ref.direction == PinDirection::OUTPUT);
+        Check("Both are small", circuit::Get_size(bench.project, bench.main.components.at(entrance)) == GridPos{2, 2});
+
+        // The exits take the width of their entrance
+        std::get<dCircuit::InteractionSettings>(bench.main.components.at(entrance).settings).bit_width = 4;
+        Check("Syncing changes the exits", circuit::Sync_underground_widths(bench.main));
+        Check_equal("The exit has 4 bits now", std::get<dCircuit::InteractionSettings>(bench.main.components.at(second_exit).settings).bit_width, 4);
+        Check("Nothing to do the second time", !circuit::Sync_underground_widths(bench.main));
+
+        // Inside of a module, every copy has its own cable
+        Project project;
+        Module& inner = Add_module(project, "Inner");
+        Module& main = Add_module(project, "Main");
+        project.main_module = main.id;
+        const ComponentId port_in = Add_component(inner, ComponentType::MODULE_INPUT, {}, dCircuit::PortSettings{8, 0}, "in");
+        const ComponentId port_out = Add_component(inner, ComponentType::MODULE_OUTPUT, {}, dCircuit::PortSettings{8, 0}, "out");
+        const ComponentId inner_entrance = Add_component(inner, ComponentType::UNDERGROUND_IN, {}, width8, "x");
+        const ComponentId inner_exit = Add_component(inner, ComponentType::UNDERGROUND_OUT, {}, width8, "x");
+        Add_wire(project, inner, Output_pin(port_in), Input_pin(inner_entrance));
+        Add_wire(project, inner, Output_pin(inner_exit), Input_pin(port_out));
+        std::vector<ComponentId> switches;
+        std::vector<ComponentId> displays;
+        for (int i = 0; i < 2; i++) {
+            const ComponentId copy = Add_component(main, ComponentType::MODULE, {}, dCircuit::ModuleSettings{inner.id});
+            switches.push_back(Add_component(main, ComponentType::SWITCH, {}, width8));
+            displays.push_back(Add_component(main, ComponentType::NUMBER_DISPLAY, {}, width8));
+            Add_wire(project, main, Output_pin(switches.back()), Input_pin(copy, port_in));
+            Add_wire(project, main, Output_pin(copy, port_out), Input_pin(displays.back()));
+        }
+        sim::Compiler compiler;
+        Check("The modules can run", compiler.Compile(project, ""));
+        sim::EventSimulator simulator;
+        simulator.Load(compiler.Get_circuit());
+        simulator.Set_source(compiler.Get_node(sim::MAIN_INSTANCE, switches[0]).value(), 12);
+        simulator.Set_source(compiler.Get_node(sim::MAIN_INSTANCE, switches[1]).value(), 34);
+        const auto read = [&](ComponentId display) {
+            return compiler.Get_signal(sim::MAIN_INSTANCE, circuit::Find_pin(project, main, Input_pin(display)).value()).Read(simulator.Get_values().data());
+        };
+        Check("Each copy has its own value", read(displays[0]) == 12 && read(displays[1]) == 34);
+
+        // Problems
+        Bench broken;
+        const auto add = [&broken](ComponentType type, int bit_width, const std::string& name) {
+            return Add_component(broken.main, type, {}, dCircuit::InteractionSettings{bit_width}, name);
+        };
+        const ComponentId nameless = add(ComponentType::UNDERGROUND_IN, 1, "");
+        const ComponentId twin = add(ComponentType::UNDERGROUND_IN, 1, "twin");
+        const ComponentId other_twin = add(ComponentType::UNDERGROUND_IN, 1, "twin");
+        const ComponentId lost = add(ComponentType::UNDERGROUND_OUT, 1, "nowhere");
+        add(ComponentType::UNDERGROUND_IN, 4, "wide");
+        const ComponentId narrow = add(ComponentType::UNDERGROUND_OUT, 1, "wide");
+        const ComponentId lonely = add(ComponentType::UNDERGROUND_IN, 1, "lonely");
+        const std::vector<dCircuit::Problem> problems = circuit::Find_problems(broken.project, broken.main);
+        const auto has_problem = [&problems](ComponentId id, const std::string& text) {
+            return std::any_of(problems.begin(), problems.end(), [&](const dCircuit::Problem& problem) {
+                return problem.component == id && problem.level == dCircuit::ProblemLevel::CRITICAL && problem.message.contains(text);
+            });
+        };
+        Check("An entrance needs a name", has_problem(nameless, "needs a name"));
+        Check("A name only once", has_problem(twin, "2 Underground Entrances have the name \"twin\""));
+        const auto twins = std::find_if(problems.begin(), problems.end(), [twin](const dCircuit::Problem& problem) { return problem.component == twin && problem.message.contains("twin"); });
+        Check("Both twins are in one problem", twins != problems.end() && twins->more_components == std::vector<ComponentId>{other_twin});
+        Check("An exit needs an entrance", has_problem(lost, "There is no Underground Entrance \"nowhere\""));
+        Check("The same bit width", has_problem(narrow, "has 4 bit, but this exit has 1 bit"));
+        Check("The compiler stops", !broken.compiler.Compile(broken.project, ""));
+        const std::vector<dCircuit::Problem> hints = circuit::Find_hints(broken.project, broken.main);
+        Check("A hint for an entrance without exits", std::any_of(hints.begin(), hints.end(), [lonely](const dCircuit::Problem& hint) {
+            return hint.component == lonely && hint.message.contains("has no exit");
+        }));
+
+        // A cable into itself
+        Bench loop;
+        const ComponentId loop_entrance = Add_component(loop.main, ComponentType::UNDERGROUND_IN, {}, dCircuit::InteractionSettings{1}, "round");
+        const ComponentId loop_exit = Add_component(loop.main, ComponentType::UNDERGROUND_OUT, {}, dCircuit::InteractionSettings{1}, "round");
+        const ComponentId reader = loop.Add(ComponentType::BUFFER, dCircuit::GateSettings{1, 1});
+        loop.Connect(Output_pin(loop_exit), Input_pin(loop_entrance));
+        loop.Connect(Output_pin(loop_exit), Input_pin(reader));
+        Check("An exit connected to its entrance is a loop", !loop.compiler.Compile(loop.project, "")
+              && loop.compiler.Get_problems().front().message.contains("loop without any gate"));
+    }
+
     // A disk: a request takes some ticks, then "done" is on for one tick. Writes end up in its file.
     struct DiskBench : Bench {
         ComponentId disk = 0, address = 0, data = 0, read = 0, write = 0;
@@ -529,7 +637,7 @@ namespace {
         Add_component(main, ComponentType::MODULE, {0, 20}, dCircuit::ModuleSettings{drive.id});
         sim::Compiler twice_placed;
         Check("Two copies share the file", !twice_placed.Compile(project, "") && std::ranges::any_of(twice_placed.Get_problems(), [](const dCircuit::Problem& problem) {
-            return problem.message.contains("another copy of the module");
+            return problem.message.contains("another copy of the module") && problem.fix == dCircuit::QuickFix::NONE;
         }));
     }
 
@@ -902,6 +1010,7 @@ std::vector<Test> Get_component_tests() {
         {"Clocks, constants and switches", Test_sources},
         {"Constants that start at 0", Test_constant_start},
         {"Cable nodes", Test_cable_node},
+        {"Underground Cables", Test_underground},
         {"Disk: timing, saving and loading", Test_disk},
         {"Splitting and merging cables", Test_split_and_merge},
         {"SR latch out of components", Test_latch},

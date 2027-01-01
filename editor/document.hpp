@@ -46,6 +46,9 @@ namespace editor {
         // Deletes the module, and all instances of it in other modules. If the user undoes that in one of them, the module comes back.
         void Delete_module(dCircuit::ModuleId module_id); // Not possible for the main module
 
+        // The folders in the library. This is an edit of the project, but it can not be undone.
+        void Set_module_folders(const std::vector<dCircuit::ModuleFolder>& folders);
+
         const dCircuit::Project& Get_project() const { return this->project; }
         const std::filesystem::path& Get_folder() const { return this->folder; } // Empty = was never saved
         const std::vector<dCircuit::Problem>& Get_problems() const { return this->problems; } // Errors first, then warnings, then tips

@@ -41,6 +41,7 @@ namespace ui {
         bool Draw_equal_parts_popup(std::vector<int>& part_widths);
         bool Draw_screen(dCircuit::ScreenSettings& screen) const;
         static bool Draw_lamp(dCircuit::InteractionSettings& lamp);
+        bool Draw_underground(editor::ModuleEditor& module_editor);
         bool Draw_keypad(dCircuit::KeypadSettings& keypad) const;
         bool Draw_key_codes(dCircuit::KeypadSettings& keypad) const;
         bool Draw_memory(dCircuit::MemorySettings& memory, const std::filesystem::path& project_folder);

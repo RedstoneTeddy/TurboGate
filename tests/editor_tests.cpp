@@ -14,7 +14,9 @@
 #include "../circuit/wire_path.hpp"
 #include "../editor/actions.hpp"
 #include "../editor/document.hpp"
+#include "../circuit/hints.hpp"
 #include "../editor/geometry.hpp"
+#include "../editor/quick_fixes.hpp"
 #include "../simulation/compiler.hpp"
 #include "../simulation/event_simulator.hpp"
 #include "../test_circuits/counter_project.hpp"
@@ -291,6 +293,207 @@ namespace {
         Check("The wire of input 3 is gone", Get_connections(editor.Get_module()) == Get_connections(before));
         component.settings = dCircuit::GateSettings{1, 1};
         Check("1 input is not allowed", !editor.Change_component(component) && !editor.Get_message().empty());
+    }
+
+    // Placing, naming, copying and cutting out Underground Cables
+    void Test_underground_editing() {
+        Document document;
+        ModuleEditor& editor = document.Get_editor(document.Get_project().main_module);
+        const auto get = [&editor](ComponentId id) { return editor.Get_module().components.at(id); };
+        const auto get_width = [&get](ComponentId id) { return std::get<dCircuit::InteractionSettings>(get(id).settings).bit_width; };
+
+        const ComponentId source = Place(document, editor, ComponentType::SWITCH, {0, 0});
+        dCircuit::Component wide_source = get(source);
+        wide_source.settings = dCircuit::InteractionSettings{8};
+        editor.Change_component(wide_source);
+        const ComponentId entrance = Place(document, editor, ComponentType::UNDERGROUND_IN, {10, 0});
+        const ComponentId second_entrance = Place(document, editor, ComponentType::UNDERGROUND_IN, {10, 10});
+        Check_text("The first name", get(entrance).label, "Cable 1");
+        Check_text("The second name", get(second_entrance).label, "Cable 2");
+        const ComponentId exit = Place(document, editor, ComponentType::UNDERGROUND_OUT, {30, 10});
+        Check_text("An exit belongs to the newest entrance", get(exit).label, "Cable 2");
+
+        Draw_wire(document, editor, Output_pin(source), Input_pin(second_entrance));
+        Check_equal("The entrance gets the width of the cable", get_width(second_entrance), 8);
+        Check_equal("... and the exit too", get_width(exit), 8);
+
+        // Renaming the entrance takes the exits along
+        dCircuit::Component renamed = get(second_entrance);
+        renamed.label = "Bus";
+        Check("Renaming works", editor.Change_component(renamed));
+        Check_text("The exit has the new name", get(exit).label, "Bus");
+        editor.Undo();
+        Check_text("Undo brings back both names", get(exit).label + "/" + get(second_entrance).label, "Cable 2/Cable 2");
+
+        // A copy of the entrance is a new cable, a copy of an exit is another exit
+        editor.Select(dEditor::Selection{{second_entrance, exit}, {}});
+        editor.Start_floating(editor.Copy_selected());
+        Click(editor, {60, 60});
+        std::vector<std::string> names;
+        for (const ComponentId id : editor.Get_selection().components) {
+            names.push_back(get(id).label);
+        }
+        Check("The copy has a new name, for entrance and exit", names == std::vector<std::string>{"Cable 2 2", "Cable 2 2"});
+        editor.Select(dEditor::Selection{{exit}, {}});
+        editor.Start_floating(editor.Copy_selected());
+        Click(editor, {60, 80});
+        Check_text("A copied exit stays at its cable", get(*editor.Get_selection().components.begin()).label, "Cable 2");
+        document.Update();
+
+        // A new module can not take only a part of a cable
+        const auto result = editor::Extract_module(document.Get_project(), editor.Get_module(), {second_entrance});
+        Check("The cable would be cut in two", result.error.contains("Underground Cable \"Cable 2\""));
+    }
+
+    // With Ctrl, one wire connects many pins in order
+    void Test_many_wires() {
+        Document document;
+        ModuleEditor& editor = document.Get_editor(document.Get_project().main_module);
+        const auto place_cable = [&](ComponentType type, const dCircuit::CableSettings& settings, const Point& pos) {
+            const ComponentId id = Place(document, editor, type, pos);
+            dCircuit::Component component = editor.Get_module().components.at(id);
+            component.settings = settings;
+            editor.Change_component(component);
+            return id;
+        };
+        const auto ctrl_drag = [&](const PinRef& from, const PinRef& to) {
+            editor.Set_many_wires(true);
+            Drag(editor, To_point(Get_pos(document, editor, from)), To_point(Get_pos(document, editor, to)));
+            editor.Set_many_wires(false);
+        };
+        const auto has_wire = [&editor](const PinRef& from, const PinRef& to) {
+            return std::any_of(editor.Get_module().wires.begin(), editor.Get_module().wires.end(), [&](const auto& entry) {
+                return entry.second.from == from && entry.second.to == to;
+            });
+        };
+
+        // Row to row: a splitter into a merger
+        const ComponentId splitter = place_cable(ComponentType::SPLITTER, {{1, 1, 1, 1}}, {0, 0});
+        const ComponentId merger = place_cable(ComponentType::MERGER, {{1, 1, 1, 1}}, {20, 0});
+        ctrl_drag(Output_pin(splitter, 1), Input_pin(merger, 0));
+        Check_equal("3 wires, from the second output on", editor.Get_module().wires.size(), 3);
+        Check("In order", has_wire(Output_pin(splitter, 1), Input_pin(merger, 0)) && has_wire(Output_pin(splitter, 3), Input_pin(merger, 2)));
+        editor.Undo();
+        Check("Undo removes all of them", editor.Get_module().wires.empty());
+        Drag(editor, To_point(Get_pos(document, editor, Output_pin(splitter, 0))), To_point(Get_pos(document, editor, Input_pin(merger, 0))));
+        Check_equal("Without Ctrl only one", editor.Get_module().wires.size(), 1);
+        editor.Undo();
+
+        // Row to column: the outputs of the splitter into 4 selected gates, from top to bottom
+        std::vector<ComponentId> gates;
+        for (int i = 3; i >= 0; i--) { // Placed from the bottom, so the ids have the other order
+            gates.insert(gates.begin(), Place(document, editor, ComponentType::NOT, {40, 10.0 + 8.0 * i}));
+        }
+        editor.Select(dEditor::Selection{{gates.begin(), gates.end()}, {}});
+        ctrl_drag(Output_pin(splitter, 0), Input_pin(gates[0]));
+        Check_equal("4 wires into the gates", editor.Get_module().wires.size(), 4);
+        bool is_in_order = true;
+        for (std::size_t i = 0; i < 4; i++) {
+            is_in_order = is_in_order && has_wire(Output_pin(splitter, static_cast<std::uint32_t>(i)), Input_pin(gates[i]));
+        }
+        Check("Output i goes to the i-th gate from the top", is_in_order);
+
+        // Column to row: the outputs of the selected gates into the merger
+        editor.Select(dEditor::Selection{{gates.begin(), gates.end()}, {}});
+        ctrl_drag(Output_pin(gates[0]), Input_pin(merger, 0));
+        Check("The gates go into the merger", has_wire(Output_pin(gates[0]), Input_pin(merger, 0)) && has_wire(Output_pin(gates[3]), Input_pin(merger, 3)));
+        Check_equal("8 wires now", editor.Get_module().wires.size(), 8);
+        document.Update();
+        const std::vector<dCircuit::Problem> problems = circuit::Find_problems(document.Get_project(), editor.Get_module());
+        Check("No errors", std::none_of(problems.begin(), problems.end(), [](const dCircuit::Problem& problem) { return problem.level == dCircuit::ProblemLevel::CRITICAL; }));
+
+        // Pins that do not fit are left out
+        const ComponentId wide = place_cable(ComponentType::MERGER, {{1, 2, 1}}, {20, 40});
+        ctrl_drag(Output_pin(splitter, 0), Input_pin(wide, 0));
+        Check("Only the fitting pins are connected", has_wire(Output_pin(splitter, 0), Input_pin(wide, 0)) && !has_wire(Output_pin(splitter, 1), Input_pin(wide, 1))
+              && has_wire(Output_pin(splitter, 2), Input_pin(wide, 2)));
+        Check("A message says why", editor.Get_message().contains("1 pin was left out"));
+    }
+
+    // One click in the Problems panel repairs a problem
+    void Test_quick_fixes() {
+        dCircuit::Project project;
+        Module& main = circuit::Add_module(project, "Main");
+        project.main_module = main.id;
+        const auto find_all = [&project, &main]() {
+            std::vector<dCircuit::Problem> all = circuit::Find_problems(project, main);
+            const std::vector<dCircuit::Problem> hints = circuit::Find_hints(project, main);
+            all.insert(all.end(), hints.begin(), hints.end());
+            return all;
+        };
+        const auto find = [&find_all](dCircuit::QuickFix fix, ComponentId component) -> std::optional<dCircuit::Problem> {
+            for (const dCircuit::Problem& problem : find_all()) {
+                if (problem.fix == fix && (component == 0 || problem.component == component)) {
+                    return problem;
+                }
+            }
+            return std::nullopt;
+        };
+        const auto apply = [&](dCircuit::QuickFix fix, ComponentId component) {
+            const auto problem = find(fix, component);
+            return problem && editor::Apply_fix(project, main, *problem, "") && !find(fix, component);
+        };
+
+        // Open inputs and unused outputs
+        const ComponentId gate = circuit::Add_component(main, ComponentType::AND, {20, 20}, dCircuit::GateSettings{4, 3});
+        Check("Open inputs get a Constant 0", apply(dCircuit::QuickFix::CONNECT_ZERO, gate));
+        Check_equal("3 constants and 3 wires", main.components.size() + main.wires.size(), 7);
+        Check("The constants are left of the gate", std::all_of(main.components.begin(), main.components.end(), [](const auto& entry) {
+            return entry.second.type == ComponentType::AND || entry.second.pos.x < 20;
+        }));
+        Check("An unused output gets a Null Output", apply(dCircuit::QuickFix::ADD_NULL_OUTPUT, gate));
+        const std::vector<dCircuit::Problem> after_fixes = find_all();
+        Check("Everything is valid, and nothing lies on top of each other", circuit::Find_problems(project, main).empty()
+              && std::none_of(after_fixes.begin(), after_fixes.end(), [](const dCircuit::Problem& problem) { return problem.message.contains("on top of each other"); }));
+
+        // A turned component
+        const ComponentId turned = circuit::Add_component(main, ComponentType::NOT, {60, 20}, dCircuit::GateSettings{1, 1});
+        main.components.at(turned).rotation = dCircuit::Rotation::down;
+        Check("A turned gate", apply(dCircuit::QuickFix::CONNECT_ZERO, turned));
+        const auto input = circuit::Find_pin(project, main, Input_pin(turned)).value();
+        Check("The constant is above it", std::any_of(main.components.begin(), main.components.end(), [&input](const auto& entry) {
+            return entry.second.type == ComponentType::CONSTANT && entry.second.pos.y < input.pos.y && entry.second.rotation == dCircuit::Rotation::down;
+        }));
+
+        // A broken wire
+        const ComponentId wide = circuit::Add_component(main, ComponentType::SWITCH, {0, 60}, dCircuit::InteractionSettings{8});
+        const ComponentId lamp = circuit::Add_component(main, ComponentType::LAMP, {20, 60}, dCircuit::InteractionSettings{8});
+        circuit::Add_wire(project, main, Output_pin(wide), Input_pin(lamp));
+        std::get<dCircuit::InteractionSettings>(main.components.at(lamp).settings).bit_width = 1;
+        Check("A broken wire can be deleted", apply(dCircuit::QuickFix::DELETE_WIRE, 0));
+        Check_equal("The lamp has no wire now", std::count_if(main.wires.begin(), main.wires.end(), [lamp](const auto& entry) { return entry.second.to.component == lamp; }), 0);
+
+        // Names of module pins
+        Module& inner = circuit::Add_module(project, "Inner");
+        circuit::Add_component(inner, ComponentType::MODULE_INPUT, {0, 0}, dCircuit::PortSettings{1, 0}, "a");
+        circuit::Add_component(inner, ComponentType::MODULE_INPUT, {0, 4}, dCircuit::PortSettings{1, 1}, "a");
+        circuit::Add_component(inner, ComponentType::MODULE_INPUT, {0, 8}, dCircuit::PortSettings{1, 2}, "");
+        const std::vector<dCircuit::Problem> inner_hints = circuit::Find_hints(project, inner);
+        const auto name_hint = std::find_if(inner_hints.begin(), inner_hints.end(), [](const dCircuit::Problem& hint) { return hint.fix == dCircuit::QuickFix::NAME_MODULE_PINS; });
+        Check("There is a hint about the names", name_hint != inner_hints.end() && editor::Apply_fix(project, inner, *name_hint, ""));
+        std::vector<std::string> names;
+        for (const dCircuit::Component* port : circuit::Get_ports(inner, dCircuit::PinDirection::INPUT)) {
+            names.push_back(port->label);
+        }
+        Check("Every pin has its own name", names == std::vector<std::string>{"a", "a 2", "In 3"});
+
+        // Underground Cable without an exit
+        const ComponentId entrance = circuit::Add_component(main, ComponentType::UNDERGROUND_IN, {0, 80}, dCircuit::InteractionSettings{1}, "Lonely");
+        Check("An exit is added", apply(dCircuit::QuickFix::ADD_UNDERGROUND_EXIT, entrance));
+
+        // Two disks with the same file
+        const ComponentId disk = circuit::Add_component(main, ComponentType::DISK, {0, 100}, dCircuit::MemorySettings{.file_path = "disks/disk.bin"});
+        const ComponentId other_disk = circuit::Add_component(main, ComponentType::DISK, {20, 100}, dCircuit::MemorySettings{.file_path = "disks/disk.bin"});
+        sim::Compiler compiler;
+        compiler.Compile(project, "");
+        const auto disk_problem = std::find_if(compiler.Get_problems().begin(), compiler.Get_problems().end(), [](const dCircuit::Problem& problem) {
+            return problem.fix == dCircuit::QuickFix::NEW_DISK_FILE;
+        });
+        Check("The compiler offers a new file", disk_problem != compiler.Get_problems().end() && editor::Apply_fix(project, main, *disk_problem, ""));
+        const std::string first_file = std::get<dCircuit::MemorySettings>(main.components.at(disk).settings).file_path;
+        const std::string second_file = std::get<dCircuit::MemorySettings>(main.components.at(other_disk).settings).file_path;
+        Check("Now they have different files", first_file != second_file && (first_file == "disks/disk 2.bin" || second_file == "disks/disk 2.bin"));
+        Check_text("The names of the buttons", editor::Get_fix_name(dCircuit::QuickFix::CONNECT_ZERO), "Connect to 0");
     }
 
     // All wires from one output are one cable with the same label and color
@@ -671,6 +874,9 @@ std::vector<Test> Get_editor_tests() {
         {"Wires do not lie on top of each other", Test_free_ways},
         {"Selecting, moving, rotating, copying", Test_selecting_and_moving},
         {"Width of a signal meter", Test_meter_width},
+        {"Underground Cables", Test_underground_editing},
+        {"Quick fixes", Test_quick_fixes},
+        {"Many wires at once", Test_many_wires},
         {"Cable labels, colors and parts", Test_cables_and_parts},
         {"New modules and saving", Test_document},
         {"Dragging", Test_dragging},
